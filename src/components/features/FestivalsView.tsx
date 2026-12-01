@@ -163,19 +163,6 @@ export function FestivalsView({
     const highestYear = brand.editions[0]?.year;
     const suggestedYear = highestYear ? String(highestYear + 1) : todayIso.slice(0, 4);
     setYear(suggestedYear);
-    if (brand.location) {
-      setLocationQuery(brand.location);
-      setSelectedPlace({
-        placeId: brand.locationPlaceId ?? `brand-${brand.id}`,
-        name: brand.location,
-        province: brand.locationProvince,
-        region: brand.locationRegion,
-        country: brand.locationCountry,
-        countryCode: brand.locationCountryCode,
-        latitude: brand.locationLatitude ?? 0,
-        longitude: brand.locationLongitude ?? 0,
-      });
-    }
     setPanelMode("create-edition");
   };
 
@@ -268,15 +255,66 @@ export function FestivalsView({
     }
   };
 
-  const handleCreateSubmit = async () => {
+  const handleCreateSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (!isAdmin) return;
     setError(null);
     setCreateNotice(null);
-    if (locationQuery.trim().length > 0 && !selectedPlace) {
-      setLocationInvalid(true);
-      setError(dict.importer.locationInvalidError);
+
+    const isNewEdition = panelMode === "create-edition" && targetBrand !== null;
+
+    if (!isNewEdition) {
+      if (locationQuery.trim().length > 0 && !selectedPlace) {
+        setLocationInvalid(true);
+        setError(dict.importer.locationInvalidError);
+        return;
+      }
+
+      setCreating(true);
+      try {
+        const hasLocation = locationQuery.trim().length > 0 && selectedPlace !== null;
+        const res = await createFestivalAction({
+          name,
+          location: hasLocation ? selectedPlace.name : null,
+          locationProvince: hasLocation ? selectedPlace.province : null,
+          locationRegion: hasLocation ? selectedPlace.region : null,
+          locationCountry: hasLocation ? selectedPlace.country : null,
+          locationCountryCode: hasLocation ? selectedPlace.countryCode : null,
+          locationLatitude: hasLocation ? selectedPlace.latitude : null,
+          locationLongitude: hasLocation ? selectedPlace.longitude : null,
+          locationPlaceId: hasLocation ? selectedPlace.placeId : null,
+        });
+
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+
+        setCatalog((prev) =>
+          [...prev.filter((b) => b.id !== res.data.id), res.data].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        );
+        const trimmedSearch = catalogQuery.trim().toLowerCase();
+        if (
+          trimmedSearch &&
+          !res.data.name.toLowerCase().includes(trimmedSearch) &&
+          !(res.data.location?.toLowerCase().includes(trimmedSearch) ?? false)
+        ) {
+          setCatalogQuery("");
+        }
+        setPanelMode("catalog");
+        resetForm();
+        setCreateNotice(dict.catalog.festivalCreatedNotice(res.data.name));
+        router.refresh();
+      } catch {
+        setError(dict.common.unexpectedError);
+      } finally {
+        setCreating(false);
+      }
       return;
     }
+
     if (startDate && endDate && endDate < startDate) {
       setError(dict.importer.dateOrderError);
       return;
@@ -288,47 +326,15 @@ export function FestivalsView({
 
     setCreating(true);
     try {
-      const isNewEdition = panelMode === "create-edition" && targetBrand !== null;
-      const isInheritedBrandPlace =
-        isNewEdition && selectedPlace?.placeId === `brand-${targetBrand.id}`;
-
-      const res = isNewEdition
-        ? await createFestivalEditionAction({
-            festivalId: targetBrand.id,
-            year: Number(year),
-            location: selectedPlace ? selectedPlace.name : null,
-            locationProvince: selectedPlace?.province ?? null,
-            locationRegion: selectedPlace?.region ?? null,
-            locationCountry: selectedPlace?.country ?? null,
-            locationCountryCode: selectedPlace?.countryCode ?? null,
-            locationLatitude: selectedPlace?.latitude ?? null,
-            locationLongitude: selectedPlace?.longitude ?? null,
-            locationPlaceId: isInheritedBrandPlace
-              ? targetBrand.locationPlaceId
-              : (selectedPlace?.placeId ?? null),
-            startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`) : null,
-            endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : null,
-            lineupSourceUrl: trimmedUrl || null,
-            autoSyncEnabled,
-            syncIntervalHours,
-          })
-        : await createFestivalAction({
-            name,
-            year: Number(year),
-            location: selectedPlace ? selectedPlace.name : undefined,
-            locationProvince: selectedPlace?.province ?? null,
-            locationRegion: selectedPlace?.region ?? null,
-            locationCountry: selectedPlace?.country ?? null,
-            locationCountryCode: selectedPlace?.countryCode ?? null,
-            locationLatitude: selectedPlace?.latitude ?? null,
-            locationLongitude: selectedPlace?.longitude ?? null,
-            locationPlaceId: selectedPlace?.placeId ?? null,
-            startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`) : undefined,
-            endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : undefined,
-            lineupSourceUrl: trimmedUrl || null,
-            autoSyncEnabled,
-            syncIntervalHours,
-          });
+      const res = await createFestivalEditionAction({
+        festivalId: targetBrand.id,
+        year: Number(year),
+        startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`) : null,
+        endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : null,
+        lineupSourceUrl: trimmedUrl || null,
+        autoSyncEnabled,
+        syncIntervalHours,
+      });
 
       if (!res.ok) {
         setError(res.error);
@@ -362,39 +368,20 @@ export function FestivalsView({
         followersCount: 1,
         isAdded: true,
       };
-      setCatalog((prev) => {
-        const exists = prev.some((b) => b.id === res.data.festivalId);
-        if (exists) {
-          return prev.map((b) =>
-            b.id === res.data.festivalId
-              ? {
-                  ...b,
-                  editions: [newCatalogEdition, ...b.editions].sort((a, bEd) => bEd.year - a.year),
-                }
-              : b,
-          );
-        }
-        return [
-          ...prev,
-          {
-            id: res.data.festivalId,
-            slug: res.data.brandSlug,
-            name: res.data.name,
-            location: res.data.location,
-            locationProvince: selectedPlace?.province ?? null,
-            locationRegion: selectedPlace?.region ?? null,
-            locationCountry: selectedPlace?.country ?? null,
-            locationCountryCode: selectedPlace?.countryCode ?? null,
-            locationLatitude: selectedPlace?.latitude ?? null,
-            locationLongitude: selectedPlace?.longitude ?? null,
-            locationPlaceId: selectedPlace?.placeId ?? null,
-            editions: [newCatalogEdition],
-          },
-        ].sort((a, b) => a.name.localeCompare(b.name));
-      });
+      setCatalog((prev) =>
+        prev.map((b) =>
+          b.id === res.data.festivalId
+            ? {
+                ...b,
+                editions: [newCatalogEdition, ...b.editions].sort((a, bEd) => bEd.year - a.year),
+              }
+            : b,
+        ),
+      );
 
       setPanelMode("closed");
       resetForm();
+      setTargetBrand(null);
       if (res.data.initialSyncError) {
         setCreateNotice(dict.manage.autoSync.initialImportWarning(res.data.initialSyncError));
       } else if (res.data.initialEntriesCount > 0) {
@@ -674,6 +661,11 @@ export function FestivalsView({
                   </div>
 
                   <div className="mt-2.5 flex flex-wrap gap-2">
+                    {brand.editions.length === 0 ? (
+                      <span className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
+                        {dict.catalog.noEditionsYet}
+                      </span>
+                    ) : null}
                     {brand.editions.map((ed) => {
                       const isBusy = togglingEditionId === ed.id;
                       return ed.isAdded ? (
@@ -721,128 +713,143 @@ export function FestivalsView({
 
       {/* PANEL 2: Create New Festival or New Edition */}
       {isAdmin && (panelMode === "create-festival" || panelMode === "create-edition") ? (
-        <section
-          aria-label={dict.importer.createFestivalAria}
-          className="border-b border-line-strong bg-surface px-5 py-5 sm:px-6"
-        >
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-ink">
-              {panelMode === "create-edition" && targetBrand
-                ? dict.catalog.createEditionTitle(targetBrand.name)
-                : dict.festivals.createSubmit}
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setPanelMode("catalog");
-              }}
-              className="cursor-pointer font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted underline underline-offset-4 hover:text-ink"
-            >
-              {dict.catalog.backToCatalog}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {panelMode === "create-festival" ? (
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor={`${formId}-name`}
-                  className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+        <section className="border-b border-line-strong bg-surface px-5 py-5 sm:px-6">
+          <form
+            aria-labelledby={`${formId}-create-panel-heading`}
+            onSubmit={(event) => void handleCreateSubmit(event)}
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h2
+                  id={`${formId}-create-panel-heading`}
+                  className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-ink"
                 >
-                  {dict.importer.nameLabel}
-                </label>
-                <input
-                  id={`${formId}-name`}
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder={dict.importer.namePlaceholder}
-                  className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
-                />
+                  {panelMode === "create-edition" && targetBrand
+                    ? dict.catalog.createEditionTitle(targetBrand.name)
+                    : dict.festivals.createSubmit}
+                </h2>
+                {panelMode === "create-edition" && targetBrand?.location ? (
+                  <p className="mt-0.5 font-serif text-[0.98rem] italic text-ink-muted">
+                    {targetBrand.location}
+                  </p>
+                ) : null}
               </div>
-            ) : null}
-
-            <div
-              className={`flex flex-col gap-1 ${panelMode === "create-edition" ? "sm:col-span-2" : ""}`}
-            >
-              <label
-                htmlFor={`${formId}-location`}
-                className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setPanelMode("catalog");
+                }}
+                className="cursor-pointer font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted underline underline-offset-4 hover:text-ink"
               >
-                {dict.importer.locationLabel}
-              </label>
-              <PlaceAutocomplete
-                id={`${formId}-location`}
-                value={locationQuery}
-                selectedPlace={selectedPlace}
-                invalid={locationInvalid}
-                onInputChange={(nextValue) => {
-                  setLocationQuery(nextValue);
-                  setLocationInvalid(false);
-                }}
-                onSelectPlace={(place) => {
-                  setSelectedPlace(place);
-                  setLocationInvalid(false);
-                }}
-              />
+                {dict.catalog.backToCatalog}
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <label
-                  htmlFor={`${formId}-start`}
-                  className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                >
-                  {dict.importer.startDateLabel}
-                </label>
-                <input
-                  id={`${formId}-start`}
-                  type="date"
-                  value={startDate}
-                  onChange={(event) => handleStartDateChange(event.target.value)}
-                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-                />
-              </div>
+            {panelMode === "create-festival" ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor={`${formId}-name`}
+                    className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                  >
+                    {dict.importer.nameLabel}
+                  </label>
+                  <input
+                    id={`${formId}-name`}
+                    name="name"
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder={dict.importer.namePlaceholder}
+                    className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
+                  />
+                </div>
 
-              <div className="flex min-w-0 flex-col gap-1">
-                <label
-                  htmlFor={`${formId}-end`}
-                  className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                >
-                  {dict.importer.endDateLabel}
-                </label>
-                <input
-                  id={`${formId}-end`}
-                  type="date"
-                  min={startDate || undefined}
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-                />
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor={`${formId}-location`}
+                    className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                  >
+                    {dict.catalog.cityLabel}
+                  </label>
+                  <PlaceAutocomplete
+                    id={`${formId}-location`}
+                    value={locationQuery}
+                    selectedPlace={selectedPlace}
+                    invalid={locationInvalid}
+                    onInputChange={(nextValue) => {
+                      setLocationQuery(nextValue);
+                      setLocationInvalid(false);
+                    }}
+                    onSelectPlace={(place) => {
+                      setSelectedPlace(place);
+                      setLocationInvalid(false);
+                    }}
+                  />
+                </div>
               </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <label
+                      htmlFor={`${formId}-start`}
+                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                    >
+                      {dict.importer.startDateLabel}
+                    </label>
+                    <input
+                      id={`${formId}-start`}
+                      name="startDate"
+                      type="date"
+                      value={startDate}
+                      onChange={(event) => handleStartDateChange(event.target.value)}
+                      className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                    />
+                  </div>
 
-              <div className="flex min-w-0 flex-col gap-1">
-                <label
-                  htmlFor={`${formId}-year`}
-                  className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                >
-                  {dict.importer.yearLabel}
-                </label>
-                <input
-                  id={`${formId}-year`}
-                  type="number"
-                  min={1950}
-                  max={2100}
-                  value={year}
-                  onChange={(event) => setYear(event.target.value)}
-                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none"
-                />
-              </div>
-            </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <label
+                      htmlFor={`${formId}-end`}
+                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                    >
+                      {dict.importer.endDateLabel}
+                    </label>
+                    <input
+                      id={`${formId}-end`}
+                      name="endDate"
+                      type="date"
+                      min={startDate || undefined}
+                      value={endDate}
+                      onChange={(event) => setEndDate(event.target.value)}
+                      className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                    />
+                  </div>
 
-            {isAdmin ? (
-              <>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <label
+                      htmlFor={`${formId}-year`}
+                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                    >
+                      {dict.importer.yearLabel}
+                    </label>
+                    <input
+                      id={`${formId}-year`}
+                      name="year"
+                      type="number"
+                      required
+                      min={1950}
+                      max={2100}
+                      value={year}
+                      onChange={(event) => setYear(event.target.value)}
+                      className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor={`${formId}-lineup-url`}
@@ -852,11 +859,15 @@ export function FestivalsView({
                   </label>
                   <input
                     id={`${formId}-lineup-url`}
+                    name="lineupSourceUrl"
                     type="url"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     value={lineupSourceUrl}
                     onChange={(event) => setLineupSourceUrl(event.target.value)}
                     placeholder={dict.manage.autoSync.sourceUrlPlaceholder}
-                    className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                    className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
                   />
                 </div>
 
@@ -869,12 +880,13 @@ export function FestivalsView({
                   </label>
                   <select
                     id={`${formId}-sync-schedule`}
+                    name="syncSchedule"
                     value={syncSchedule}
                     disabled={lineupSourceUrl.trim().length === 0}
                     onChange={(event) =>
                       setSyncSchedule(event.target.value as "once" | "12" | "24" | "168")
                     }
-                    className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus:border-ink focus:outline-none disabled:opacity-50"
+                    className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none disabled:opacity-50"
                   >
                     <option value="once">{dict.manage.autoSync.intervalOnce}</option>
                     <option value="12">{dict.manage.autoSync.intervalHours(12)}</option>
@@ -882,35 +894,35 @@ export function FestivalsView({
                     <option value="168">{dict.manage.autoSync.intervalWeek}</option>
                   </select>
                 </div>
-              </>
+              </div>
+            )}
+
+            {error ? (
+              <p
+                role="alert"
+                className="mt-3 border border-line-strong bg-bg px-3 py-2 font-mono text-xs text-ink"
+              >
+                {error}
+              </p>
             ) : null}
-          </div>
 
-          {error ? (
-            <p
-              role="alert"
-              className="mt-3 border border-line-strong bg-bg px-3 py-2 font-mono text-xs text-ink"
-            >
-              {error}
-            </p>
-          ) : null}
-
-          <div className="mt-4 flex justify-end">
-            <HairlineButton
-              variant="acid"
-              size="md"
-              disabled={creating || (panelMode === "create-festival" && name.trim().length === 0)}
-              onClick={() => void handleCreateSubmit()}
-            >
-              {creating
-                ? lineupSourceUrl.trim().length > 0
-                  ? dict.manage.autoSync.creatingAndImporting
-                  : dict.importer.creating
-                : panelMode === "create-edition"
-                  ? dict.catalog.createEditionSubmit
-                  : dict.festivals.createSubmit}
-            </HairlineButton>
-          </div>
+            <div className="mt-4 flex justify-end">
+              <HairlineButton
+                type="submit"
+                variant="acid"
+                size="md"
+                disabled={creating || (panelMode === "create-festival" && name.trim().length === 0)}
+              >
+                {creating
+                  ? panelMode === "create-edition" && lineupSourceUrl.trim().length > 0
+                    ? dict.manage.autoSync.creatingAndImporting
+                    : dict.importer.creating
+                  : panelMode === "create-edition"
+                    ? dict.catalog.createEditionSubmit
+                    : dict.festivals.createSubmit}
+              </HairlineButton>
+            </div>
+          </form>
         </section>
       ) : null}
 

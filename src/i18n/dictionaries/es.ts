@@ -103,7 +103,7 @@ export const es: Dictionary = {
       intervalWeek: "Cada semana",
       creatingAndImporting: "Creando e importando cartel...",
       initialImportWarning: (error: string) =>
-        `Festival creado, pero falló la importación inicial del cartel: ${error}`,
+        `Edición creada, pero falló la importación inicial del cartel: ${error}`,
       saveConfig: "Guardar configuración",
       configSaved: "Configuración guardada.",
       checkNow: "Comprobar ahora",
@@ -599,6 +599,10 @@ export const es: Dictionary = {
     newEditionButton: "+ Nueva edición",
     createEditionTitle: (name: string) => `Nueva edición de ${name}`,
     createEditionSubmit: "Crear edición",
+    cityLabel: "Ciudad del festival",
+    noEditionsYet: "Sin ediciones todavía",
+    festivalCreatedNotice: (name: string) =>
+      `Festival «${name}» creado en el catálogo. Ya puedes añadir sus ediciones.`,
     notFoundPrompt: "¿No encuentras el festival que buscas?",
     notFoundUserPrompt:
       "No se encontraron festivales en el catálogo. Solo un administrador puede crear nuevos festivales o ediciones.",

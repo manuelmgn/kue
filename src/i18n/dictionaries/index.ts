@@ -553,6 +553,9 @@ export interface Dictionary {
     newEditionButton: string;
     createEditionTitle: (name: string) => string;
     createEditionSubmit: string;
+    cityLabel: string;
+    noEditionsYet: string;
+    festivalCreatedNotice: (name: string) => string;
     notFoundPrompt: string;
     notFoundUserPrompt: string;
     createNewFestivalButton: string;

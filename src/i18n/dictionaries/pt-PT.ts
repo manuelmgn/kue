@@ -103,7 +103,7 @@ export const ptPT: Dictionary = {
       intervalWeek: "Todas as semanas",
       creatingAndImporting: "A criar e importar cartaz...",
       initialImportWarning: (error: string) =>
-        `Festival criado, mas a importação inicial do cartaz falhou: ${error}`,
+        `Edição criada, mas a importação inicial do cartaz falhou: ${error}`,
       saveConfig: "Guardar configuração",
       configSaved: "Configuração guardada.",
       checkNow: "Verificar agora",
@@ -599,6 +599,10 @@ export const ptPT: Dictionary = {
     newEditionButton: "+ Nova edição",
     createEditionTitle: (name: string) => `Nova edição de ${name}`,
     createEditionSubmit: "Criar edição",
+    cityLabel: "Cidade do festival",
+    noEditionsYet: "Sem edições ainda",
+    festivalCreatedNotice: (name: string) =>
+      `Festival «${name}» criado no catálogo. Já podes adicionar as suas edições.`,
     notFoundPrompt: "Não encontras o festival que procuras?",
     notFoundUserPrompt:
       "Não foram encontrados festivais no catálogo. Apenas um administrador pode criar novos festivais ou edições.",

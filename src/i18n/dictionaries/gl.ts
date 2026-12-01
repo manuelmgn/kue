@@ -102,7 +102,7 @@ export const gl: Dictionary = {
       intervalWeek: "Cada semana",
       creatingAndImporting: "Creando e importando cartaz...",
       initialImportWarning: (error: string) =>
-        `Festival creado, pero fallou a importación inicial do cartaz: ${error}`,
+        `Edición creada, pero fallou a importación inicial do cartaz: ${error}`,
       saveConfig: "Gardar configuración",
       configSaved: "Configuración gardada.",
       checkNow: "Comprobar agora",
@@ -598,6 +598,10 @@ export const gl: Dictionary = {
     newEditionButton: "+ Nova edición",
     createEditionTitle: (name: string) => `Nova edición de ${name}`,
     createEditionSubmit: "Crear edición",
+    cityLabel: "Cidade do festival",
+    noEditionsYet: "Sen edicións aínda",
+    festivalCreatedNotice: (name: string) =>
+      `Festival «${name}» creado no catálogo. Xa podes engadir as súas edicións.`,
     notFoundPrompt: "Non atopas o festival que buscas?",
     notFoundUserPrompt:
       "Non se atoparon festivais no catálogo. Só un administrador pode crear novos festivais ou edicións.",
