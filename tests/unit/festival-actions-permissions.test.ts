@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenError } from "@/domain/errors";
 
 const mockRequireActionAdmin = vi.fn();
-const mockCreateFestival = vi.fn();
+const mockCreateFestivalBrand = vi.fn();
 const mockCreateFestivalEdition = vi.fn();
 const mockRevalidatePath = vi.fn();
 
@@ -34,7 +34,7 @@ vi.mock("@/server/auth/dal", () => ({
 
 vi.mock("@/server/services/festivals", () => ({
   addEditionToUserFestivals: vi.fn(),
-  createFestival: (...args: unknown[]) => mockCreateFestival(...args),
+  createFestivalBrand: (...args: unknown[]) => mockCreateFestivalBrand(...args),
   createFestivalEdition: (...args: unknown[]) => mockCreateFestivalEdition(...args),
   removeEditionFromUserFestivals: vi.fn(),
   updateFestival: vi.fn(),
@@ -64,10 +64,10 @@ describe("unit: festival creation server actions permissions", () => {
   it("rejects createFestivalAction with ForbiddenError when user is not ADMIN", async () => {
     mockRequireActionAdmin.mockRejectedValue(new ForbiddenError());
 
-    const result = await createFestivalAction({ name: "Rewire", year: 2027 });
+    const result = await createFestivalAction({ name: "Rewire", location: "La Haya" });
 
     expect(mockRequireActionAdmin).toHaveBeenCalledTimes(1);
-    expect(mockCreateFestival).not.toHaveBeenCalled();
+    expect(mockCreateFestivalBrand).not.toHaveBeenCalled();
     expect(result).toEqual({
       ok: false,
       error: "No tienes permisos para realizar esta acción",

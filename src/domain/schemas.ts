@@ -355,6 +355,19 @@ const lineupUrlField = z
     "Debe ser una URL válida (http:// o https://)",
   );
 
+export const createFestivalBrandSchema = z.strictObject({
+  name: z.string().trim().min(1, "El nombre del festival es obligatorio").max(120),
+  location: z.string().trim().max(120).nullable().optional(),
+  locationProvince: z.string().trim().max(120).nullable().optional(),
+  locationRegion: z.string().trim().max(120).nullable().optional(),
+  locationCountry: z.string().trim().max(120).nullable().optional(),
+  locationCountryCode: z.string().trim().max(10).nullable().optional(),
+  locationLatitude: z.number().min(-90).max(90).nullable().optional(),
+  locationLongitude: z.number().min(-180).max(180).nullable().optional(),
+  locationPlaceId: z.string().trim().max(64).nullable().optional(),
+});
+export type CreateFestivalBrandInput = z.infer<typeof createFestivalBrandSchema>;
+
 export const createFestivalSchema = z
   .object({
     name: z.string().trim().min(1, "El nombre del festival es obligatorio").max(120),

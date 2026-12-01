@@ -5,8 +5,10 @@ import {
 } from "@/domain/artist-matching";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import {
+  type CreateFestivalBrandInput,
   type CreateFestivalEditionInput,
   type CreateFestivalInput,
+  createFestivalBrandSchema,
   createFestivalEditionSchema,
   createFestivalSchema,
   type UpdateFestivalInput,
@@ -232,6 +234,57 @@ async function assertFestivalCreatorIsAdmin(userId: string, db: PrismaClient): P
   });
   if (!actor?.isActive || actor.role !== "ADMIN") {
     throw new ForbiddenError("Solo los administradores pueden crear festivales o ediciones");
+  }
+}
+
+/**
+ * Creates a standalone parent Festival brand in the shared catalog with only its name
+ * and default city/location metadata (annual editions are created separately).
+ */
+export async function createFestivalBrand(
+  rawInput: CreateFestivalBrandInput,
+  userId: string,
+  db: PrismaClient = getDb(),
+): Promise<Festival> {
+  await assertFestivalCreatorIsAdmin(userId, db);
+  const input = createFestivalBrandSchema.parse(rawInput);
+  const normalizedName = normalizeFestivalName(input.name);
+  const nextLocation = input.location?.trim() || null;
+
+  try {
+    return await db.$transaction(async (tx) => {
+      const existing = await tx.festival.findUnique({ where: { normalizedName } });
+      if (existing) {
+        throw new DomainError(
+          `Ya existe el festival «${existing.name}» en el catálogo. Puedes crear una nueva edición desde el catálogo.`,
+        );
+      }
+
+      const brandSlug = await generateUniqueBrandSlug(input.name, tx as unknown as PrismaClient);
+      return tx.festival.create({
+        data: {
+          slug: brandSlug,
+          name: input.name,
+          normalizedName,
+          location: nextLocation,
+          locationProvince: nextLocation ? (input.locationProvince ?? null) : null,
+          locationRegion: nextLocation ? (input.locationRegion ?? null) : null,
+          locationCountry: nextLocation ? (input.locationCountry ?? null) : null,
+          locationCountryCode: nextLocation ? (input.locationCountryCode ?? null) : null,
+          locationLatitude: nextLocation ? (input.locationLatitude ?? null) : null,
+          locationLongitude: nextLocation ? (input.locationLongitude ?? null) : null,
+          locationPlaceId: nextLocation ? (input.locationPlaceId ?? null) : null,
+          createdById: userId,
+        },
+      });
+    });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError(
+        `Ya existe el festival «${input.name}» en el catálogo. Puedes crear una nueva edición desde el catálogo.`,
+      );
+    }
+    throw err;
   }
 }
 
@@ -509,25 +562,15 @@ export async function deleteFestivalEdition(
   editionId: string,
   db: PrismaClient = getDb(),
 ): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const edition = await tx.festivalEdition.findUnique({
-      where: { id: editionId },
-      select: { id: true, festivalId: true },
-    });
-    if (!edition) {
-      throw new DomainError("Edición de festival no encontrada");
-    }
-
-    await tx.festivalEdition.delete({ where: { id: editionId } });
-
-    // Atomically clean up parent brand only if it still has zero editions
-    await tx.festival.deleteMany({
-      where: {
-        id: edition.festivalId,
-        editions: { none: {} },
-      },
-    });
+  const edition = await db.festivalEdition.findUnique({
+    where: { id: editionId },
+    select: { id: true },
   });
+  if (!edition) {
+    throw new DomainError("Edición de festival no encontrada");
+  }
+
+  await db.festivalEdition.delete({ where: { id: editionId } });
 }
 
 export async function deleteFestivalBrand(
