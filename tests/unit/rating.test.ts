@@ -23,6 +23,13 @@ describe("domain/rating", () => {
     expect(getEffectiveEntryRating([{ rating: null }, { rating: 4 }])).toBe(4);
     expect(getEffectiveEntryRating([{ rating: 3 }, { rating: 5 }])).toBe(5);
     expect(getEffectiveEntryRating([{ rating: null }])).toBeNull();
+    expect(getEffectiveEntryRating([{ rating: 5, status: "DISCARDED" }])).toBeNull();
+    expect(
+      getEffectiveEntryRating([
+        { rating: 5, status: "DISCARDED" },
+        { rating: 3, status: "RATED" },
+      ]),
+    ).toBe(3);
 
     expect(getEffectiveEntryStatus([{ status: "DISCARDED" }, { status: "DISCARDED" }])).toBe(
       "DISCARDED",

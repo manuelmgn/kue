@@ -49,10 +49,13 @@ export function resolveStatusOnRating(
 }
 
 export function getEffectiveEntryRating(
-  artists: ReadonlyArray<Pick<RateableArtist, "rating">>,
+  artists: ReadonlyArray<{ rating: number | null; status?: ArtistStatus }>,
 ): number | null {
   let best: number | null = null;
   for (const artist of artists) {
+    if (artist.status === "DISCARDED") {
+      continue;
+    }
     if (artist.rating !== null && (best === null || artist.rating > best)) {
       best = artist.rating;
     }
