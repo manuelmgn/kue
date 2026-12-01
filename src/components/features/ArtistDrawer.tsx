@@ -86,8 +86,12 @@ export function ArtistDrawer({
 
   const activeSummary = entry?.artists[activeArtistIdx] ?? entry?.artists[0] ?? null;
   const activeArtistId = activeSummary?.id ?? null;
-  const initialArtistNotesRef = useRef<string>("");
-  initialArtistNotesRef.current = activeSummary?.notes ?? "";
+  const initialNotes = activeSummary?.notes ?? "";
+  const initialArtistNotesRef = useRef<string>(initialNotes);
+
+  useEffect(() => {
+    initialArtistNotesRef.current = initialNotes;
+  }, [initialNotes]);
 
   const entryId = entry?.id ?? null;
   const entryDay = entry?.day ?? "";
@@ -177,14 +181,18 @@ export function ArtistDrawer({
       return;
     }
     setNotesSaveState("saving");
-    const res = await saveArtistNotesAction({ artistId, notes: text });
-    if (!res.ok) {
+    try {
+      const res = await saveArtistNotesAction({ artistId, notes: text });
+      if (!res.ok) {
+        setNotesSaveState("error");
+        return;
+      }
+      lastSavedNotesRef.current = res.data.notes;
+      onNotesSaved(artistId, res.data.notes);
+      setNotesSaveState("saved");
+    } catch {
       setNotesSaveState("error");
-      return;
     }
-    lastSavedNotesRef.current = res.data.notes;
-    onNotesSaved(artistId, res.data.notes);
-    setNotesSaveState("saved");
   };
 
   const handleNotesChange = (value: string) => {
@@ -217,33 +225,41 @@ export function ArtistDrawer({
       });
 
     applyPin(nextPinned);
-    const res = await toggleAlbumPinAction({ albumId, isPinned: nextPinned });
-    if (!res.ok) {
+    try {
+      const res = await toggleAlbumPinAction({ albumId, isPinned: nextPinned });
+      if (!res.ok) {
+        applyPin(currentlyPinned);
+      }
+    } catch {
       applyPin(currentlyPinned);
     }
   };
 
   const handleSaveCustomUrl = async (albumId: string) => {
     setAlbumUrlError(null);
-    const res = await saveAlbumCustomUrlAction({
-      albumId,
-      customUrl: albumUrlDraft.trim() || null,
-    });
-    if (!res.ok) {
-      setAlbumUrlError(res.error);
-      return;
+    try {
+      const res = await saveAlbumCustomUrlAction({
+        albumId,
+        customUrl: albumUrlDraft.trim() || null,
+      });
+      if (!res.ok) {
+        setAlbumUrlError(res.error);
+        return;
+      }
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              albums: prev.albums.map((album) =>
+                album.id === albumId ? { ...album, customUrl: res.data.customUrl } : album,
+              ),
+            }
+          : prev,
+      );
+      setEditingAlbumUrlId(null);
+    } catch {
+      setAlbumUrlError(dict.common.saveError);
     }
-    setDetail((prev) =>
-      prev
-        ? {
-            ...prev,
-            albums: prev.albums.map((album) =>
-              album.id === albumId ? { ...album, customUrl: res.data.customUrl } : album,
-            ),
-          }
-        : prev,
-    );
-    setEditingAlbumUrlId(null);
   };
 
   const handleSaveEntrySchedule = async () => {
@@ -252,33 +268,38 @@ export function ArtistDrawer({
     }
     setLiveSaveState("saving");
     setLiveSaveError(null);
-    const res = await updateEntryScheduleAction({
-      entryId: entry.id,
-      ...(isAdmin
-        ? {
-            day: dayDraft.trim() || null,
-            stage: stageDraft.trim() || null,
-            setTime: timeDraft.trim() || null,
-          }
-        : {}),
-      liveRating: liveRatingDraft,
-      liveNotes: liveNotesDraft,
-    });
-    if (!res.ok) {
+    try {
+      const res = await updateEntryScheduleAction({
+        entryId: entry.id,
+        ...(isAdmin
+          ? {
+              day: dayDraft.trim() || null,
+              stage: stageDraft.trim() || null,
+              setTime: timeDraft.trim() || null,
+            }
+          : {}),
+        liveRating: liveRatingDraft,
+        liveNotes: liveNotesDraft,
+      });
+      if (!res.ok) {
+        setLiveSaveState("error");
+        setLiveSaveError(res.error);
+        return;
+      }
+      onEntryUpdated(entry.id, {
+        day: res.data.day,
+        stage: res.data.stage,
+        setTime: res.data.setTime,
+        liveRating: res.data.liveRating,
+        liveNotes: res.data.liveNotes,
+      });
+      setLiveSaveState("saved");
+      if (activeSummary) {
+        void reloadArtistDetail(activeSummary.id);
+      }
+    } catch {
       setLiveSaveState("error");
-      setLiveSaveError(res.error);
-      return;
-    }
-    onEntryUpdated(entry.id, {
-      day: res.data.day,
-      stage: res.data.stage,
-      setTime: res.data.setTime,
-      liveRating: res.data.liveRating,
-      liveNotes: res.data.liveNotes,
-    });
-    setLiveSaveState("saved");
-    if (activeSummary) {
-      void reloadArtistDetail(activeSummary.id);
+      setLiveSaveError(dict.common.saveError);
     }
   };
 
@@ -421,6 +442,7 @@ export function ArtistDrawer({
               </span>
             </div>
             <textarea
+              aria-label={dict.drawer.personalNotes}
               value={notesDraft}
               onChange={(event) => handleNotesChange(event.target.value)}
               onBlur={() => {
@@ -531,6 +553,7 @@ export function ArtistDrawer({
                         <div className="flex flex-col gap-1 border border-line bg-surface p-2">
                           <input
                             type="url"
+                            aria-label="URL"
                             value={albumUrlDraft}
                             onChange={(event) => setAlbumUrlDraft(event.target.value)}
                             placeholder="https://..."
@@ -763,7 +786,7 @@ export function ArtistDrawer({
             aria-label={
               displayArtist ? dict.drawer.artistAria(displayArtist.name) : dict.drawer.defaultAria
             }
-            className="sticky top-[calc(var(--kue-sticky-top)+2.75rem)] flex h-[calc(100dvh-var(--kue-sticky-top)-2.75rem)] flex-col border-l border-line bg-bg"
+            className="sticky top-[calc(var(--kue-sticky-top)+50px)] flex h-[calc(100dvh-var(--kue-sticky-top)-50px)] flex-col border-l border-line bg-bg"
           >
             <div className="flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-line px-4">
               <span className="truncate font-mono text-[0.72rem] uppercase tracking-[0.08em] text-ink-muted">

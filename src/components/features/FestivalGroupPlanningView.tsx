@@ -126,6 +126,18 @@ export function FestivalGroupPlanningView({
     setInMyFestivals(isInMyFestivals);
   }, [isInMyFestivals]);
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setAgendas(initialAgendas);
+  }, [initialAgendas]);
+
+  useEffect(() => {
+    setActiveAgenda(initialAgendaDetail);
+  }, [initialAgendaDetail]);
+
   const activeAgendaEntryIds = useMemo(
     () => new Set(activeAgenda?.items.map((item) => item.entryId) ?? []),
     [activeAgenda],
@@ -142,6 +154,8 @@ export function FestivalGroupPlanningView({
       }
       setInMyFestivals(true);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setAddingEdition(false);
     }
@@ -188,6 +202,8 @@ export function FestivalGroupPlanningView({
         }
         setComparison(res.data);
       }
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setLoadingComparison(false);
     }
@@ -238,6 +254,8 @@ export function FestivalGroupPlanningView({
       setComparison(created);
       setComparisonNameDraft("");
       setShowSaveComparisonForm(false);
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setSavingComparison(false);
     }
@@ -245,15 +263,19 @@ export function FestivalGroupPlanningView({
 
   const handleDeleteComparison = async (compId: string) => {
     setError(null);
-    const res = await deleteFestivalComparisonAction(compId);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    setSavedComparisons((prev) => prev.filter((c) => c.id !== compId));
-    if (activeComparisonId === compId) {
-      setActiveComparisonId(null);
-      void refreshComparison({ comparisonId: null });
+    try {
+      const res = await deleteFestivalComparisonAction(compId);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setSavedComparisons((prev) => prev.filter((c) => c.id !== compId));
+      if (activeComparisonId === compId) {
+        setActiveComparisonId(null);
+        void refreshComparison({ comparisonId: null });
+      }
+    } catch {
+      setError(dict.common.unexpectedError);
     }
   };
 
@@ -269,6 +291,8 @@ export function FestivalGroupPlanningView({
       setActiveAgenda(res.data);
       setSelectedDay(ALL_DAYS_KEY);
       setRegenThreshold(String(res.data.minRatingThreshold));
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setLoadingAgenda(false);
     }
@@ -324,6 +348,8 @@ export function FestivalGroupPlanningView({
       setShowCreateAgendaForm(false);
       setActiveTab("agenda");
       setSelectedDay(ALL_DAYS_KEY);
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setCreatingAgenda(false);
     }
@@ -360,6 +386,8 @@ export function FestivalGroupPlanningView({
         return;
       }
       syncAgendaSummaryCount(res.data);
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyEntryId(null);
     }
@@ -382,6 +410,8 @@ export function FestivalGroupPlanningView({
       }
       syncAgendaSummaryCount(res.data);
       setEditingNoteEntryId(null);
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyEntryId(null);
     }
@@ -410,6 +440,8 @@ export function FestivalGroupPlanningView({
       }
       syncAgendaSummaryCount(res.data);
       setShowRegeneratePanel(false);
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setRegenerating(false);
     }
@@ -418,19 +450,23 @@ export function FestivalGroupPlanningView({
   const handleDeleteOrLeaveAgenda = async () => {
     if (!activeAgenda) return;
     setError(null);
-    const res = activeAgenda.isCreator
-      ? await deleteJointAgendaAction(activeAgenda.id)
-      : await leaveJointAgendaAction(activeAgenda.id);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    const remaining = agendas.filter((a) => a.id !== activeAgenda.id);
-    setAgendas(remaining);
-    if (remaining[0]) {
-      void handleLoadAgenda(remaining[0].id);
-    } else {
-      setActiveAgenda(null);
+    try {
+      const res = activeAgenda.isCreator
+        ? await deleteJointAgendaAction(activeAgenda.id)
+        : await leaveJointAgendaAction(activeAgenda.id);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      const remaining = agendas.filter((a) => a.id !== activeAgenda.id);
+      setAgendas(remaining);
+      if (remaining[0]) {
+        void handleLoadAgenda(remaining[0].id);
+      } else {
+        setActiveAgenda(null);
+      }
+    } catch {
+      setError(dict.common.unexpectedError);
     }
   };
 
@@ -593,6 +629,7 @@ export function FestivalGroupPlanningView({
             <input
               type="text"
               maxLength={280}
+              aria-label={gp.groupNotePlaceholder}
               value={noteDrafts[item.entryId] ?? item.note}
               onChange={(event) =>
                 setNoteDrafts((prev) => ({ ...prev, [item.entryId]: event.target.value }))
@@ -647,6 +684,15 @@ export function FestivalGroupPlanningView({
         activeTab="grupo"
         isAdmin={isAdmin}
       />
+
+      {error ? (
+        <p
+          role="alert"
+          className="border-b border-line-strong bg-surface px-4 py-2.5 font-mono text-xs text-ink sm:px-6"
+        >
+          {error}
+        </p>
+      ) : null}
 
       {!inMyFestivals ? (
         <EmptyState
@@ -712,15 +758,6 @@ export function FestivalGroupPlanningView({
               {gp.tabJointAgenda(agendas.length)}
             </button>
           </div>
-
-          {error ? (
-            <p
-              role="alert"
-              className="border-b border-line-strong bg-surface px-4 py-2.5 font-mono text-xs text-ink sm:px-6"
-            >
-              {error}
-            </p>
-          ) : null}
 
           {/* ==========================================================
               TAB 1: FESTIVAL COMPARISON TABLE & >= 3.2 RECOMMENDATION
@@ -886,6 +923,7 @@ export function FestivalGroupPlanningView({
                       id={`${formId}-comp-name`}
                       type="text"
                       maxLength={120}
+                      aria-label={gp.comparisonNamePlaceholder}
                       value={comparisonNameDraft}
                       onChange={(event) => setComparisonNameDraft(event.target.value)}
                       placeholder={gp.comparisonNamePlaceholder}
@@ -1406,12 +1444,14 @@ export function FestivalGroupPlanningView({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <HairlineButton
-                          size="sm"
-                          onClick={() => setShowRegeneratePanel((prev) => !prev)}
-                        >
-                          {showRegeneratePanel ? dict.common.close : gp.regenerateButton}
-                        </HairlineButton>
+                        {activeAgenda.isCreator ? (
+                          <HairlineButton
+                            size="sm"
+                            onClick={() => setShowRegeneratePanel((prev) => !prev)}
+                          >
+                            {showRegeneratePanel ? dict.common.close : gp.regenerateButton}
+                          </HairlineButton>
+                        ) : null}
                         {confirmDeleteAgenda ? (
                           <>
                             <HairlineButton
@@ -1438,7 +1478,7 @@ export function FestivalGroupPlanningView({
                       </div>
                     </div>
 
-                    {showRegeneratePanel ? (
+                    {activeAgenda.isCreator && showRegeneratePanel ? (
                       <div className="flex flex-wrap items-center gap-3 border border-line bg-surface p-3">
                         <select
                           aria-label={gp.strategyLabel}

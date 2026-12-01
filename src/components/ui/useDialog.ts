@@ -19,7 +19,10 @@ function isPointerOutsideDialog(event: PointerEvent, dialog: HTMLDialogElement):
 export function useDialog(open: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

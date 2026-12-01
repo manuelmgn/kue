@@ -89,6 +89,11 @@ export function SocialHubView({
             setError(res.error);
           }
         })
+        .catch(() => {
+          if (!cancelled) {
+            setError(dict.common.unexpectedError);
+          }
+        })
         .finally(() => {
           if (!cancelled) {
             setSearching(false);
@@ -100,7 +105,7 @@ export function SocialHubView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, dict.common.unexpectedError]);
 
   const handleSendRequest = async (candidate: UserSearchResultDTO) => {
     setBusyUserId(candidate.id);
@@ -123,6 +128,8 @@ export function SocialHubView({
         ),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyUserId(null);
     }
@@ -142,6 +149,8 @@ export function SocialHubView({
         prev.map((u) => (u.id === targetUserId ? { ...u, relationship: "FRIENDS" } : u)),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyUserId(null);
     }
@@ -164,6 +173,8 @@ export function SocialHubView({
         ),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyUserId(null);
     }
@@ -188,7 +199,7 @@ export function SocialHubView({
 
   const initials = currentUser.username.slice(0, 2).toUpperCase();
 
-  const renderSearchBlock = () => (
+  const renderSearchBlock = (idSuffix: string) => (
     <section className="border-b border-line bg-surface px-4 py-3.5 sm:px-5">
       <div className="flex items-center gap-2.5 border border-line bg-bg px-3 py-2 focus-within:border-acid">
         <svg
@@ -203,7 +214,7 @@ export function SocialHubView({
           <path d="M10.5 10.5L14 14" />
         </svg>
         <input
-          id={searchInputId}
+          id={`${searchInputId}-${idSuffix}`}
           type="search"
           aria-label={dict.social.searchAria}
           value={query}
@@ -283,6 +294,7 @@ export function SocialHubView({
                       <HairlineButton
                         size="sm"
                         disabled={isBusy}
+                        aria-label={dict.social.rejectAction}
                         onClick={() => void handleRemoveOrReject(candidate.id)}
                       >
                         ✕
@@ -318,6 +330,7 @@ export function SocialHubView({
           {hasIncoming ? (
             <button
               type="button"
+              aria-pressed={effectiveReqTab === "received"}
               onClick={() => setReqTab("received")}
               className={`flex cursor-pointer items-center justify-between px-4 py-2.5 transition-colors ${
                 hasOutgoing ? "border-r border-line" : ""
@@ -337,6 +350,7 @@ export function SocialHubView({
           {hasOutgoing ? (
             <button
               type="button"
+              aria-pressed={effectiveReqTab === "sent"}
               onClick={() => setReqTab("sent")}
               className={`flex cursor-pointer items-center justify-between px-4 py-2.5 transition-colors ${
                 effectiveReqTab === "sent"
@@ -392,6 +406,7 @@ export function SocialHubView({
                     <HairlineButton
                       size="sm"
                       disabled={isBusy}
+                      aria-label={dict.social.rejectAction}
                       onClick={() => void handleRemoveOrReject(req.id)}
                     >
                       ✕
@@ -537,6 +552,7 @@ export function SocialHubView({
         <div className="flex shrink-0 border border-line bg-bg font-mono text-[0.64rem] uppercase tracking-[0.06em]">
           <button
             type="button"
+            aria-pressed={feedFilter === "all"}
             onClick={() => setFeedFilter("all")}
             className={`cursor-pointer border-r border-line px-2.5 py-1 transition-colors ${
               feedFilter === "all"
@@ -548,6 +564,7 @@ export function SocialHubView({
           </button>
           <button
             type="button"
+            aria-pressed={feedFilter === "my-festivals"}
             onClick={() => setFeedFilter("my-festivals")}
             className={`cursor-pointer px-2.5 py-1 transition-colors ${
               feedFilter === "my-festivals"
@@ -609,7 +626,7 @@ export function SocialHubView({
 
       {/* TIERS 1, 2a, 2b (< 960px): Compact view with 2 high-contrast graphic toggle tiles */}
       <div className="flex flex-col tablet-h:hidden">
-        {renderSearchBlock()}
+        {renderSearchBlock("mobile")}
         {renderPendingRequests()}
 
         {/* 2 Graphic Poster Buttons (50% Acid #CCFF00 + 50% Inverted with #CCFF00 badge) */}
@@ -688,7 +705,7 @@ export function SocialHubView({
         </div>
 
         <div className="min-w-0 border-l border-line">
-          {renderSearchBlock()}
+          {renderSearchBlock("desktop")}
           {renderPendingRequests()}
 
           <section>

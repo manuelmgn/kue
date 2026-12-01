@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   addEditionToMyFestivalsAction,
   createFestivalAction,
@@ -114,6 +114,14 @@ export function FestivalsView({
 
   const [festivals, setFestivals] = useState<FestivalArchiveItemDTO[]>(initialFestivals);
   const [catalog, setCatalog] = useState<CatalogFestivalDTO[]>(initialCatalog);
+
+  useEffect(() => {
+    setFestivals(initialFestivals);
+  }, [initialFestivals]);
+
+  useEffect(() => {
+    setCatalog(initialCatalog);
+  }, [initialCatalog]);
   const [panelMode, setPanelMode] = useState<PanelMode>(
     initialFestivals.length === 0 ? "catalog" : "closed",
   );
@@ -217,6 +225,8 @@ export function FestivalsView({
         ),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setTogglingEditionId(null);
     }
@@ -251,6 +261,8 @@ export function FestivalsView({
         ),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setTogglingEditionId(null);
     }
@@ -366,7 +378,7 @@ export function FestivalsView({
           ...prev,
           {
             id: res.data.festivalId,
-            slug: res.data.slug,
+            slug: res.data.brandSlug,
             name: res.data.name,
             location: res.data.location,
             locationProvince: selectedPlace?.province ?? null,
@@ -394,6 +406,8 @@ export function FestivalsView({
         );
       }
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setCreating(false);
     }

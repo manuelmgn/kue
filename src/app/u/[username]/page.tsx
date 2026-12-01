@@ -14,14 +14,20 @@ export default async function UserProfilePage({ params }: UserProfilePageProps) 
   const { username } = await params;
   const user = await requirePageUser(`/u/${encodeURIComponent(username)}`);
 
-  const profile = await getUserProfileByUsername(user.id, username);
+  const isOwnRoute = username.trim().toLowerCase() === user.username.toLowerCase();
+  const [profile, friendsOverview] = await Promise.all([
+    getUserProfileByUsername(user.id, username),
+    isOwnRoute ? listFriendsOverview(user.id) : Promise.resolve(null),
+  ]);
 
   if (!profile) {
     notFound();
   }
 
   const initialFriends =
-    profile.relationship === "SELF" ? (await listFriendsOverview(user.id)).friends : [];
+    profile.relationship === "SELF"
+      ? (friendsOverview ?? (await listFriendsOverview(user.id))).friends
+      : [];
 
   return <UserProfileView initialProfile={profile} initialFriends={initialFriends} />;
 }

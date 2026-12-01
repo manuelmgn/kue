@@ -105,6 +105,8 @@ export function LineupWorkspace({
       }
       setInMyFestivals(true);
       router.refresh();
+    } catch {
+      setActionError(dict.common.unexpectedError);
     } finally {
       setAddingToMine(false);
     }
@@ -122,6 +124,10 @@ export function LineupWorkspace({
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [isWideViewport, setIsWideViewport] = useState(false);
+
+  useEffect(() => {
+    setBaseEntries(initialEntries);
+  }, [initialEntries]);
 
   useEffect(() => {
     setBaseEntries(initialEntries);
@@ -252,10 +258,13 @@ export function LineupWorkspace({
     rate: handleRateArtist,
     status: handleStatusArtist,
   });
-  actionsRef.current = {
-    rate: handleRateArtist,
-    status: handleStatusArtist,
-  };
+
+  useEffect(() => {
+    actionsRef.current = {
+      rate: handleRateArtist,
+      status: handleStatusArtist,
+    };
+  });
 
   // Keyboard triage for ÍNDICE view + global '/' search shortcut
   useEffect(() => {
@@ -268,8 +277,12 @@ export function LineupWorkspace({
         target?.isContentEditable;
 
       if (event.key === "Escape") {
-        if (!openEntryId && isTyping && target instanceof HTMLElement) {
+        if (isTyping && target instanceof HTMLElement) {
           target.blur();
+          return;
+        }
+        if (openEntryId && isWideViewport) {
+          setOpenEntryId(null);
         }
         return;
       }
@@ -312,7 +325,7 @@ export function LineupWorkspace({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, visibleEntries, focusedIndex, openEntryId]);
+  }, [view, visibleEntries, focusedIndex, openEntryId, isWideViewport]);
 
   const openEntry = optimisticEntries.find((entry) => entry.id === openEntryId) ?? null;
   const showInlinePane = isWideViewport && openEntry !== null;
@@ -394,7 +407,9 @@ export function LineupWorkspace({
               }
               description={
                 baseEntries.length === 0
-                  ? dict.workspace.emptyLineupDescription
+                  ? isAdmin
+                    ? dict.workspace.emptyLineupDescription
+                    : dict.workspace.emptyLineupDescriptionUser
                   : dict.workspace.noMatchesDescription
               }
               action={

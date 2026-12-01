@@ -20,6 +20,9 @@ interface FestivalEditPageProps {
 export default async function FestivalEditPage({ params }: FestivalEditPageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
+  if (!Number.isInteger(year) || year < 1950 || year > 2100) {
+    notFound();
+  }
   const user = await requirePageUser(
     `/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/editar`,
   );

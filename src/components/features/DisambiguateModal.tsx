@@ -130,6 +130,8 @@ export function DisambiguateModal({
       }
       onDisambiguated();
       onClose();
+    } catch {
+      setError(dict.disambiguate.connectionError);
     } finally {
       setSavingId(null);
     }

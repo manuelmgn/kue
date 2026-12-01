@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { loginAction, registerAction } from "@/actions/auth-actions";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { KueLogo } from "@/components/ui/KueLogo";
+import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { useI18n } from "@/i18n/context";
 import type { InviteValidationResult } from "@/server/services/invitations";
 
@@ -35,7 +36,7 @@ export function AuthForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const safeNext = nextPath?.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
+  const safeNext = sanitizeNextPath(nextPath);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -70,6 +71,8 @@ export function AuthForm({
         router.push(safeNext);
         router.refresh();
       }
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setSubmitting(false);
     }
@@ -197,7 +200,7 @@ export function AuthForm({
                   htmlFor={`${formId}-username`}
                   className="font-mono text-[0.7rem] uppercase tracking-[0.08em] text-ink-muted"
                 >
-                  {dict.auth.usernameLabel}
+                  {mode === "login" ? dict.auth.loginIdentifierLabel : dict.auth.usernameLabel}
                 </label>
                 <input
                   id={`${formId}-username`}
@@ -209,7 +212,11 @@ export function AuthForm({
                   spellCheck={false}
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
-                  placeholder={dict.auth.usernamePlaceholder}
+                  placeholder={
+                    mode === "login"
+                      ? dict.auth.loginIdentifierPlaceholder
+                      : dict.auth.usernamePlaceholder
+                  }
                   className="border border-line bg-bg px-3 py-2.5 font-mono text-sm text-ink placeholder:text-ink-muted focus:border-acid focus:outline-none"
                 />
               </div>

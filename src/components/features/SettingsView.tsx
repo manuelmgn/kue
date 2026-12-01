@@ -153,6 +153,8 @@ export function SettingsView({
     try {
       await setLocale(next);
       setSavedNotice(true);
+    } catch {
+      setSavedNotice(false);
     } finally {
       setSavingLocale(false);
     }
@@ -185,6 +187,9 @@ export function SettingsView({
       }
       setPrivacy(res.data);
       setSavedNotice(true);
+    } catch {
+      setPrivacy((prev) => ({ ...prev, [key]: prevValue }));
+      setPrivacyError(dict.common.unexpectedError);
     } finally {
       setSavingPrivacyKey(null);
     }
@@ -237,6 +242,8 @@ export function SettingsView({
       setConfirmNewPassword("");
       setShowPasswordForm(false);
       setPasswordNotice(dict.account.passwordUpdated);
+    } catch {
+      setPasswordError(dict.common.unexpectedError);
     } finally {
       setSavingPassword(false);
     }

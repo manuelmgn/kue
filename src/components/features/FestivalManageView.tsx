@@ -11,7 +11,7 @@ import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { FestivalEditDTO, LineupEntryDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
-import { festivalCartelPath } from "@/domain/festival-routes";
+import { festivalCartelPath, festivalEditPath } from "@/domain/festival-routes";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import type { PlaceCandidate } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -158,7 +158,13 @@ export function FestivalManageView({
       }
 
       setDetailsSaved(true);
-      router.refresh();
+      if (res.data.year !== festival.year || res.data.brandSlug !== festival.brandSlug) {
+        router.replace(festivalEditPath({ brandSlug: res.data.brandSlug, year: res.data.year }));
+      } else {
+        router.refresh();
+      }
+    } catch {
+      setDetailsError(dict.errors.updateFestival);
     } finally {
       setSavingDetails(false);
     }
@@ -175,6 +181,8 @@ export function FestivalManageView({
       }
       setEntries((prev) => prev.filter((item) => item.id !== entryId));
       router.refresh();
+    } catch {
+      setRemoveError(dict.common.unexpectedError);
     } finally {
       setRemovingId(null);
     }
@@ -242,6 +250,8 @@ export function FestivalManageView({
       setRawText("");
       setRows([]);
       router.refresh();
+    } catch {
+      setImportError(dict.common.unexpectedError);
     } finally {
       setImporting(false);
     }
@@ -276,8 +286,8 @@ export function FestivalManageView({
     <main className="w-full">
       <FestivalHeaderNav
         brandSlug={festival.brandSlug}
-        name={name || festival.name}
-        year={Number(year) || festival.year}
+        name={festival.name}
+        year={festival.year}
         location={festival.location}
         activeTab="editar"
         isAdmin={isAdmin}

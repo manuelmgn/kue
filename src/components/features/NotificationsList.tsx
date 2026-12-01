@@ -12,6 +12,7 @@ import {
 import type { NotificationItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { festivalCartelPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface NotificationsListProps {
@@ -64,7 +65,11 @@ export function NotificationsList({
     const nowIso = new Date().toISOString();
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, readAt: nowIso } : item)));
     setUnreadCount((prev) => Math.max(0, prev - 1));
-    await markNotificationReadAction(id);
+    try {
+      await markNotificationReadAction(id);
+    } catch {
+      // Non-critical optimistic read failure
+    }
   };
 
   const handleMarkAllRead = async () => {
@@ -83,6 +88,8 @@ export function NotificationsList({
       setItems((prev) => prev.map((item) => ({ ...item, readAt: item.readAt ?? nowIso })));
       setUnreadCount(0);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setMarkingAll(false);
     }
@@ -117,6 +124,8 @@ export function NotificationsList({
         setUnreadCount((prev) => Math.max(0, prev - 1));
       }
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyId(null);
     }
@@ -173,6 +182,12 @@ export function NotificationsList({
       return {
         href: `/u/${encodeURIComponent(p.actorUsername)}`,
         label: dict.notifications.openProfileAction,
+      };
+    }
+    if (p.festivalBrandSlug && p.festivalYear) {
+      return {
+        href: festivalCartelPath({ brandSlug: p.festivalBrandSlug, year: p.festivalYear }),
+        label: dict.notifications.openFestivalAction,
       };
     }
     if (p.festivalSlug) {
@@ -255,6 +270,7 @@ export function NotificationsList({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={isActive}
               onClick={() => setFilter(tab.id)}
               className={`flex min-w-0 cursor-pointer items-center justify-center truncate px-1 font-mono text-[0.62rem] uppercase tracking-[0.04em] transition-colors sm:border-r sm:border-line sm:px-5 sm:text-[0.72rem] sm:tracking-[0.08em] ${
                 idx < 3 ? "border-r border-line" : ""
@@ -313,7 +329,7 @@ export function NotificationsList({
                   >
                     {getTag(item)}
                   </span>
-                  <span className="shrink-0 text-ink-muted">
+                  <span suppressHydrationWarning className="shrink-0 text-ink-muted">
                     {formatShortTime(item.createdAt, locale)}
                   </span>
                 </div>
@@ -338,6 +354,7 @@ export function NotificationsList({
                         <HairlineButton
                           size="sm"
                           disabled={isBusy}
+                          aria-label={dict.social.rejectAction}
                           onClick={() => void handleFriendDecision(item, false)}
                         >
                           ✕

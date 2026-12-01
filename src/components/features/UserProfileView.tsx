@@ -43,10 +43,20 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
   useEffect(() => {
     setProfile(initialProfile);
     setFriends(initialFriends);
-    setDisplayName(initialProfile.user.displayName ?? "");
-    setLocation(initialProfile.user.location ?? "");
-    setBio(initialProfile.user.bio);
   }, [initialProfile, initialFriends]);
+
+  useEffect(() => {
+    if (!editing) {
+      setDisplayName(initialProfile.user.displayName ?? "");
+      setLocation(initialProfile.user.location ?? "");
+      setBio(initialProfile.user.bio);
+    }
+  }, [
+    editing,
+    initialProfile.user.displayName,
+    initialProfile.user.location,
+    initialProfile.user.bio,
+  ]);
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -76,6 +86,8 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
       setEditing(false);
       setNotice(dict.profile.profileSaved);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setSavingProfile(false);
     }
@@ -169,6 +181,8 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
         friendshipId: res.data.friendshipId,
       }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyFriendAction(false);
     }
@@ -189,6 +203,8 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
         friendshipId: res.data.friendshipId,
       }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyFriendAction(false);
     }
@@ -217,6 +233,8 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
         posts: [],
       }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyFriendAction(false);
     }
@@ -238,6 +256,8 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
       }));
       setConfirmRemoveFriendId(null);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setRemovingFriendId(null);
     }

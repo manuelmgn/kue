@@ -84,7 +84,9 @@ export function PlaceAutocomplete({
         setFetchError(dict.places.connectionError);
         setIsOpen(true);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }, 250);
 

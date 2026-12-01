@@ -171,6 +171,8 @@ export function AdminDashboardView({
       }));
       setNotice(dict.admin.invitationCreated);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -198,6 +200,8 @@ export function AdminDashboardView({
       }
       setNotice(dict.admin.invitationRevoked);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -239,6 +243,8 @@ export function AdminDashboardView({
       setShowCreateUser(false);
       setNotice(dict.admin.userCreated);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -256,6 +262,8 @@ export function AdminDashboardView({
       }
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: res.data.role } : u)));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -283,6 +291,8 @@ export function AdminDashboardView({
         ),
       );
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -302,6 +312,8 @@ export function AdminDashboardView({
       setResetPasswordDraft("");
       setNotice(dict.admin.passwordResetSuccess);
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -327,6 +339,8 @@ export function AdminDashboardView({
         activeUsers: user.isActive ? Math.max(0, prev.activeUsers - 1) : prev.activeUsers,
       }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -360,6 +374,8 @@ export function AdminDashboardView({
       );
       setStats((prev) => ({ ...prev, totalEditions: Math.max(0, prev.totalEditions - 1) }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -384,6 +400,8 @@ export function AdminDashboardView({
         totalEditions: Math.max(0, prev.totalEditions - festival.editions.length),
       }));
       router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
     } finally {
       setBusyKey(null);
     }
@@ -680,7 +698,7 @@ export function AdminDashboardView({
                         <span aria-hidden="true">·</span>
                         <span>{dict.admin.ratedStat(user.ratedArtistsCount)}</span>
                         <span aria-hidden="true">·</span>
-                        <span>
+                        <span suppressHydrationWarning>
                           {dict.admin.lastLoginLabel}: {formatDate(user.lastLoginAt)}
                         </span>
                       </div>
@@ -740,6 +758,7 @@ export function AdminDashboardView({
                       <input
                         type="password"
                         minLength={8}
+                        aria-label={dict.admin.resetPasswordPrompt(user.username)}
                         value={resetPasswordDraft}
                         onChange={(event) => setResetPasswordDraft(event.target.value)}
                         placeholder={dict.admin.resetPasswordPrompt(user.username)}
@@ -890,11 +909,11 @@ export function AdminDashboardView({
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.66rem] uppercase tracking-[0.05em] text-ink-muted">
-                        <span>
+                        <span suppressHydrationWarning>
                           {dict.admin.invitationCreatedLabel}: {formatDate(invite.createdAt)}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>
+                        <span suppressHydrationWarning>
                           {dict.admin.invitationExpiresLabel}: {formatDate(invite.expiresAt)}
                         </span>
                         {invite.createdByUsername ? (

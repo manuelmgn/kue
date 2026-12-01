@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
@@ -73,6 +73,7 @@ export function FestivalHomeView({
   const router = useRouter();
   const [inMine, setInMine] = useState(isInMyFestivals);
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const formattedDates = formatDateRange(
     festival.startDate,
@@ -83,14 +84,23 @@ export function FestivalHomeView({
   const routeTarget = { brandSlug: festival.brandSlug, year: festival.year };
   const externalLinks = deriveFestivalExternalLinks(festival.name, festival.lineupSourceUrl);
 
+  useEffect(() => {
+    setInMine(isInMyFestivals);
+  }, [isInMyFestivals]);
+
   const handleAdd = async () => {
     setAdding(true);
+    setAddError(null);
     try {
       const res = await addEditionToMyFestivalsAction(festival.id);
-      if (res.ok) {
-        setInMine(true);
-        router.refresh();
+      if (!res.ok) {
+        setAddError(res.error);
+        return;
       }
+      setInMine(true);
+      router.refresh();
+    } catch {
+      setAddError(dict.common.unexpectedError);
     } finally {
       setAdding(false);
     }
@@ -129,6 +139,15 @@ export function FestivalHomeView({
         >
           {festival.name} {festival.year}
         </h1>
+
+        {addError ? (
+          <p
+            role="alert"
+            className="mt-3 border border-line-strong bg-surface px-3.5 py-2 font-mono text-xs text-ink"
+          >
+            {addError}
+          </p>
+        ) : null}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

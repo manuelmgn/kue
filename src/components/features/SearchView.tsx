@@ -36,21 +36,38 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
   const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ArtistDetailDTO | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setQuery(initialQuery);
+  }, [initialQuery]);
 
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed === initialQuery.trim()) {
       setArtists(initialArtists);
+      setSearching(false);
+      setSearchError(null);
       return;
     }
 
     let cancelled = false;
     setSearching(true);
+    setSearchError(null);
     const timer = setTimeout(() => {
       void searchArtistsAction(trimmed)
         .then((res) => {
-          if (!cancelled && res.ok) {
+          if (cancelled) return;
+          if (res.ok) {
             setArtists(res.data);
+          } else {
+            setSearchError(res.error);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSearchError(dict.common.unexpectedError);
           }
         })
         .finally(() => {
@@ -64,19 +81,27 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, initialArtists, initialQuery]);
+  }, [query, initialArtists, initialQuery, dict.common.unexpectedError]);
 
   useEffect(() => {
     if (!selectedArtistId) {
       setDetail(null);
+      setDetailError(null);
       return;
     }
     let cancelled = false;
     setLoadingDetail(true);
+    setDetailError(null);
     void getArtistDetailAction(selectedArtistId)
       .then((data) => {
         if (!cancelled) {
           setDetail(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDetail(null);
+          setDetailError(dict.common.unexpectedError);
         }
       })
       .finally(() => {
@@ -87,11 +112,15 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
     return () => {
       cancelled = true;
     };
-  }, [selectedArtistId]);
+  }, [selectedArtistId, dict.common.unexpectedError]);
 
   const handleRate = async (artistId: string, rating: number) => {
-    const res = await setArtistRatingAction({ artistId, rating });
-    if (res.ok) {
+    try {
+      const res = await setArtistRatingAction({ artistId, rating });
+      if (!res.ok) {
+        setSearchError(res.error);
+        return;
+      }
       setArtists((prev) =>
         prev.map((a) =>
           a.id === artistId ? { ...a, rating: res.data.rating, status: res.data.status } : a,
@@ -102,18 +131,26 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
           ? { ...prev, rating: res.data.rating, status: res.data.status }
           : prev,
       );
+    } catch {
+      setSearchError(dict.common.unexpectedError);
     }
   };
 
   const handleStatus = async (artistId: string, status: ArtistStatus) => {
-    const res = await setArtistStatusAction({ artistId, status });
-    if (res.ok) {
+    try {
+      const res = await setArtistStatusAction({ artistId, status });
+      if (!res.ok) {
+        setSearchError(res.error);
+        return;
+      }
       setArtists((prev) =>
         prev.map((a) => (a.id === artistId ? { ...a, status: res.data.status } : a)),
       );
       setDetail((prev) =>
         prev && prev.id === artistId ? { ...prev, status: res.data.status } : prev,
       );
+    } catch {
+      setSearchError(dict.common.unexpectedError);
     }
   };
 
@@ -167,6 +204,15 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
           ) : null}
         </div>
       </div>
+
+      {searchError ? (
+        <p
+          role="alert"
+          className="border-b border-line bg-surface px-4 py-2.5 font-mono text-xs text-ink sm:px-6"
+        >
+          {searchError}
+        </p>
+      ) : null}
 
       <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.7rem] uppercase tracking-[0.1em] sm:px-6">
         <span className="font-semibold text-ink">
@@ -259,9 +305,13 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
         headerLabel={detail?.name ?? dict.drawer.defaultHeader}
         ariaLabel={detail ? dict.drawer.artistAria(detail.name) : dict.drawer.defaultAria}
       >
-        {loadingDetail || !detail ? (
+        {loadingDetail ? (
           <div className="p-6 font-mono text-xs uppercase text-ink-muted">
             {dict.drawer.loadingInfo}
+          </div>
+        ) : !detail ? (
+          <div className="p-6 font-mono text-xs text-ink-muted">
+            {detailError ?? dict.common.unexpectedError}
           </div>
         ) : (
           <div className="flex flex-col gap-5 p-4 sm:gap-6 sm:p-6">

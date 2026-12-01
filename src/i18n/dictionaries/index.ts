@@ -25,15 +25,11 @@ export interface Dictionary {
     logoAria: string;
     mainAria: string;
     bottomAria: string;
-    selectFestivalAria: string;
     home: string;
     festivals: string;
-    festivalFallback: string;
-    festivalMenuAria: string;
     festivalSectionsAria: string;
     festivalHome: string;
     search: string;
-    searchPendingTitle: string;
     social: string;
     notifications: string;
     notificationsShort: string;
@@ -45,7 +41,6 @@ export interface Dictionary {
     import: string;
     settings: string;
     admin: string;
-    logout: string;
     syncStatus: (done: number, total: number) => string;
     retrySyncTitle: string;
     retryingSync: string;
@@ -180,6 +175,7 @@ export interface Dictionary {
   workspace: {
     emptyLineupTitle: string;
     emptyLineupDescription: string;
+    emptyLineupDescriptionUser: string;
     emptyLineupAction: string;
     noMatchesTitle: string;
     noMatchesDescription: string;
@@ -367,6 +363,8 @@ export interface Dictionary {
     friendAction: string;
     notificationAction: string;
     avatarUpload: string;
+    unauthorized: string;
+    forbidden: string;
   };
   auth: {
     loginTitle: string;
@@ -386,6 +384,8 @@ export interface Dictionary {
     inviteExhaustedDescription: string;
     inviteRevokedTitle: string;
     inviteRevokedDescription: string;
+    loginIdentifierLabel: string;
+    loginIdentifierPlaceholder: string;
     usernameLabel: string;
     usernamePlaceholder: string;
     emailLabel: string;
@@ -398,8 +398,6 @@ export interface Dictionary {
     loggingIn: string;
     registerSubmit: string;
     registering: string;
-    noAccountPrompt: string;
-    goToRegister: string;
     haveAccountPrompt: string;
     goToLogin: string;
   };

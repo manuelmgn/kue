@@ -121,7 +121,11 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                     </span>
                   ) : null}
 
-                  {formattedDate ? <span className="text-ink-muted">· {formattedDate}</span> : null}
+                  {formattedDate ? (
+                    <span suppressHydrationWarning className="text-ink-muted">
+                      · {formattedDate}
+                    </span>
+                  ) : null}
                 </div>
 
                 {targetHref ? (

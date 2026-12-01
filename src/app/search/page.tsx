@@ -9,8 +9,7 @@ interface SearchPageProps {
 }
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
-  const user = await requirePageUser("/search");
-  const params = await searchParams;
+  const [user, params] = await Promise.all([requirePageUser("/search"), searchParams]);
   const initialQuery = params.q ?? "";
   const initialArtists = await searchCatalogArtists(user.id, initialQuery, 48);
 

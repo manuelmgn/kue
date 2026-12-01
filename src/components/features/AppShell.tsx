@@ -1,11 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AuthUserDTO } from "@/components/features/types";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
+
+interface SyncStats {
+  total: number;
+  done: number;
+  pending: number;
+  syncing: number;
+  failed: number;
+}
 
 export interface ShellUpcomingFestival {
   id: string;
@@ -153,9 +161,69 @@ export function AppShell({
 }: AppShellProps) {
   const { dict } = useI18n();
   const pathname = usePathname();
+  const router = useRouter();
   const mobileHeaderRef = useRef<HTMLElement>(null);
   const [scrollTitle, setScrollTitle] = useState<string>("");
   const [showScrollTitle, setShowScrollTitle] = useState(false);
+  const [syncStats, setSyncStats] = useState<SyncStats | null>(null);
+  const [retryingSync, setRetryingSync] = useState(false);
+  const isAdminUser = currentUser.role === "ADMIN";
+  const shouldPollSync = syncStats !== null && (syncStats.pending > 0 || syncStats.syncing > 0);
+
+  useEffect(() => {
+    if (!isAdminUser || !pathname || pathname === "/login" || pathname === "/register") {
+      return;
+    }
+
+    let cancelled = false;
+    const fetchStats = async () => {
+      if (document.hidden) {
+        return;
+      }
+      try {
+        const res = await fetch("/api/sync", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as SyncStats;
+          if (!cancelled) {
+            setSyncStats(data);
+          }
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void fetchStats();
+    if (!shouldPollSync) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = setInterval(() => {
+      void fetchStats();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [pathname, shouldPollSync, isAdminUser]);
+
+  const handleRetrySync = async () => {
+    if (!isAdminUser) return;
+    setRetryingSync(true);
+    try {
+      const res = await fetch("/api/sync", { method: "POST" });
+      if (res.ok) {
+        const data = (await res.json()) as SyncStats;
+        setSyncStats(data);
+        router.refresh();
+      }
+    } finally {
+      setRetryingSync(false);
+    }
+  };
 
   const isAuthPage = pathname === "/login" || pathname === "/register";
 
@@ -217,6 +285,11 @@ export function AppShell({
 
   const hasUnread = unreadNotificationsCount > 0;
   const hasIncomingRequests = incomingRequestsCount > 0;
+  const isSyncingNow = syncStats !== null && (syncStats.pending > 0 || syncStats.syncing > 0);
+  const showSyncStatus =
+    syncStats !== null &&
+    syncStats.total > 0 &&
+    (isSyncingNow || (isAdminUser && syncStats.failed > 0));
 
   return (
     <div className="min-h-dvh w-full overflow-x-clip bg-bg text-ink wide:mx-auto wide:max-w-[1800px] wide:border-x wide:border-line">
@@ -262,10 +335,13 @@ export function AppShell({
               ) : null}
               <BellIcon />
               {hasUnread ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-2.5 right-2.5 h-[7px] w-[7px] bg-acid"
-                />
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-2.5 right-2.5 h-[7px] w-[7px] bg-acid"
+                  />
+                  <span className="sr-only"> ({unreadNotificationsCount})</span>
+                </>
               ) : null}
             </Link>
           </div>
@@ -323,10 +399,13 @@ export function AppShell({
                   <span className="relative">
                     {item.icon}
                     {item.dot ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                      />
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                        />
+                        <span className="sr-only"> ({incomingRequestsCount})</span>
+                      </>
                     ) : null}
                   </span>
                   <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
@@ -355,10 +434,13 @@ export function AppShell({
               <span className="relative">
                 <BellIcon />
                 {hasUnread ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                  />
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                    />
+                    <span className="sr-only"> ({unreadNotificationsCount})</span>
+                  </>
                 ) : null}
               </span>
               <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
@@ -460,7 +542,10 @@ export function AppShell({
                     <span>{item.label}</span>
                   </span>
                   {item.dot ? (
-                    <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-acid" />
+                    <>
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-acid" />
+                      <span className="sr-only"> ({incomingRequestsCount})</span>
+                    </>
                   ) : null}
                 </Link>
               ))}
@@ -510,6 +595,27 @@ export function AppShell({
           </div>
 
           <div className="flex shrink-0 flex-col border-t border-line">
+            {showSyncStatus ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-5 py-2.5 font-mono text-[0.66rem] uppercase tracking-[0.06em]">
+                {isSyncingNow ? (
+                  <span className="text-ink">
+                    {dict.nav.syncStatus(syncStats.done, syncStats.total)}
+                  </span>
+                ) : null}
+                {isAdminUser && syncStats.failed > 0 ? (
+                  <button
+                    type="button"
+                    disabled={retryingSync}
+                    title={dict.nav.retrySyncTitle}
+                    onClick={() => void handleRetrySync()}
+                    className="cursor-pointer border border-line bg-bg px-2 py-0.5 text-[0.62rem] text-ink transition-colors hover:border-acid hover:bg-acid hover:text-acid-ink disabled:opacity-50"
+                  >
+                    {retryingSync ? dict.nav.retryingSync : dict.nav.retrySync(syncStats.failed)}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
             <Link
               href="/notifications"
               aria-current={isNotifications ? "page" : undefined}
@@ -619,10 +725,13 @@ export function AppShell({
             <span className="relative">
               {item.icon}
               {item.dot ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                />
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                  />
+                  <span className="sr-only"> ({incomingRequestsCount})</span>
+                </>
               ) : null}
             </span>
             <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">

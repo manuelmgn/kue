@@ -89,6 +89,8 @@ export function FestivalAutoSyncPanel({
       }
       setConfigSaved(true);
       router.refresh();
+    } catch {
+      setErrorMessage(dict.common.unexpectedError);
     } finally {
       setSavingConfig(false);
     }
@@ -148,6 +150,8 @@ export function FestivalAutoSyncPanel({
       }
 
       router.refresh();
+    } catch {
+      setErrorMessage(dict.common.unexpectedError);
     } finally {
       setChecking(false);
     }
@@ -178,6 +182,8 @@ export function FestivalAutoSyncPanel({
         ),
       );
       router.refresh();
+    } catch {
+      setErrorMessage(dict.common.unexpectedError);
     } finally {
       setApplying(false);
     }
@@ -194,6 +200,8 @@ export function FestivalAutoSyncPanel({
       }
       setPendingDiff(null);
       router.refresh();
+    } catch {
+      setErrorMessage(dict.common.unexpectedError);
     } finally {
       setApplying(false);
     }
@@ -335,7 +343,10 @@ export function FestivalAutoSyncPanel({
         >
           {isAdmin ? (
             <span className="font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink-muted">
-              {t.lastCheckLabel} <strong className="text-ink">{formattedLastCheck}</strong>
+              {t.lastCheckLabel}{" "}
+              <strong suppressHydrationWarning className="text-ink">
+                {formattedLastCheck}
+              </strong>
             </span>
           ) : null}
 
@@ -414,7 +425,10 @@ export function FestivalAutoSyncPanel({
               <h3 className="font-mono text-[0.76rem] font-semibold uppercase tracking-[0.1em] text-ink">
                 {t.pendingTitle}
               </h3>
-              <p className="mt-0.5 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+              <p
+                suppressHydrationWarning
+                className="mt-0.5 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted"
+              >
                 {pendingDiff.method}
                 {isAdmin && pendingDiff.checkedAt
                   ? ` · ${new Intl.DateTimeFormat(locale, {
