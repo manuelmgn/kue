@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type HomeUpcomingCard, HomeView } from "@/components/features/HomeView";
 import type { HomeArtistItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -10,21 +11,6 @@ import { listHomeArtists, listUserEditionsWithCounts } from "@/server/services/f
 import { listFriendsActivityFeed } from "@/server/services/profile";
 
 export const dynamic = "force-dynamic";
-
-function isPastDate(startDate: string | null, endDate: string | null, year: number, today: string) {
-  if (endDate) return endDate < today;
-  if (startDate) return startDate < today;
-  return year < Number(today.slice(0, 4));
-}
-
-function computeDaysUntil(startDate: string | null, todayIso: string): number | null {
-  if (!startDate) return null;
-  const startMs = Date.parse(`${startDate}T00:00:00.000Z`);
-  const todayMs = Date.parse(`${todayIso}T00:00:00.000Z`);
-  if (Number.isNaN(startMs) || Number.isNaN(todayMs)) return null;
-  const diff = Math.round((startMs - todayMs) / 86_400_000);
-  return diff >= 0 ? diff : null;
-}
 
 export default async function HomePage() {
   const user = await requirePageUser("/");

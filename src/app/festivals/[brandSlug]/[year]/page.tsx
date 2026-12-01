@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { FestivalHomeView } from "@/components/features/FestivalHomeView";
 import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
+import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -15,21 +16,6 @@ export const dynamic = "force-dynamic";
 
 interface FestivalHomePageProps {
   params: Promise<{ brandSlug: string; year: string }>;
-}
-
-function isPastDate(startDate: string | null, endDate: string | null, year: number, today: string) {
-  if (endDate) return endDate < today;
-  if (startDate) return startDate < today;
-  return year < Number(today.slice(0, 4));
-}
-
-function computeDaysUntil(startDate: string | null, todayIso: string): number | null {
-  if (!startDate) return null;
-  const startMs = Date.parse(`${startDate}T00:00:00.000Z`);
-  const todayMs = Date.parse(`${todayIso}T00:00:00.000Z`);
-  if (Number.isNaN(startMs) || Number.isNaN(todayMs)) return null;
-  const diff = Math.round((startMs - todayMs) / 86_400_000);
-  return diff >= 0 ? diff : null;
 }
 
 export default async function FestivalHomePage({ params }: FestivalHomePageProps) {
