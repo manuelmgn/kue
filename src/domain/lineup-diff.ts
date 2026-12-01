@@ -94,10 +94,20 @@ export function computeLineupDiff(
   const added: ParsedLineupEntry[] = [];
   const updated: LineupDiffUpdatedEntry[] = [];
 
+  interface DedupedIncomingItem {
+    incoming: ParsedLineupEntry;
+    dayNorm: string;
+    stageNorm: string;
+    candidates: ExistingFestivalEntrySnapshot[];
+  }
+
+  const dedupedIncoming: DedupedIncomingItem[] = [];
   for (const incoming of incomingEntries) {
     const billingKey = normalizeArtistName(incoming.billingName);
     const artistKey = buildArtistSetKey(incoming.artistNames);
-    const dedupKey = `${billingKey || artistKey}|${normalizeArtistName(incoming.day ?? "")}|${normalizeArtistName(incoming.stage ?? "")}`;
+    const dayNorm = normalizeArtistName(incoming.day ?? "");
+    const stageNorm = normalizeArtistName(incoming.stage ?? "");
+    const dedupKey = `${billingKey || artistKey}|${dayNorm}|${stageNorm}`;
 
     if (!billingKey && !artistKey) {
       continue;
@@ -109,36 +119,44 @@ export function computeLineupDiff(
 
     const candidates =
       byBillingKey.get(billingKey) ?? (artistKey ? byArtistSetKey.get(artistKey) : undefined) ?? [];
+    dedupedIncoming.push({ incoming, dayNorm, stageNorm, candidates });
+  }
 
-    const incomingDayNorm = normalizeArtistName(incoming.day ?? "");
-    const incomingStageNorm = normalizeArtistName(incoming.stage ?? "");
+  // Pass 1: lock exact (day, stage) matches first so multi-day sets cannot steal another day's slot
+  const matchedByIncomingIndex = new Map<number, ExistingFestivalEntrySnapshot>();
+  for (let i = 0; i < dedupedIncoming.length; i += 1) {
+    const item = dedupedIncoming[i];
+    if (!item) continue;
+    const exact = item.candidates.find(
+      (c) =>
+        !matchedExistingIds.has(c.id) &&
+        normalizeArtistName(c.day ?? "") === item.dayNorm &&
+        normalizeArtistName(c.stage ?? "") === item.stageNorm,
+    );
+    if (exact) {
+      matchedByIncomingIndex.set(i, exact);
+      matchedExistingIds.add(exact.id);
+    }
+  }
 
-    // Prefer an unmatched existing entry that matches (day, stage) or has empty schedule metadata
-    const unmatchedCandidates = candidates.filter((c) => !matchedExistingIds.has(c.id));
-    const existing =
-      unmatchedCandidates.find(
-        (c) =>
-          normalizeArtistName(c.day ?? "") === incomingDayNorm &&
-          normalizeArtistName(c.stage ?? "") === incomingStageNorm,
-      ) ??
-      unmatchedCandidates.find((c) => !cleanOptionalText(c.day) && !cleanOptionalText(c.stage)) ??
-      (unmatchedCandidates.length > 0 && !incomingDayNorm && !incomingStageNorm
-        ? unmatchedCandidates[0]
-        : null) ??
-      // A single unmatched existing entry for the same artist/billing is still the same act
-      // even when the schedule changed; matching is non-destructive (only empty fields fill)
-      (unmatchedCandidates.length === 1 && candidates.length === 1
-        ? unmatchedCandidates[0]
-        : null) ??
-      (candidates.length > 0 &&
-      candidates.every((c) => matchedExistingIds.has(c.id)) &&
-      candidates.some(
-        (c) =>
-          normalizeArtistName(c.day ?? "") === incomingDayNorm &&
-          normalizeArtistName(c.stage ?? "") === incomingStageNorm,
-      )
-        ? candidates[0]
-        : null);
+  // Pass 2: match remaining entries to unmatched empty-schedule or fallback candidates
+  for (let i = 0; i < dedupedIncoming.length; i += 1) {
+    const item = dedupedIncoming[i];
+    if (!item) continue;
+    const { incoming } = item;
+
+    let existing = matchedByIncomingIndex.get(i) ?? null;
+    if (!existing) {
+      const unmatched = item.candidates.filter((c) => !matchedExistingIds.has(c.id));
+      existing =
+        unmatched.find((c) => !cleanOptionalText(c.day) && !cleanOptionalText(c.stage)) ??
+        (unmatched.length > 0 && !item.dayNorm && !item.stageNorm ? unmatched[0] : null) ??
+        (unmatched.length === 1 && item.candidates.length === 1 ? unmatched[0] : null) ??
+        null;
+      if (existing) {
+        matchedExistingIds.add(existing.id);
+      }
+    }
 
     if (!existing) {
       added.push({
@@ -149,13 +167,6 @@ export function computeLineupDiff(
         stage: cleanOptionalText(incoming.stage),
         setTime: cleanOptionalText(incoming.setTime),
       });
-      continue;
-    }
-
-    const firstMatch = !matchedExistingIds.has(existing.id);
-    matchedExistingIds.add(existing.id);
-
-    if (!firstMatch) {
       continue;
     }
 
