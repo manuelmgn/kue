@@ -9,7 +9,14 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    hookTimeout: 30_000,
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     testTimeout: 15_000,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "html"],
+      include: ["src/**"],
+      exclude: ["src/generated/**", "src/i18n/dictionaries/**", "**/*.d.ts"],
+    },
   },
 });
