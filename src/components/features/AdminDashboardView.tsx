@@ -630,6 +630,7 @@ export function AdminDashboardView({
             : f,
         ),
       );
+      setEditingEditionId((prev) => (prev === editionId ? null : prev));
       setStats((prev) => ({ ...prev, totalEditions: Math.max(0, prev.totalEditions - 1) }));
       router.refresh();
     } catch {
@@ -652,6 +653,8 @@ export function AdminDashboardView({
         return;
       }
       setCatalog((prev) => prev.filter((f) => f.id !== festival.id));
+      setEditingFestivalId((prev) => (prev === festival.id ? null : prev));
+      setEditingEditionId((prev) => (festival.editions.some((ed) => ed.id === prev) ? null : prev));
       setStats((prev) => ({
         ...prev,
         totalFestivals: Math.max(0, prev.totalFestivals - 1),
