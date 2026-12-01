@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
 import { getEffectiveEntryRating } from "@/domain/rating";
 import { useI18n } from "@/i18n/context";
@@ -73,7 +73,7 @@ export function FestivalModeView({
       ? ratingFiltered
       : ratingFiltered.filter((entry) => entry.day === effectiveDay);
 
-  const renderAgendaItem = (entry: LineupEntryDTO) => {
+  const renderAgendaItem = (entry: LineupEntryDTO, idx: number) => {
     const rating = getEffectiveEntryRating(entry.artists);
     const noteText = entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "";
     const metaLine = [entry.day ?? dict.common.tba, entry.setTime, entry.stage]
@@ -83,7 +83,9 @@ export function FestivalModeView({
     return (
       <li
         key={entry.id}
-        className="flex items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5"
+        className={`flex items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5 ${
+          idx >= 20 ? "kue-deferred-row" : ""
+        }`}
       >
         <div className="min-w-0 flex-1">
           <div className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
@@ -146,12 +148,12 @@ export function FestivalModeView({
         isAdmin={isAdmin}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
-            <Link
+            <IntentLink
               href={festivalComparisonPath(festival, { tab: "agenda" })}
               className="inline-flex border border-line px-3 py-1.5 font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
             >
               {dict.groupPlanning.openGroupAgendaLink}
-            </Link>
+            </IntentLink>
             <button
               type="button"
               aria-pressed={onlyMustSee}
@@ -213,12 +215,12 @@ export function FestivalModeView({
                 {dict.festivalMode.showAllSets}
               </button>
             ) : (
-              <Link
+              <IntentLink
                 href={festivalCartelPath(festival)}
                 className="inline-flex border border-acid bg-acid px-4 py-2 font-mono text-xs font-semibold uppercase text-acid-ink"
               >
                 {dict.festivalMode.backToLineup}
-              </Link>
+              </IntentLink>
             )
           }
         />

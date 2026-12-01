@@ -28,29 +28,6 @@ const DisambiguateModal = dynamic(() =>
 );
 
 const ARTIST_DETAIL_TTL_MS = 60_000;
-const artistDetailClientCache = new Map<string, { data: ArtistDetailDTO; expiresAt: number }>();
-
-function getCachedArtistDetail(artistId: string): ArtistDetailDTO | null {
-  const entry = artistDetailClientCache.get(artistId);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    artistDetailClientCache.delete(artistId);
-    return null;
-  }
-  return entry.data;
-}
-
-function setCachedArtistDetail(artistId: string, data: ArtistDetailDTO | null): void {
-  if (!data) {
-    artistDetailClientCache.delete(artistId);
-    return;
-  }
-  if (artistDetailClientCache.size > 120 && !artistDetailClientCache.has(artistId)) {
-    const oldest = artistDetailClientCache.keys().next().value;
-    if (oldest) artistDetailClientCache.delete(oldest);
-  }
-  artistDetailClientCache.set(artistId, { data, expiresAt: Date.now() + ARTIST_DETAIL_TTL_MS });
-}
 
 interface ArtistDrawerProps {
   entry: LineupEntryDTO | null;
@@ -112,6 +89,31 @@ export function ArtistDrawer({
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedNotesRef = useRef<string>("");
+  const detailCacheRef = useRef<Map<string, { data: ArtistDetailDTO; expiresAt: number }>>(
+    new Map(),
+  );
+
+  const getCachedArtistDetail = (artistId: string): ArtistDetailDTO | null => {
+    const entry = detailCacheRef.current.get(artistId);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      detailCacheRef.current.delete(artistId);
+      return null;
+    }
+    return entry.data;
+  };
+
+  const setCachedArtistDetail = (artistId: string, data: ArtistDetailDTO | null): void => {
+    if (!data) {
+      detailCacheRef.current.delete(artistId);
+      return;
+    }
+    if (detailCacheRef.current.size > 120 && !detailCacheRef.current.has(artistId)) {
+      const oldest = detailCacheRef.current.keys().next().value;
+      if (oldest) detailCacheRef.current.delete(oldest);
+    }
+    detailCacheRef.current.set(artistId, { data, expiresAt: Date.now() + ARTIST_DETAIL_TTL_MS });
+  };
 
   const activeSummary = entry?.artists[activeArtistIdx] ?? entry?.artists[0] ?? null;
   const activeArtistId = activeSummary?.id ?? null;
@@ -153,7 +155,7 @@ export function ArtistDrawer({
   }, [entryId, entryDay, entryStage, entrySetTime, entryLiveRating, entryLiveNotes]);
 
   const reloadArtistDetail = async (artistId: string) => {
-    artistDetailClientCache.delete(artistId);
+    detailCacheRef.current.delete(artistId);
     setLoadingDetail(true);
     try {
       const data = await getArtistDetailAction(artistId);
@@ -184,9 +186,9 @@ export function ArtistDrawer({
     lastSavedNotesRef.current = initialNotes;
     setNotesSaveState("idle");
 
-    const cached = getCachedArtistDetail(activeArtistId);
-    if (cached) {
-      setDetail(cached);
+    const cached = detailCacheRef.current.get(activeArtistId);
+    if (cached && cached.expiresAt > Date.now()) {
+      setDetail(cached.data);
       setLoadingDetail(false);
       return () => {
         cancelled = true;
@@ -196,13 +198,27 @@ export function ArtistDrawer({
         }
       };
     }
+    if (cached) {
+      detailCacheRef.current.delete(activeArtistId);
+    }
 
     setDetail(null);
     setLoadingDetail(true);
 
     void getArtistDetailAction(activeArtistId)
       .then((data) => {
-        setCachedArtistDetail(activeArtistId, data);
+        if (data) {
+          if (detailCacheRef.current.size > 120 && !detailCacheRef.current.has(activeArtistId)) {
+            const oldest = detailCacheRef.current.keys().next().value;
+            if (oldest) detailCacheRef.current.delete(oldest);
+          }
+          detailCacheRef.current.set(activeArtistId, {
+            data,
+            expiresAt: Date.now() + ARTIST_DETAIL_TTL_MS,
+          });
+        } else {
+          detailCacheRef.current.delete(activeArtistId);
+        }
         if (!cancelled) {
           setDetail(data);
         }
@@ -235,6 +251,10 @@ export function ArtistDrawer({
         return;
       }
       lastSavedNotesRef.current = res.data.notes;
+      const existingCached = getCachedArtistDetail(artistId);
+      if (existingCached) {
+        setCachedArtistDetail(artistId, { ...existingCached, notes: res.data.notes });
+      }
       onNotesSaved(artistId, res.data.notes);
       setNotesSaveState("saved");
     } catch {

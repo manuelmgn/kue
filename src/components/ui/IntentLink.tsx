@@ -4,7 +4,7 @@ import Link, { type LinkProps, useLinkStatus } from "next/link";
 import { useRouter } from "next/navigation";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 
-const PREFETCH_COOLDOWN_MS = 25_000;
+const PREFETCH_COOLDOWN_MS = 8_000;
 const recentIntentPrefetches = new Map<string, number>();
 
 function LinkPendingBar() {

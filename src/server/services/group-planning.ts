@@ -464,6 +464,40 @@ async function hydrateComparisonTable(params: {
 }
 
 /**
+ * Lightweight single-edition lookup of accepted friends who share `festivalsVisibility = FRIENDS`
+ * and follow `editionId`. Avoids loading all editions/comparisons/agendas on `/comparativa`.
+ */
+export async function listCoincidingFriendsForEdition(
+  viewerId: string,
+  editionId: string,
+  db: PrismaClient = getDb(),
+): Promise<CoincidingFriendDTO[]> {
+  const friendIds = await getAcceptedFriendIds(viewerId, db);
+  if (friendIds.length === 0) {
+    return [];
+  }
+
+  const friendUsers = await db.user.findMany({
+    where: {
+      id: { in: friendIds },
+      isActive: true,
+      festivalsVisibility: "FRIENDS",
+      editions: { some: { editionId } },
+    },
+    orderBy: [{ normalizedUsername: "asc" }],
+    select: participantUserSelect,
+  });
+
+  return friendUsers.map((u) => ({
+    id: u.id,
+    username: u.username,
+    displayName: u.displayName,
+    avatarPath: u.avatarPath,
+    ratingsVisible: u.ratingsVisibility === "FRIENDS",
+  }));
+}
+
+/**
  * Lists all festival editions followed by `viewerId` where at least one accepted friend
  * (with `festivalsVisibility = FRIENDS`) also follows the edition.
  */

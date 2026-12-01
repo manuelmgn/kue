@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   getArtistDetailAction,
   searchArtistsAction,
@@ -13,6 +12,7 @@ import { Artwork } from "@/components/ui/Artwork";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { RatingControl } from "@/components/ui/RatingControl";
 import { getArtistExternalLinks } from "@/domain/external-links";
 import { festivalCartelPath } from "@/domain/festival-routes";
@@ -38,6 +38,9 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const detailCacheRef = useRef<Map<string, { data: ArtistDetailDTO; expiresAt: number }>>(
+    new Map(),
+  );
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -89,11 +92,28 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
       setDetailError(null);
       return;
     }
+    const cached = detailCacheRef.current.get(selectedArtistId);
+    if (cached && cached.expiresAt > Date.now()) {
+      setDetail(cached.data);
+      setLoadingDetail(false);
+      setDetailError(null);
+      return;
+    }
+    if (cached) {
+      detailCacheRef.current.delete(selectedArtistId);
+    }
+
     let cancelled = false;
     setLoadingDetail(true);
     setDetailError(null);
     void getArtistDetailAction(selectedArtistId)
       .then((data) => {
+        if (data) {
+          detailCacheRef.current.set(selectedArtistId, {
+            data,
+            expiresAt: Date.now() + 60_000,
+          });
+        }
         if (!cancelled) {
           setDetail(data);
         }
@@ -126,11 +146,12 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
           a.id === artistId ? { ...a, rating: res.data.rating, status: res.data.status } : a,
         ),
       );
-      setDetail((prev) =>
-        prev && prev.id === artistId
-          ? { ...prev, rating: res.data.rating, status: res.data.status }
-          : prev,
-      );
+      setDetail((prev) => {
+        if (!prev || prev.id !== artistId) return prev;
+        const next = { ...prev, rating: res.data.rating, status: res.data.status };
+        detailCacheRef.current.set(artistId, { data: next, expiresAt: Date.now() + 60_000 });
+        return next;
+      });
     } catch {
       setSearchError(dict.common.unexpectedError);
     }
@@ -146,9 +167,12 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
       setArtists((prev) =>
         prev.map((a) => (a.id === artistId ? { ...a, status: res.data.status } : a)),
       );
-      setDetail((prev) =>
-        prev && prev.id === artistId ? { ...prev, status: res.data.status } : prev,
-      );
+      setDetail((prev) => {
+        if (!prev || prev.id !== artistId) return prev;
+        const next = { ...prev, status: res.data.status };
+        detailCacheRef.current.set(artistId, { data: next, expiresAt: Date.now() + 60_000 });
+        return next;
+      });
     } catch {
       setSearchError(dict.common.unexpectedError);
     }
@@ -230,13 +254,15 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
         />
       ) : (
         <ul className="grid grid-cols-1 sm:grid-cols-2 tablet-h:grid-cols-3 desktop:grid-cols-4">
-          {artists.map((artist) => {
+          {artists.map((artist, idx) => {
             const imgUrl = toMediaApiUrl(artist.imagePath);
             const isHigh = artist.rating !== null && artist.rating >= 4;
             return (
               <li
                 key={artist.id}
-                className="border-b border-line transition-colors hover:bg-surface sm:border-r"
+                className={`border-b border-line transition-colors hover:bg-surface sm:border-r ${
+                  idx >= 12 ? "kue-deferred-card" : ""
+                }`}
               >
                 <button
                   type="button"
@@ -249,6 +275,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
                       alt={artist.name}
                       seedText={artist.name}
                       variant="artist"
+                      eager={idx < 4}
                       className="h-14 w-14 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
@@ -320,6 +347,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
               alt={detail.name}
               seedText={detail.name}
               variant="artist"
+              priority
               className="aspect-[16/8] w-full"
             />
 
@@ -393,7 +421,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
                     { q: detail.name },
                   );
                   return (
-                    <Link
+                    <IntentLink
                       key={appearance.entryId}
                       href={href}
                       onClick={() => setSelectedArtistId(null)}
@@ -423,7 +451,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
                       <span className="font-mono text-[0.68rem] uppercase text-ink-muted">
                         {dict.search.openInFestival}
                       </span>
-                    </Link>
+                    </IntentLink>
                   );
                 })}
               </div>

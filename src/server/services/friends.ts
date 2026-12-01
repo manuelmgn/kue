@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type {
   FriendListItemDTO,
   RelationshipStatus,
@@ -22,10 +23,7 @@ export function buildFriendshipPairKey(userIdA: string, userIdB: string): string
   return userIdA < userIdB ? `${userIdA}:${userIdB}` : `${userIdB}:${userIdA}`;
 }
 
-export async function getAcceptedFriendIds(
-  userId: string,
-  db: PrismaClient = getDb(),
-): Promise<string[]> {
+async function queryAcceptedFriendIds(userId: string, db: PrismaClient): Promise<string[]> {
   const rows = await db.friendship.findMany({
     where: {
       status: "ACCEPTED",
@@ -38,6 +36,20 @@ export async function getAcceptedFriendIds(
   });
 
   return rows.map((row) => (row.requesterId === userId ? row.addresseeId : row.requesterId));
+}
+
+const getRequestCachedAcceptedFriendIds = cache(
+  (userId: string): Promise<string[]> => queryAcceptedFriendIds(userId, getDb()),
+);
+
+export async function getAcceptedFriendIds(
+  userId: string,
+  db: PrismaClient = getDb(),
+): Promise<string[]> {
+  if (process.env.NODE_ENV !== "test" && db === getDb()) {
+    return getRequestCachedAcceptedFriendIds(userId);
+  }
+  return queryAcceptedFriendIds(userId, db);
 }
 
 export async function getIncomingFriendRequestsCount(

@@ -5,6 +5,7 @@ import {
   listHomeArtists,
   listUserEditionsWithCounts,
 } from "@/server/services/festivals";
+import { getUnreadNotificationCount } from "@/server/services/notifications";
 
 export const getCachedUserEditionsWithCounts = cache(
   (userId: string): Promise<EditionWithFestivalAndCount[]> => listUserEditionsWithCounts(userId),
@@ -16,3 +17,7 @@ export const getCachedEditionByBrandAndYear = cache(
 );
 
 export const getCachedHomeArtists = cache((userId: string) => listHomeArtists(userId));
+
+export const getCachedUnreadNotificationCount = cache(
+  (userId: string): Promise<number> => getUnreadNotificationCount(userId),
+);

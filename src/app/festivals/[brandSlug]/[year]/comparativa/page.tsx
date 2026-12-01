@@ -7,7 +7,7 @@ import { isEditionInUserFestivals } from "@/server/services/festivals";
 import {
   getFestivalComparison,
   getJointAgenda,
-  listCoincidingFestivals,
+  listCoincidingFriendsForEdition,
   listJointAgendas,
   listSavedFestivalComparisons,
 } from "@/server/services/group-planning";
@@ -38,16 +38,15 @@ export default async function FestivalComparisonPage({
     notFound();
   }
 
-  const [festival, inMyFestivals, coincidingList, savedComparisons, agendas] = await Promise.all([
-    toLocalizedFestivalSummary(edition, locale),
-    isEditionInUserFestivals(user.id, edition.id),
-    listCoincidingFestivals(user.id).catch(() => []),
-    listSavedFestivalComparisons(user.id, { editionId: edition.id }).catch(() => []),
-    listJointAgendas(user.id, { editionId: edition.id }).catch(() => []),
-  ]);
-
-  const coincidingForEdition = coincidingList.find((item) => item.edition.id === edition.id);
-  const coincidingFriends = coincidingForEdition?.coincidingFriends ?? [];
+  const [festival, inMyFestivals, coincidingFriends, savedComparisons, agendas] = await Promise.all(
+    [
+      toLocalizedFestivalSummary(edition, locale),
+      isEditionInUserFestivals(user.id, edition.id),
+      listCoincidingFriendsForEdition(user.id, edition.id).catch(() => []),
+      listSavedFestivalComparisons(user.id, { editionId: edition.id }).catch(() => []),
+      listJointAgendas(user.id, { editionId: edition.id }).catch(() => []),
+    ],
+  );
 
   const targetAgendaId =
     (query.agenda && agendas.some((a) => a.id === query.agenda) ? query.agenda : null) ??
