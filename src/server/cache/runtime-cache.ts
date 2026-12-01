@@ -1,0 +1,73 @@
+import { getCache, type RuntimeCache } from "@vercel/functions";
+
+export const CATALOG_CACHE_TAG = "catalog";
+
+export function editionCacheTag(brandSlug: string, year: number): string {
+  return `edition:${brandSlug}:${year}`;
+}
+
+export function isRuntimeCacheEnabled(): boolean {
+  return Boolean(process.env.VERCEL) && process.env.NODE_ENV !== "test";
+}
+
+let cachedInstance: RuntimeCache | null = null;
+
+function getRuntimeCache(): RuntimeCache | null {
+  if (!isRuntimeCacheEnabled()) {
+    return null;
+  }
+  if (!cachedInstance) {
+    cachedInstance = getCache({ namespace: "kue" });
+  }
+  return cachedInstance;
+}
+
+export async function runtimeCacheGet<T>(key: string): Promise<T | null> {
+  const cache = getRuntimeCache();
+  if (!cache) {
+    return null;
+  }
+  try {
+    const value = await cache.get(key);
+    return value === null || value === undefined ? null : (value as T);
+  } catch {
+    return null;
+  }
+}
+
+export async function runtimeCacheSet(
+  key: string,
+  value: unknown,
+  options: { ttl: number; tags?: string[]; name?: string },
+): Promise<void> {
+  const cache = getRuntimeCache();
+  if (!cache) {
+    return;
+  }
+  try {
+    await cache.set(key, value, {
+      ttl: options.ttl,
+      ...(options.tags ? { tags: options.tags } : {}),
+      ...(options.name ? { name: options.name } : {}),
+    });
+  } catch {
+    // Fail-open: cache write errors must never break requests
+  }
+}
+
+export async function runtimeCacheExpireTag(tags: string | string[]): Promise<void> {
+  const cache = getRuntimeCache();
+  if (!cache) {
+    return;
+  }
+  try {
+    await cache.expireTag(tags);
+  } catch {
+    // Fail-open: cache invalidation errors must never break mutations
+  }
+}
+
+export async function invalidateCatalogCache(extraTags: string[] = []): Promise<void> {
+  const tags = extraTags.length > 0 ? [CATALOG_CACHE_TAG, ...extraTags] : CATALOG_CACHE_TAG;
+  await runtimeCacheExpireTag(tags);
+}

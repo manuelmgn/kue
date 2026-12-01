@@ -2,7 +2,6 @@ import type { FestivalSummary, LineupEntryDTO } from "@/components/features/type
 import { getPlacesApiLanguage, type Locale } from "@/i18n/config";
 import { getLocalizedPlaceName } from "@/server/clients/places";
 import type { listFestivalEntries } from "@/server/services/entries";
-import type { EditionWithFestival } from "@/server/services/festivals";
 
 interface SummaryEditionSource {
   id: string;
@@ -30,7 +29,7 @@ export function toFestivalSummary(edition: SummaryEditionSource): FestivalSummar
 }
 
 export async function toLocalizedFestivalSummary(
-  edition: EditionWithFestival,
+  edition: SummaryEditionSource,
   locale: Locale,
 ): Promise<FestivalSummary> {
   const localizedLocation = await getLocalizedPlaceName(

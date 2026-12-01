@@ -7,20 +7,26 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
-import {
-  getCachedHomeArtists,
-  getCachedUserEditionsWithCounts,
-} from "@/server/services/cached-queries";
+import { getCachedUserEditionsWithCounts } from "@/server/services/cached-queries";
+import { listHomeArtistsForEditions } from "@/server/services/festivals";
 import { listFriendsActivityFeed } from "@/server/services/profile";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const [user, { locale, dict }] = await Promise.all([requirePageUser("/"), getServerDictionary()]);
+  const rawEditionsPromise = getCachedUserEditionsWithCounts(user.id);
+  const friendsPostsPromise = listFriendsActivityFeed(user.id, { limit: 8 });
+  const homeArtistsPromise = rawEditionsPromise.then((editions) =>
+    listHomeArtistsForEditions(
+      user.id,
+      editions.map((ed) => ed.id),
+    ),
+  );
   const [rawEditions, homeArtists, friendsPosts] = await Promise.all([
-    getCachedUserEditionsWithCounts(user.id),
-    getCachedHomeArtists(user.id),
-    listFriendsActivityFeed(user.id, { limit: 8 }),
+    rawEditionsPromise,
+    homeArtistsPromise,
+    friendsPostsPromise,
   ]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -72,7 +78,7 @@ export default async function HomePage() {
   );
 
   const mapArtist = (
-    artist: Awaited<ReturnType<typeof getCachedHomeArtists>>["queue"][number],
+    artist: Awaited<ReturnType<typeof listHomeArtistsForEditions>>["queue"][number],
   ): HomeArtistItemDTO | null => {
     if (!artist.edition) return null;
     return {

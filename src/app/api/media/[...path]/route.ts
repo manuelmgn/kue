@@ -1,11 +1,17 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/dal";
 import { getServableMediaType, readMediaFile, resolveSafeMediaPath } from "@/server/media-storage";
 
 export const dynamic = "force-dynamic";
 
+function computeMediaEtag(relativePath: string): string {
+  const hash = createHash("sha256").update(relativePath).digest("hex").slice(0, 16);
+  return `"${hash}"`;
+}
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<NextResponse> {
   const user = await getCurrentUser();
@@ -29,6 +35,21 @@ export async function GET(
     return NextResponse.json({ error: "Archivo no encontrado" }, { status: 404 });
   }
 
+  const etag = computeMediaEtag(relativePath);
+  const ifNoneMatch = request.headers.get("if-none-match");
+  if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}` || ifNoneMatch === "*")) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin",
+      },
+    });
+  }
+
   try {
     const media = await readMediaFile(relativePath);
     if (!media) {
@@ -37,6 +58,7 @@ export async function GET(
 
     const headers: Record<string, string> = {
       "Content-Type": media.contentType,
+      ETag: etag,
       "Cache-Control": "private, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",

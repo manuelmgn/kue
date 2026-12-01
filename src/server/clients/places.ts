@@ -3,6 +3,7 @@ import {
   openMeteoGeocodingResponseSchema,
   type PlaceCandidate,
 } from "@/domain/schemas";
+import { runtimeCacheGet, runtimeCacheSet } from "@/server/cache/runtime-cache";
 import { ExternalApiError } from "@/server/clients/musicbrainz";
 
 const OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
@@ -13,10 +14,16 @@ export type PlacesLanguage = "gl" | "pt" | "es";
 const MAX_PLACE_CACHE_ENTRIES = 500;
 const POSITIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for failed/empty lookups
+const RUNTIME_POSITIVE_TTL_S = 7 * 24 * 60 * 60; // 7 days in Vercel Runtime Cache
+const RUNTIME_NEGATIVE_TTL_S = 10 * 60; // 10 minutes in Vercel Runtime Cache
 
 interface PlaceCacheEntry {
   value: string | null;
   expiresAt: number;
+}
+
+interface RuntimePlaceCacheEntry {
+  value: string | null;
 }
 
 const placeNameCache = new Map<string, PlaceCacheEntry>();
@@ -62,36 +69,55 @@ export async function getLocalizedPlaceName(
   }
 
   const lookupPromise = (async (): Promise<string | null> => {
+    const runtimeKey = `place:${cacheKey}`;
     try {
+      const runtimeCached = await runtimeCacheGet<RuntimePlaceCacheEntry>(runtimeKey);
+      if (runtimeCached !== null) {
+        const ttlMs = runtimeCached.value !== null ? POSITIVE_CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS;
+        setPlaceCacheEntry(cacheKey, runtimeCached.value, ttlMs);
+        return runtimeCached.value;
+      }
+
       const params = new URLSearchParams({
         id: placeId,
         language,
       });
+      const recordResult = (value: string | null) => {
+        const isHit = value !== null;
+        setPlaceCacheEntry(cacheKey, value, isHit ? POSITIVE_CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS);
+        void runtimeCacheSet(runtimeKey, { value } satisfies RuntimePlaceCacheEntry, {
+          ttl: isHit ? RUNTIME_POSITIVE_TTL_S : RUNTIME_NEGATIVE_TTL_S,
+          tags: ["places"],
+          name: isHit ? "open-meteo-place" : "open-meteo-place-miss",
+        });
+      };
+
       const response = await fetch(`${OPEN_METEO_GET_PLACE_URL}?${params.toString()}`, {
         signal: AbortSignal.timeout(timeoutMs),
         headers: {
           Accept: "application/json",
         },
+        next: { revalidate: 86_400 },
       });
       if (!response.ok) {
-        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
+        recordResult(null);
         return null;
       }
 
       const json: unknown = await response.json();
       const parsed = openMeteoGeocodingItemSchema.safeParse(json);
       if (!parsed.success) {
-        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
+        recordResult(null);
         return null;
       }
 
       const localizedName = parsed.data.name.trim();
       if (!localizedName) {
-        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
+        recordResult(null);
         return null;
       }
 
-      setPlaceCacheEntry(cacheKey, localizedName, POSITIVE_CACHE_TTL_MS);
+      recordResult(localizedName);
       return localizedName;
     } catch {
       setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);

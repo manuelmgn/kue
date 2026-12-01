@@ -7,7 +7,7 @@ import { cleanEnvString } from "@/server/env";
 export const SESSION_COOKIE_NAME = "kue_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const SESSION_RENEW_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000; // Renew when <15 days remain
-const SESSION_CACHE_TTL_MS = 5_000; // Coalesce concurrent media/RSC session lookups
+const SESSION_CACHE_TTL_MS = 30_000; // Coalesce concurrent media/RSC session lookups across navigations
 const MAX_SESSION_CACHE_ENTRIES = 500;
 
 interface CachedSessionEntry {

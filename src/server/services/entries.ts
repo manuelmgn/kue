@@ -7,6 +7,7 @@ import {
   updateEntryScheduleSchema,
 } from "@/domain/schemas";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { invalidateCatalogCache } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 
 export async function listFestivalEntries(
@@ -200,7 +201,9 @@ export async function updateEntrySchedule(
 
 export async function deleteFestivalEntry(rawInput: DeleteEntryInput, db: PrismaClient = getDb()) {
   const input = deleteEntrySchema.parse(rawInput);
-  return db.festivalEntry.delete({
+  const deleted = await db.festivalEntry.delete({
     where: { id: input.entryId },
   });
+  void invalidateCatalogCache();
+  return deleted;
 }

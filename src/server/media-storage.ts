@@ -1,10 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
 import { DomainError } from "@/domain/errors";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { cleanEnvString } from "@/server/env";
+
+async function loadSharp() {
+  const mod = await import("sharp");
+  return mod.default;
+}
 
 export { toMediaApiUrl } from "@/domain/media-url";
 
@@ -396,6 +400,7 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
 
   let cleanWebp: Buffer;
   try {
+    const sharp = await loadSharp();
     const decoder = sharp(buffer, {
       limitInputPixels: MAX_AVATAR_PIXELS,
       sequentialRead: true,
@@ -500,6 +505,7 @@ export async function processAndSaveFestivalLogo(
 
   let cleanWebp: Buffer;
   try {
+    const sharp = await loadSharp();
     const decoder = sharp(buffer, {
       limitInputPixels: MAX_AVATAR_PIXELS,
       sequentialRead: true,

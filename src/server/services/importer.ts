@@ -3,6 +3,7 @@ import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
 import { type ImportLineupInput, importLineupSchema } from "@/domain/schemas";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { invalidateCatalogCache } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 import { notifyFestivalLineupUpdated } from "@/server/services/notifications";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
@@ -225,6 +226,10 @@ export async function importFestivalLineup(
   if (shouldEnqueue && txResult.enqueuedArtistIds.length > 0) {
     const queue = options.queue ?? getSyncQueue();
     queue.enqueueMany(txResult.enqueuedArtistIds);
+  }
+
+  if (txResult.createdEntriesCount > 0) {
+    void invalidateCatalogCache();
   }
 
   if (!options.suppressNotifications && txResult.createdEntriesCount > 0) {

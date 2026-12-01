@@ -14,7 +14,12 @@ function createPrismaClient(): PrismaClient {
   const runtimeUrl = DATABASE_URL_POOLED ?? DATABASE_URL;
 
   if (runtimeUrl.startsWith("postgresql://") || runtimeUrl.startsWith("postgres://")) {
-    const pool = new Pool({ connectionString: runtimeUrl });
+    const pool = new Pool({
+      connectionString: runtimeUrl,
+      max: 10,
+      idleTimeoutMillis: 5_000,
+      connectionTimeoutMillis: 10_000,
+    });
     attachDatabasePool(pool);
     const adapter = new PrismaPg(pool);
     return new PrismaClient({ adapter });

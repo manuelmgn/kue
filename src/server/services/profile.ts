@@ -280,11 +280,15 @@ async function collectPostsForAuthors(
                     ? {
                         where: { entry: { editionId: { in: allFollowedEditionIds } } },
                         orderBy: { entry: { edition: { year: "desc" } } },
-                        include: {
+                        select: {
                           entry: {
-                            include: {
+                            select: {
                               edition: {
-                                include: {
+                                select: {
+                                  id: true,
+                                  slug: true,
+                                  year: true,
+                                  location: true,
                                   festival: { select: { slug: true, name: true } },
                                 },
                               },
@@ -294,11 +298,15 @@ async function collectPostsForAuthors(
                       }
                     : {
                         take: 0,
-                        include: {
+                        select: {
                           entry: {
-                            include: {
+                            select: {
                               edition: {
-                                include: {
+                                select: {
+                                  id: true,
+                                  slug: true,
+                                  year: true,
+                                  location: true,
                                   festival: { select: { slug: true, name: true } },
                                 },
                               },

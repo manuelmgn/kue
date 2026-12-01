@@ -25,6 +25,14 @@ import {
   Prisma,
   type PrismaClient,
 } from "@/generated/prisma/client";
+import {
+  CATALOG_CACHE_TAG,
+  editionCacheTag,
+  invalidateCatalogCache,
+  isRuntimeCacheEnabled,
+  runtimeCacheGet,
+  runtimeCacheSet,
+} from "@/server/cache/runtime-cache";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { getDb } from "@/server/db";
 import { deleteMediaFile, processAndSaveFestivalLogo } from "@/server/media-storage";
@@ -33,6 +41,9 @@ import {
   notifyFriendsJoinedFestival,
 } from "@/server/services/notifications";
 
+const CATALOG_CACHE_TTL_S = 120;
+const SHARED_CATALOG_CACHE_KEY = "catalog:festivals:v1";
+
 const festivalBrandSelect = {
   id: true,
   slug: true,
@@ -40,6 +51,29 @@ const festivalBrandSelect = {
   logoPath: true,
   socialLinks: true,
 } as const;
+
+const editionSummarySelect = {
+  id: true,
+  festivalId: true,
+  slug: true,
+  year: true,
+  location: true,
+  locationProvince: true,
+  locationRegion: true,
+  locationCountry: true,
+  locationCountryCode: true,
+  locationLatitude: true,
+  locationLongitude: true,
+  locationPlaceId: true,
+  startDate: true,
+  endDate: true,
+  lineupSourceUrl: true,
+} as const;
+
+function reviveDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  return value instanceof Date ? value : new Date(value);
+}
 
 function serializeSocialLinks(links: ReadonlyArray<FestivalSocialLink>): string {
   const seen = new Set<string>();
@@ -62,6 +96,31 @@ export interface EditionWithFestivalAndCount extends EditionWithFestival {
   _count: { entries: number };
 }
 
+export type EditionSummaryWithFestival = Pick<
+  FestivalEdition,
+  | "id"
+  | "festivalId"
+  | "slug"
+  | "year"
+  | "location"
+  | "locationProvince"
+  | "locationRegion"
+  | "locationCountry"
+  | "locationCountryCode"
+  | "locationLatitude"
+  | "locationLongitude"
+  | "locationPlaceId"
+  | "startDate"
+  | "endDate"
+  | "lineupSourceUrl"
+> & {
+  festival: Pick<Festival, "id" | "slug" | "name" | "logoPath" | "socialLinks">;
+};
+
+export interface EditionSummaryWithFestivalAndCount extends EditionSummaryWithFestival {
+  _count: { entries: number };
+}
+
 export async function listUserEditions(
   userId: string,
   db: PrismaClient = getDb(),
@@ -80,12 +139,13 @@ export async function listUserEditions(
 export async function listUserEditionsWithCounts(
   userId: string,
   db: PrismaClient = getDb(),
-): Promise<EditionWithFestivalAndCount[]> {
+): Promise<EditionSummaryWithFestivalAndCount[]> {
   return db.festivalEdition.findMany({
     where: {
       followers: { some: { userId } },
     },
-    include: {
+    select: {
+      ...editionSummarySelect,
       festival: { select: festivalBrandSelect },
       _count: { select: { entries: true } },
     },
@@ -93,19 +153,66 @@ export async function listUserEditionsWithCounts(
   });
 }
 
-export async function listAllCatalogFestivals(userId: string, db: PrismaClient = getDb()) {
-  const [festivals, userMemberships] = await Promise.all([
-    db.festival.findMany({
-      orderBy: [{ name: "asc" }],
-      include: {
-        editions: {
-          orderBy: [{ year: "desc" }, { createdAt: "desc" }],
-          include: {
-            _count: { select: { entries: true, followers: true } },
-          },
+async function querySharedCatalogFestivals(db: PrismaClient) {
+  return db.festival.findMany({
+    orderBy: [{ name: "asc" }],
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      location: true,
+      locationProvince: true,
+      locationRegion: true,
+      locationCountry: true,
+      locationCountryCode: true,
+      locationLatitude: true,
+      locationLongitude: true,
+      locationPlaceId: true,
+      logoPath: true,
+      socialLinks: true,
+      editions: {
+        orderBy: [{ year: "desc" }, { createdAt: "desc" }],
+        select: {
+          ...editionSummarySelect,
+          _count: { select: { entries: true, followers: true } },
         },
       },
-    }),
+    },
+  });
+}
+
+type SharedCatalogFestival = Awaited<ReturnType<typeof querySharedCatalogFestivals>>[number];
+
+async function getSharedCatalogFestivals(db: PrismaClient): Promise<SharedCatalogFestival[]> {
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  if (canUseRuntimeCache) {
+    const cached = await runtimeCacheGet<SharedCatalogFestival[]>(SHARED_CATALOG_CACHE_KEY);
+    if (cached) {
+      return cached.map((fest) => ({
+        ...fest,
+        editions: fest.editions.map((ed) => ({
+          ...ed,
+          startDate: reviveDate(ed.startDate),
+          endDate: reviveDate(ed.endDate),
+        })),
+      }));
+    }
+  }
+
+  const festivals = await querySharedCatalogFestivals(db);
+  if (canUseRuntimeCache) {
+    void runtimeCacheSet(SHARED_CATALOG_CACHE_KEY, festivals, {
+      ttl: CATALOG_CACHE_TTL_S,
+      tags: [CATALOG_CACHE_TAG],
+      name: "shared-festival-catalog",
+    });
+  }
+  return festivals;
+}
+
+export async function listAllCatalogFestivals(userId: string, db: PrismaClient = getDb()) {
+  const [festivals, userMemberships] = await Promise.all([
+    getSharedCatalogFestivals(db),
     db.userFestivalEdition.findMany({
       where: { userId },
       select: { editionId: true },
@@ -135,6 +242,50 @@ export async function getEditionBySlug(
 }
 
 export async function getEditionByBrandAndYear(
+  brandSlug: string,
+  year: number,
+  db: PrismaClient = getDb(),
+): Promise<EditionSummaryWithFestivalAndCount | null> {
+  if (!Number.isInteger(year) || year < 1950 || year > 2100) {
+    return null;
+  }
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const cacheKey = `edition:${brandSlug}:${year}:v1`;
+  if (canUseRuntimeCache) {
+    const cached = await runtimeCacheGet<EditionSummaryWithFestivalAndCount>(cacheKey);
+    if (cached) {
+      return {
+        ...cached,
+        startDate: reviveDate(cached.startDate),
+        endDate: reviveDate(cached.endDate),
+      };
+    }
+  }
+
+  const edition = await db.festivalEdition.findFirst({
+    where: {
+      year,
+      festival: { slug: brandSlug },
+    },
+    select: {
+      ...editionSummarySelect,
+      festival: { select: festivalBrandSelect },
+      _count: { select: { entries: true } },
+    },
+  });
+
+  if (edition && canUseRuntimeCache) {
+    void runtimeCacheSet(cacheKey, edition, {
+      ttl: CATALOG_CACHE_TTL_S,
+      tags: [CATALOG_CACHE_TAG, editionCacheTag(brandSlug, year)],
+      name: "edition-by-brand-year",
+    });
+  }
+
+  return edition;
+}
+
+export async function getEditionForEditByBrandAndYear(
   brandSlug: string,
   year: number,
   db: PrismaClient = getDb(),
@@ -215,6 +366,7 @@ export async function addEditionToUserFestivals(
     await notifyFriendsJoinedFestival(userId, editionId, db);
   }
 
+  void invalidateCatalogCache();
   return edition;
 }
 
@@ -226,6 +378,7 @@ export async function removeEditionFromUserFestivals(
   await db.userFestivalEdition.deleteMany({
     where: { userId, editionId },
   });
+  void invalidateCatalogCache();
 }
 
 async function generateUniqueBrandSlug(name: string, db: PrismaClient): Promise<string> {
@@ -279,7 +432,7 @@ export async function createFestivalBrand(
   const nextLocation = input.location?.trim() || null;
 
   try {
-    return await db.$transaction(async (tx) => {
+    const created = await db.$transaction(async (tx) => {
       const existing = await tx.festival.findUnique({ where: { normalizedName } });
       if (existing) {
         throw new DomainError(
@@ -306,6 +459,8 @@ export async function createFestivalBrand(
         },
       });
     });
+    void invalidateCatalogCache();
+    return created;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new DomainError(
@@ -337,7 +492,7 @@ export async function createFestival(
   const normalizedName = normalizeFestivalName(input.name);
 
   try {
-    return await db.$transaction(async (tx) => {
+    const createdEdition = await db.$transaction(async (tx) => {
       let brand = await tx.festival.findUnique({ where: { normalizedName } });
 
       if (!brand) {
@@ -403,6 +558,8 @@ export async function createFestival(
         },
       });
     });
+    void invalidateCatalogCache();
+    return createdEdition;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new DomainError(
@@ -431,7 +588,7 @@ export async function createFestivalEdition(
   }
 
   try {
-    return await db.$transaction(async (tx) => {
+    const createdEdition = await db.$transaction(async (tx) => {
       const brand = await tx.festival.findUnique({ where: { id: input.festivalId } });
       if (!brand) {
         throw new DomainError("Festival no encontrado");
@@ -491,6 +648,8 @@ export async function createFestivalEdition(
         },
       });
     });
+    void invalidateCatalogCache();
+    return createdEdition;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new DomainError(`La edición para el año ${input.year} ya existe en el catálogo`);
@@ -583,6 +742,7 @@ export async function updateFestival(
     });
   }
 
+  void invalidateCatalogCache();
   return updated;
 }
 
@@ -613,7 +773,7 @@ export async function updateFestivalBrand(
   const nextLocation = input.location?.trim() || null;
 
   try {
-    return await db.festival.update({
+    const updatedBrand = await db.festival.update({
       where: { id: existing.id },
       data: {
         name: input.name,
@@ -631,6 +791,8 @@ export async function updateFestivalBrand(
           : {}),
       },
     });
+    void invalidateCatalogCache();
+    return updatedBrand;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new DomainError(`Ya existe otro festival llamado «${input.name}»`);
@@ -719,6 +881,7 @@ export async function updateFestivalEdition(
     });
   }
 
+  void invalidateCatalogCache();
   return updated;
 }
 
@@ -735,6 +898,7 @@ export async function deleteFestivalEdition(
   }
 
   await db.festivalEdition.delete({ where: { id: editionId } });
+  void invalidateCatalogCache();
 }
 
 export async function deleteFestivalBrand(
@@ -750,6 +914,7 @@ export async function deleteFestivalBrand(
     throw new DomainError("Festival no encontrado");
   }
   await db.festival.delete({ where: { id: festivalId } });
+  void invalidateCatalogCache();
   if (existing.logoPath) {
     await deleteMediaFile(existing.logoPath, options.mediaDir);
   }
@@ -784,6 +949,7 @@ export async function uploadFestivalLogo(
     data: { logoPath: nextLogoPath },
   });
 
+  void invalidateCatalogCache();
   return { logoPath: nextLogoPath };
 }
 
@@ -808,6 +974,7 @@ export async function removeFestivalLogo(
     data: { logoPath: null },
   });
 
+  void invalidateCatalogCache();
   if (existing.logoPath) {
     await deleteMediaFile(existing.logoPath, options.mediaDir);
   }
@@ -830,10 +997,10 @@ const homeArtistStateSelect = {
  * queries: each candidate list is capped at HOME_ARTISTS_LIMIT in the database and only the
  * winning artists (at most 2x the limit) are hydrated with their heavy edition includes.
  */
-async function listHomeArtistsForEditions(
+export async function listHomeArtistsForEditions(
   userId: string,
   editionIds: ReadonlyArray<string>,
-  db: PrismaClient,
+  db: PrismaClient = getDb(),
 ) {
   if (editionIds.length === 0) {
     return { queue: [], recentlyRated: [] };
@@ -894,10 +1061,20 @@ async function listHomeArtistsForEditions(
 
   const artists = await db.artist.findMany({
     where: { id: { in: winnerIds } },
-    include: {
+    select: {
+      id: true,
+      name: true,
+      imagePath: true,
+      updatedAt: true,
       userStates: {
         where: { userId },
         take: 1,
+        select: {
+          rating: true,
+          status: true,
+          notes: true,
+          updatedAt: true,
+        },
       },
       entries: {
         where: {
@@ -905,11 +1082,14 @@ async function listHomeArtistsForEditions(
         },
         take: 1,
         orderBy: { entry: { edition: { year: "desc" } } },
-        include: {
+        select: {
           entry: {
-            include: {
+            select: {
               edition: {
-                include: {
+                select: {
+                  id: true,
+                  slug: true,
+                  year: true,
                   festival: { select: { slug: true, name: true } },
                 },
               },

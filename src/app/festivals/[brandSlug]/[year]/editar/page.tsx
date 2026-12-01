@@ -6,7 +6,7 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
-import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
+import { getCachedEditionForEditByBrandAndYear } from "@/server/services/cached-queries";
 import { listFestivalEntries } from "@/server/services/entries";
 import { getEditionWithSiblingYears } from "@/server/services/festivals";
 import { parsePendingLineupDiff } from "@/server/services/lineup-sync";
@@ -27,7 +27,7 @@ export default async function FestivalEditPage({ params }: FestivalEditPageProps
   const [user, { locale }, edition] = await Promise.all([
     requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/editar`),
     getServerDictionary(),
-    getCachedEditionByBrandAndYear(brandSlug, year),
+    getCachedEditionForEditByBrandAndYear(brandSlug, year),
   ]);
   if (user.role !== "ADMIN") {
     redirect(festivalHomePath({ brandSlug, year }));

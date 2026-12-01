@@ -2,7 +2,9 @@ import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
+import { isRuntimeCacheEnabled, runtimeCacheGet } from "@/server/cache/runtime-cache";
 import { clearPlaceNameCache, getLocalizedPlaceName } from "@/server/clients/places";
+import { listHomeArtistsForEditions } from "@/server/services/festivals";
 import { getIncomingFriendRequestsCount } from "@/server/services/friends";
 import { listCoincidingFriendsForEdition } from "@/server/services/group-planning";
 
@@ -88,5 +90,60 @@ describe("unit: performance optimizations and negative caches", () => {
         }),
       }),
     );
+  });
+
+  it("disables Vercel Runtime Cache cleanly in test environments", async () => {
+    expect(isRuntimeCacheEnabled()).toBe(false);
+    expect(await runtimeCacheGet("catalog:festivals:v1")).toBeNull();
+  });
+
+  it("hydrates home artists using lightweight select without fetching bio or sync blobs", async () => {
+    const now = new Date("2026-12-01T12:00:00.000Z");
+    const artistFindMany = vi
+      .fn()
+      .mockResolvedValueOnce([]) // implicit pending
+      .mockResolvedValueOnce([
+        {
+          id: "art_1",
+          name: "Fontaines D.C.",
+          imagePath: "artists/art_1-abc.jpg",
+          updatedAt: now,
+          userStates: [{ rating: 5, status: "RATED", notes: "Brutal", updatedAt: now }],
+          entries: [
+            {
+              entry: {
+                edition: {
+                  id: "ed_1",
+                  slug: "kalorama-2026",
+                  year: 2026,
+                  festival: { slug: "kalorama", name: "Kalorama" },
+                },
+              },
+            },
+          ],
+        },
+      ]);
+
+    const userArtistStateFindMany = vi
+      .fn()
+      .mockResolvedValueOnce([]) // listening
+      .mockResolvedValueOnce([]) // pending
+      .mockResolvedValueOnce([
+        { artistId: "art_1", rating: 5, status: "RATED", notes: "Brutal", updatedAt: now },
+      ]); // rated
+
+    const mockDb = {
+      userArtistState: { findMany: userArtistStateFindMany },
+      artist: { findMany: artistFindMany },
+    } as unknown as PrismaClient;
+
+    const result = await listHomeArtistsForEditions("user_1", ["ed_1"], mockDb);
+    expect(result.recentlyRated).toHaveLength(1);
+    expect(result.recentlyRated[0]?.name).toBe("Fontaines D.C.");
+
+    const hydrationCall = artistFindMany.mock.calls[1]?.[0];
+    expect(hydrationCall).toHaveProperty("select");
+    expect(hydrationCall).not.toHaveProperty("include");
+    expect(hydrationCall.select).not.toHaveProperty("bio");
   });
 });
