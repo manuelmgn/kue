@@ -9,8 +9,10 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    globals: true,
     hookTimeout: 30_000,
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
+    setupFiles: ["tests/setup.ts"],
     testTimeout: 15_000,
     coverage: {
       provider: "v8",
