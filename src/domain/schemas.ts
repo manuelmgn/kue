@@ -64,9 +64,10 @@ export const usernameSchema = z
   );
 
 export const emailSchema = z
-  .email("Introduce un correo electrónico válido")
+  .string()
   .trim()
-  .max(160, "El correo electrónico es demasiado largo");
+  .max(160, "El correo electrónico es demasiado largo")
+  .pipe(z.email("Introduce un correo electrónico válido"));
 
 export const passwordSchema = z
   .string()
@@ -201,6 +202,7 @@ export const notificationPayloadSchema = z.object({
   festivalName: z.string().optional(),
   festivalYear: z.number().int().optional(),
   festivalSlug: z.string().optional(),
+  festivalBrandSlug: z.string().optional(),
   addedCount: z.number().int().min(0).optional(),
   updatedCount: z.number().int().min(0).optional(),
   friendshipId: z.string().optional(),
@@ -495,6 +497,7 @@ export type UpdateAlbumPinInput = z.infer<typeof updateAlbumPinSchema>;
 export const customUrlSchema = z
   .string()
   .trim()
+  .max(500, "La URL no puede superar los 500 caracteres")
   .refine(
     (value) => value === "" || (URL.canParse(value) && /^https?:\/\//i.test(value)),
     "Debe ser una URL válida (http:// o https://)",

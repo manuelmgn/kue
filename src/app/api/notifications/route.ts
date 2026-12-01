@@ -10,11 +10,19 @@ export async function GET(): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const snapshot = await listUserNotifications(user.id, { limit: 40 });
-  return NextResponse.json(snapshot, {
-    status: 200,
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-    },
-  });
+  try {
+    const snapshot = await listUserNotifications(user.id, { limit: 40 });
+    return NextResponse.json(snapshot, {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    });
+  } catch (error: unknown) {
+    console.error("[KUE] Notifications GET error:", error);
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }

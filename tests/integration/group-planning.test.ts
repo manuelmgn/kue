@@ -305,9 +305,12 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
       setJointAgendaEntry(outsider.id, { agendaId: agenda.id, entryId: kaliEntry.id }, db),
     ).rejects.toThrow(ForbiddenError);
 
-    // Non-creator cannot rename or delete agenda, only creator can
+    // Non-creator cannot rename, regenerate, or delete agenda, only creator can
     await expect(
       updateJointAgenda(bob.id, { agendaId: agenda.id, name: "Hack" }, db),
+    ).rejects.toThrow(ForbiddenError);
+    await expect(
+      regenerateJointAgenda(bob.id, { agendaId: agenda.id, strategy: "MUST_SEE" }, db),
     ).rejects.toThrow(ForbiddenError);
     await expect(deleteJointAgenda(bob.id, { agendaId: agenda.id }, db)).rejects.toThrow(
       ForbiddenError,

@@ -158,7 +158,7 @@ export async function uploadOwnAvatar(
 ): Promise<{ avatarPath: string }> {
   const db = options.db ?? getDb();
   const limiter = options.rateLimiter ?? getAvatarUploadRateLimiter();
-  const limitKey = `avatar:${userId}:${options.ipAddress ?? "local"}`;
+  const limitKey = `avatar:${userId}`;
 
   const check = limiter.check(limitKey);
   if (!check.allowed) {
@@ -175,6 +175,8 @@ export async function uploadOwnAvatar(
     throw new DomainError("Usuario no encontrado");
   }
 
+  limiter.record(limitKey);
+
   const avatarPath = await processAndSaveAvatar({
     buffer,
     userId,
@@ -187,7 +189,6 @@ export async function uploadOwnAvatar(
     data: { avatarPath },
   });
 
-  limiter.record(limitKey);
   return { avatarPath };
 }
 
@@ -249,12 +250,22 @@ async function collectPostsForAuthors(
     .filter((a) => a.id === viewerId || a.festivalsVisibility === "FRIENDS")
     .map((a) => a.id);
 
-  const [artistStates, entryStates, editionFollows, authorMemberships] = await Promise.all([
+  const authorMemberships =
+    festivalAuthorIds.length > 0
+      ? await db.userFestivalEdition.findMany({
+          where: { userId: { in: festivalAuthorIds } },
+          select: { userId: true, editionId: true },
+        })
+      : [];
+  const allFollowedEditionIds = Array.from(new Set(authorMemberships.map((m) => m.editionId)));
+
+  const [artistStates, entryStates, editionFollows] = await Promise.all([
     artistReviewAuthorIds.length > 0
       ? db.userArtistState.findMany({
           where: {
             userId: { in: artistReviewAuthorIds },
             rating: { not: null },
+            status: { not: "DISCARDED" },
           },
           orderBy: [{ ratedAt: "desc" }, { updatedAt: "desc" }],
           take: limit * 2,
@@ -264,20 +275,37 @@ async function collectPostsForAuthors(
                 id: true,
                 name: true,
                 imagePath: true,
-                entries: {
-                  orderBy: { entry: { edition: { year: "desc" } } },
-                  include: {
-                    entry: {
-                      include: {
-                        edition: {
-                          include: {
-                            festival: { select: { slug: true, name: true } },
+                entries:
+                  allFollowedEditionIds.length > 0
+                    ? {
+                        where: { entry: { editionId: { in: allFollowedEditionIds } } },
+                        orderBy: { entry: { edition: { year: "desc" } } },
+                        include: {
+                          entry: {
+                            include: {
+                              edition: {
+                                include: {
+                                  festival: { select: { slug: true, name: true } },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      }
+                    : {
+                        take: 0,
+                        include: {
+                          entry: {
+                            include: {
+                              edition: {
+                                include: {
+                                  festival: { select: { slug: true, name: true } },
+                                },
+                              },
+                            },
                           },
                         },
                       },
-                    },
-                  },
-                },
               },
             },
           },
@@ -335,12 +363,6 @@ async function collectPostsForAuthors(
               },
             },
           },
-        })
-      : Promise.resolve([]),
-    festivalAuthorIds.length > 0
-      ? db.userFestivalEdition.findMany({
-          where: { userId: { in: festivalAuthorIds } },
-          select: { userId: true, editionId: true },
         })
       : Promise.resolve([]),
   ]);
@@ -681,15 +703,6 @@ export async function getSocialInsights(
         edition: {
           include: {
             festival: { select: { slug: true, name: true } },
-            entries: {
-              include: {
-                artists: {
-                  include: {
-                    artist: { select: { id: true, name: true } },
-                  },
-                },
-              },
-            },
           },
         },
       },
@@ -714,7 +727,7 @@ export async function getSocialInsights(
   const targetMemberships = upcomingMemberships.length > 0 ? upcomingMemberships : myMemberships;
   const targetEditionIds = targetMemberships.map((m) => m.editionId);
 
-  const [friends, friendMemberships, myArtistStates] = await Promise.all([
+  const [friends, friendMemberships, targetEntries] = await Promise.all([
     db.user.findMany({
       where: { id: { in: friendIds }, isActive: true },
       select: {
@@ -731,14 +744,27 @@ export async function getSocialInsights(
       },
       select: { userId: true, editionId: true },
     }),
-    db.userArtistState.findMany({
-      where: { userId: viewerId },
-      select: { artistId: true, rating: true, status: true },
+    db.festivalEntry.findMany({
+      where: { editionId: { in: targetEditionIds } },
+      select: {
+        editionId: true,
+        artists: {
+          select: {
+            artist: { select: { id: true, name: true } },
+          },
+        },
+      },
     }),
   ]);
 
+  const entriesByEdition = new Map<string, typeof targetEntries>();
+  for (const entry of targetEntries) {
+    const list = entriesByEdition.get(entry.editionId) ?? [];
+    list.push(entry);
+    entriesByEdition.set(entry.editionId, list);
+  }
+
   const friendById = new Map(friends.map((f) => [f.id, f]));
-  const myStateByArtist = new Map(myArtistStates.map((s) => [s.artistId, s]));
 
   // Collect all artist IDs across target editions
   const artistEditionMap = new Map<
@@ -746,7 +772,7 @@ export async function getSocialInsights(
     { artistName: string; edition: (typeof targetMemberships)[number]["edition"] }
   >();
   for (const m of targetMemberships) {
-    for (const entry of m.edition.entries) {
+    for (const entry of entriesByEdition.get(m.editionId) ?? []) {
       for (const link of entry.artists) {
         if (!artistEditionMap.has(link.artist.id)) {
           artistEditionMap.set(link.artist.id, {
@@ -763,17 +789,26 @@ export async function getSocialInsights(
     .filter((f) => f.ratingsVisibility === "FRIENDS")
     .map((f) => f.id);
 
-  const friendRatings =
+  const [myArtistStates, friendRatings] = await Promise.all([
+    allArtistIds.length > 0
+      ? db.userArtistState.findMany({
+          where: { userId: viewerId, artistId: { in: allArtistIds } },
+          select: { artistId: true, rating: true, status: true },
+        })
+      : Promise.resolve([]),
     allArtistIds.length > 0 && ratingFriendlyIds.length > 0
-      ? await db.userArtistState.findMany({
+      ? db.userArtistState.findMany({
           where: {
             userId: { in: ratingFriendlyIds },
             artistId: { in: allArtistIds },
             rating: { not: null },
+            status: { not: "DISCARDED" },
           },
           select: { userId: true, artistId: true, rating: true },
         })
-      : [];
+      : Promise.resolve([]),
+  ]);
+  const myStateByArtist = new Map(myArtistStates.map((s) => [s.artistId, s]));
 
   // 1. Shared Festivals
   const sharedFestivals: SharedFestivalMatchDTO[] = [];
@@ -787,7 +822,7 @@ export async function getSocialInsights(
     if (sharedFriendIds.length === 0) continue;
 
     const edArtistIds = new Set<string>();
-    for (const entry of ed.entries) {
+    for (const entry of entriesByEdition.get(ed.id) ?? []) {
       for (const link of entry.artists) {
         edArtistIds.add(link.artist.id);
       }
@@ -796,8 +831,10 @@ export async function getSocialInsights(
     const participantIds = new Set([viewerId, ...sharedFriendIds]);
     const scores: number[] = [];
     for (const aId of edArtistIds) {
-      const myR = myStateByArtist.get(aId)?.rating;
-      if (myR != null) scores.push(myR);
+      const myState = myStateByArtist.get(aId);
+      if (myState && myState.rating != null && myState.status !== "DISCARDED") {
+        scores.push(myState.rating);
+      }
     }
     for (const fr of friendRatings) {
       if (fr.rating !== null && participantIds.has(fr.userId) && edArtistIds.has(fr.artistId)) {

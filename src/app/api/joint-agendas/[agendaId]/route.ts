@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { DomainError } from "@/domain/errors";
 import type { JointAgendaStrategy } from "@/domain/schemas";
 import { handleGroupPlanningApiError, parseJsonObjectBody } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
@@ -109,6 +110,10 @@ export async function PATCH(
           headers: { "Cache-Control": "no-store" },
         },
       );
+    }
+
+    if (body.action !== undefined && body.action !== "update") {
+      throw new DomainError("Acción no válida");
     }
 
     const updated = await updateJointAgenda(user.id, {

@@ -75,7 +75,7 @@ export async function notifyFestivalLineupUpdated(
       id: true,
       slug: true,
       year: true,
-      festival: { select: { name: true } },
+      festival: { select: { name: true, slug: true } },
       followers: {
         where: {
           user: { isActive: true },
@@ -91,27 +91,35 @@ export async function notifyFestivalLineupUpdated(
   }
 
   const recipientIds = edition.followers.map((f) => f.userId);
-  const existingUnread = await db.notification.findMany({
-    where: {
-      userId: { in: recipientIds },
-      editionId: edition.id,
-      type: "FESTIVAL_LINEUP_UPDATED",
-      readAt: null,
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const unreadByUser = new Map<string, (typeof existingUnread)[number]>();
-  for (const item of existingUnread) {
-    if (!unreadByUser.has(item.userId)) {
-      unreadByUser.set(item.userId, item);
-    }
-  }
-
   const now = new Date();
   let notified = 0;
 
   await db.$transaction(async (tx) => {
+    const existingUnread = await tx.notification.findMany({
+      where: {
+        userId: { in: recipientIds },
+        editionId: edition.id,
+        type: "FESTIVAL_LINEUP_UPDATED",
+        readAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const unreadByUser = new Map<string, (typeof existingUnread)[number]>();
+    for (const item of existingUnread) {
+      if (!unreadByUser.has(item.userId)) {
+        unreadByUser.set(item.userId, item);
+      }
+    }
+
+    const toInsert: Array<{
+      userId: string;
+      type: NotificationType;
+      editionId: string;
+      payload: string;
+      createdAt: Date;
+    }> = [];
+
     for (const recipientId of recipientIds) {
       const prev = unreadByUser.get(recipientId);
       if (prev) {
@@ -120,6 +128,7 @@ export async function notifyFestivalLineupUpdated(
           festivalName: edition.festival.name,
           festivalYear: edition.year,
           festivalSlug: edition.slug,
+          festivalBrandSlug: edition.festival.slug,
           addedCount: (prevPayload.addedCount ?? 0) + counts.addedCount,
           updatedCount: (prevPayload.updatedCount ?? 0) + counts.updatedCount,
         };
@@ -131,23 +140,26 @@ export async function notifyFestivalLineupUpdated(
           },
         });
       } else {
-        await tx.notification.create({
-          data: {
-            userId: recipientId,
-            type: "FESTIVAL_LINEUP_UPDATED",
-            editionId: edition.id,
-            payload: serializeNotificationPayload({
-              festivalName: edition.festival.name,
-              festivalYear: edition.year,
-              festivalSlug: edition.slug,
-              addedCount: counts.addedCount,
-              updatedCount: counts.updatedCount,
-            }),
-            createdAt: now,
-          },
+        toInsert.push({
+          userId: recipientId,
+          type: "FESTIVAL_LINEUP_UPDATED",
+          editionId: edition.id,
+          payload: serializeNotificationPayload({
+            festivalName: edition.festival.name,
+            festivalYear: edition.year,
+            festivalSlug: edition.slug,
+            festivalBrandSlug: edition.festival.slug,
+            addedCount: counts.addedCount,
+            updatedCount: counts.updatedCount,
+          }),
+          createdAt: now,
         });
       }
       notified += 1;
+    }
+
+    if (toInsert.length > 0) {
+      await tx.notification.createMany({ data: toInsert });
     }
   });
 
@@ -168,7 +180,7 @@ export async function notifyFestivalMetadataUpdated(
       id: true,
       slug: true,
       year: true,
-      festival: { select: { name: true } },
+      festival: { select: { name: true, slug: true } },
       followers: {
         where: {
           user: { isActive: true },
@@ -184,42 +196,57 @@ export async function notifyFestivalMetadataUpdated(
   }
 
   const recipientIds = edition.followers.map((f) => f.userId);
-  const existingUnread = await db.notification.findMany({
-    where: {
-      userId: { in: recipientIds },
-      editionId: edition.id,
-      type: "FESTIVAL_METADATA_UPDATED",
-      readAt: null,
-    },
-    select: { id: true, userId: true },
-  });
-  const unreadByUser = new Map(existingUnread.map((n) => [n.userId, n.id]));
   const now = new Date();
   const payload = serializeNotificationPayload({
     festivalName: edition.festival.name,
     festivalYear: edition.year,
     festivalSlug: edition.slug,
+    festivalBrandSlug: edition.festival.slug,
   });
 
   await db.$transaction(async (tx) => {
+    const existingUnread = await tx.notification.findMany({
+      where: {
+        userId: { in: recipientIds },
+        editionId: edition.id,
+        type: "FESTIVAL_METADATA_UPDATED",
+        readAt: null,
+      },
+      select: { id: true, userId: true },
+    });
+    const unreadByUser = new Map(existingUnread.map((n) => [n.userId, n.id]));
+    const updateIds: string[] = [];
+    const toInsert: Array<{
+      userId: string;
+      type: NotificationType;
+      editionId: string;
+      payload: string;
+      createdAt: Date;
+    }> = [];
+
     for (const recipientId of recipientIds) {
       const existingId = unreadByUser.get(recipientId);
       if (existingId) {
-        await tx.notification.update({
-          where: { id: existingId },
-          data: { payload, createdAt: now },
-        });
+        updateIds.push(existingId);
       } else {
-        await tx.notification.create({
-          data: {
-            userId: recipientId,
-            type: "FESTIVAL_METADATA_UPDATED",
-            editionId: edition.id,
-            payload,
-            createdAt: now,
-          },
+        toInsert.push({
+          userId: recipientId,
+          type: "FESTIVAL_METADATA_UPDATED",
+          editionId: edition.id,
+          payload,
+          createdAt: now,
         });
       }
+    }
+
+    if (updateIds.length > 0) {
+      await tx.notification.updateMany({
+        where: { id: { in: updateIds } },
+        data: { payload, createdAt: now },
+      });
+    }
+    if (toInsert.length > 0) {
+      await tx.notification.createMany({ data: toInsert });
     }
   });
 
@@ -252,7 +279,7 @@ export async function notifyFriendsJoinedFestival(
         id: true,
         slug: true,
         year: true,
-        festival: { select: { name: true } },
+        festival: { select: { name: true, slug: true } },
       },
     }),
     db.friendship.findMany({
@@ -292,46 +319,44 @@ export async function notifyFriendsJoinedFestival(
   }
 
   const targetIds = matchingFollowers.map((m) => m.userId);
-  const existingUnread = await db.notification.findMany({
-    where: {
-      userId: { in: targetIds },
-      actorId: actor.id,
-      editionId: edition.id,
-      type: "FRIEND_JOINED_FESTIVAL",
-      readAt: null,
-    },
-    select: { userId: true },
-  });
-  const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
-
-  const toCreate = targetIds.filter((uid) => !alreadyNotified.has(uid));
-  if (toCreate.length === 0) {
-    return 0;
-  }
-
   const payload = serializeNotificationPayload({
     actorUsername: actor.username,
     actorDisplayName: actor.displayName,
     festivalName: edition.festival.name,
     festivalYear: edition.year,
     festivalSlug: edition.slug,
+    festivalBrandSlug: edition.festival.slug,
   });
 
-  await db.$transaction(
-    toCreate.map((recipientId) =>
-      db.notification.create({
-        data: {
-          userId: recipientId,
-          type: "FRIEND_JOINED_FESTIVAL",
-          actorId: actor.id,
-          editionId: edition.id,
-          payload,
-        },
-      }),
-    ),
-  );
+  return db.$transaction(async (tx) => {
+    const existingUnread = await tx.notification.findMany({
+      where: {
+        userId: { in: targetIds },
+        actorId: actor.id,
+        editionId: edition.id,
+        type: "FRIEND_JOINED_FESTIVAL",
+        readAt: null,
+      },
+      select: { userId: true },
+    });
+    const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
+    const toCreate = targetIds.filter((uid) => !alreadyNotified.has(uid));
+    if (toCreate.length === 0) {
+      return 0;
+    }
 
-  return toCreate.length;
+    await tx.notification.createMany({
+      data: toCreate.map((recipientId) => ({
+        userId: recipientId,
+        type: "FRIEND_JOINED_FESTIVAL" as const,
+        actorId: actor.id,
+        editionId: edition.id,
+        payload,
+      })),
+    });
+
+    return toCreate.length;
+  });
 }
 
 export async function getUnreadNotificationCount(

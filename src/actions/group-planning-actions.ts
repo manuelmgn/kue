@@ -3,12 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
 import type {
-  CoincidingFestivalDTO,
   FestivalComparisonTableDTO,
   JointAgendaDetailDTO,
-  JointAgendaSummaryDTO,
   SavedFestivalComparisonDTO,
-  SavedFestivalComparisonSummaryDTO,
 } from "@/domain/group-planning";
 import type {
   ComparisonSortMode,
@@ -17,8 +14,6 @@ import type {
   FestivalComparisonQueryInput,
   RegenerateJointAgendaInput,
   SetJointAgendaEntryInput,
-  UpdateFestivalComparisonInput,
-  UpdateJointAgendaInput,
 } from "@/domain/schemas";
 import { requireActionUser } from "@/server/auth/dal";
 import {
@@ -30,28 +25,14 @@ import {
   getJointAgenda,
   getSavedFestivalComparison,
   leaveJointAgenda,
-  listCoincidingFestivals,
-  listJointAgendas,
-  listSavedFestivalComparisons,
   regenerateJointAgenda,
   setJointAgendaEntry,
-  updateFestivalComparison,
-  updateJointAgenda,
 } from "@/server/services/group-planning";
 
 function revalidateGroupPlanningPaths() {
   revalidatePath("/social");
   revalidatePath("/festivals");
   revalidatePath("/");
-}
-
-export async function listCoincidingFestivalsAction(): Promise<
-  ActionResult<CoincidingFestivalDTO[]>
-> {
-  return runAction(async () => {
-    const user = await requireActionUser();
-    return listCoincidingFestivals(user.id);
-  });
 }
 
 export async function getFestivalComparisonAction(
@@ -74,17 +55,6 @@ export async function createFestivalComparisonAction(
   });
 }
 
-export async function listSavedFestivalComparisonsAction(
-  editionId?: string,
-): Promise<ActionResult<SavedFestivalComparisonSummaryDTO[]>> {
-  return runAction(async () => {
-    const user = await requireActionUser();
-    return listSavedFestivalComparisons(user.id, {
-      ...(editionId !== undefined ? { editionId } : {}),
-    });
-  });
-}
-
 export async function getSavedFestivalComparisonAction(
   comparisonId: string,
   options: { sortBy?: ComparisonSortMode; onlyRated?: boolean } = {},
@@ -92,17 +62,6 @@ export async function getSavedFestivalComparisonAction(
   return runAction(async () => {
     const user = await requireActionUser();
     return getSavedFestivalComparison(user.id, comparisonId, options);
-  });
-}
-
-export async function updateFestivalComparisonAction(
-  input: UpdateFestivalComparisonInput,
-): Promise<ActionResult<SavedFestivalComparisonDTO>> {
-  return runAction(async () => {
-    const user = await requireActionUser();
-    const updated = await updateFestivalComparison(user.id, input);
-    revalidateGroupPlanningPaths();
-    return updated;
   });
 }
 
@@ -128,34 +87,12 @@ export async function createJointAgendaAction(
   });
 }
 
-export async function listJointAgendasAction(
-  editionId?: string,
-): Promise<ActionResult<JointAgendaSummaryDTO[]>> {
-  return runAction(async () => {
-    const user = await requireActionUser();
-    return listJointAgendas(user.id, {
-      ...(editionId !== undefined ? { editionId } : {}),
-    });
-  });
-}
-
 export async function getJointAgendaAction(
   agendaId: string,
 ): Promise<ActionResult<JointAgendaDetailDTO>> {
   return runAction(async () => {
     const user = await requireActionUser();
     return getJointAgenda(user.id, agendaId);
-  });
-}
-
-export async function updateJointAgendaAction(
-  input: UpdateJointAgendaInput,
-): Promise<ActionResult<JointAgendaDetailDTO>> {
-  return runAction(async () => {
-    const user = await requireActionUser();
-    const updated = await updateJointAgenda(user.id, input);
-    revalidateGroupPlanningPaths();
-    return updated;
   });
 }
 

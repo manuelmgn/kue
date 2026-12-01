@@ -18,9 +18,10 @@ import {
   type RegisterInput,
   registerSchema,
 } from "@/domain/schemas";
-import type { Prisma, PrismaClient, UserRole } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient, type UserRole } from "@/generated/prisma/client";
 import { hashPassword, verifyPassword, verifyPasswordTimingDummy } from "@/server/auth/password";
 import {
+  getAccountLoginRateLimiter,
   getLoginRateLimiter,
   getRegisterRateLimiter,
   type SlidingWindowRateLimiter,
@@ -192,6 +193,7 @@ export async function ensureBootstrapAdmin(db: PrismaClient = getDb()): Promise<
   const normalizedUsername = normalizeUsername(parsed.data.username);
   const normalizedEmail = normalizeEmail(parsed.data.email);
 
+  let created = false;
   await db.$transaction(async (tx) => {
     if ((await tx.user.count()) > 0) {
       return;
@@ -209,9 +211,10 @@ export async function ensureBootstrapAdmin(db: PrismaClient = getDb()): Promise<
       select: { id: true },
     });
     await claimLegacyDataForAdmin(tx, admin.id);
+    created = true;
   });
 
-  return true;
+  return created;
 }
 
 export async function registerUser(
@@ -240,110 +243,154 @@ export async function registerUser(
     );
   }
 
-  const normalizedUsername = normalizeUsername(input.username);
-  const normalizedEmail = normalizeEmail(input.email);
-  const passwordHash = await hashPassword(input.password);
-
-  const { created, isFirstAdmin } = await db.$transaction(async (tx) => {
-    const userCount = await tx.user.count();
-    const firstUser = userCount === 0;
-    const now = new Date();
-
-    let inviteId: string | null = null;
-    let inviteMaxUses = 0;
-
-    if (firstUser) {
-      if (isBootstrapAdminConfigured()) {
-        throw new DomainError(
-          "La cuenta de administrador inicial está configurada por entorno; inicia sesión con esas credenciales.",
-        );
-      }
-    } else {
-      const token = input.inviteToken?.trim();
-      if (!token) {
-        throw new DomainError("Necesitas un enlace de invitación válido para registrarte.");
-      }
-
-      const invite = await tx.invitationLink.findUnique({
-        where: { token },
-        select: {
-          id: true,
-          maxUses: true,
-          usedCount: true,
-          expiresAt: true,
-          revokedAt: true,
-        },
-      });
-
-      if (!invite) {
-        throw new DomainError("El enlace de invitación no es válido.");
-      }
-      if (invite.revokedAt !== null) {
-        throw new DomainError("Este enlace de invitación ha sido revocado.");
-      }
-      if (invite.expiresAt.getTime() <= now.getTime()) {
-        throw new DomainError("Este enlace de invitación ha caducado.");
-      }
-      if (invite.usedCount >= invite.maxUses) {
-        throw new DomainError("Este enlace de invitación ya ha alcanzado el límite de usos.");
-      }
-
-      inviteId = invite.id;
-      inviteMaxUses = invite.maxUses;
-    }
-
-    const [dupUser, dupEmail] = await Promise.all([
-      tx.user.findUnique({ where: { normalizedUsername }, select: { id: true } }),
-      tx.user.findUnique({ where: { normalizedEmail }, select: { id: true } }),
-    ]);
-
-    if (dupUser) {
-      throw new DomainError("Ese nombre de usuario ya está en uso");
-    }
-    if (dupEmail) {
-      throw new DomainError("Ese correo electrónico ya está registrado");
-    }
-
-    if (!firstUser && inviteId) {
-      const claimed = await tx.invitationLink.updateMany({
-        where: {
-          id: inviteId,
-          revokedAt: null,
-          expiresAt: { gt: now },
-          usedCount: { lt: inviteMaxUses },
-        },
-        data: { usedCount: { increment: 1 } },
-      });
-      if (claimed.count !== 1) {
-        throw new DomainError("Este enlace de invitación ya no está disponible.");
-      }
-    }
-
-    const user = await tx.user.create({
-      data: {
-        username: input.username,
-        normalizedUsername,
-        email: input.email,
-        normalizedEmail,
-        passwordHash,
-        role: firstUser ? "ADMIN" : "USER",
-        isActive: true,
-        invitedByLinkId: inviteId,
-        lastLoginAt: now,
-      },
-    });
-
-    if (firstUser) {
-      await claimLegacyDataForAdmin(tx, user.id);
-    }
-
-    return { created: user, isFirstAdmin: firstUser };
-  });
-
+  // Record every registration attempt before running expensive scrypt or throwing validation/invite errors
   limiter.record(ipKey);
 
+  const normalizedUsername = normalizeUsername(input.username);
+  const normalizedEmail = normalizeEmail(input.email);
+
+  // Pre-validate first-user / invitation gate before running scrypt
+  const existingUsersCount = await db.user.count();
+  if (existingUsersCount === 0) {
+    if (isBootstrapAdminConfigured()) {
+      throw new DomainError(
+        "La cuenta de administrador inicial está configurada por entorno; inicia sesión con esas credenciales.",
+      );
+    }
+  } else {
+    const token = input.inviteToken?.trim();
+    if (!token) {
+      throw new DomainError("Necesitas un enlace de invitación válido para registrarte.");
+    }
+    const preInvite = await db.invitationLink.findUnique({
+      where: { token },
+      select: { maxUses: true, usedCount: true, expiresAt: true, revokedAt: true },
+    });
+    const now = new Date();
+    if (!preInvite) {
+      throw new DomainError("El enlace de invitación no es válido.");
+    }
+    if (preInvite.revokedAt !== null) {
+      throw new DomainError("Este enlace de invitación ha sido revocado.");
+    }
+    if (preInvite.expiresAt.getTime() <= now.getTime()) {
+      throw new DomainError("Este enlace de invitación ha caducado.");
+    }
+    if (preInvite.usedCount >= preInvite.maxUses) {
+      throw new DomainError("Este enlace de invitación ya ha alcanzado el límite de usos.");
+    }
+  }
+
+  const passwordHash = await hashPassword(input.password);
+
+  let createdResult: { created: Awaited<ReturnType<typeof db.user.create>>; isFirstAdmin: boolean };
+  try {
+    createdResult = await db.$transaction(async (tx) => {
+      const userCount = await tx.user.count();
+      const firstUser = userCount === 0;
+      const now = new Date();
+
+      let inviteId: string | null = null;
+      let inviteMaxUses = 0;
+
+      if (firstUser) {
+        if (isBootstrapAdminConfigured()) {
+          throw new DomainError(
+            "La cuenta de administrador inicial está configurada por entorno; inicia sesión con esas credenciales.",
+          );
+        }
+      } else {
+        const token = input.inviteToken?.trim();
+        if (!token) {
+          throw new DomainError("Necesitas un enlace de invitación válido para registrarte.");
+        }
+
+        const invite = await tx.invitationLink.findUnique({
+          where: { token },
+          select: {
+            id: true,
+            maxUses: true,
+            usedCount: true,
+            expiresAt: true,
+            revokedAt: true,
+          },
+        });
+
+        if (!invite) {
+          throw new DomainError("El enlace de invitación no es válido.");
+        }
+        if (invite.revokedAt !== null) {
+          throw new DomainError("Este enlace de invitación ha sido revocado.");
+        }
+        if (invite.expiresAt.getTime() <= now.getTime()) {
+          throw new DomainError("Este enlace de invitación ha caducado.");
+        }
+        if (invite.usedCount >= invite.maxUses) {
+          throw new DomainError("Este enlace de invitación ya ha alcanzado el límite de usos.");
+        }
+
+        inviteId = invite.id;
+        inviteMaxUses = invite.maxUses;
+      }
+
+      const [dupUser, dupEmail] = await Promise.all([
+        tx.user.findUnique({ where: { normalizedUsername }, select: { id: true } }),
+        tx.user.findUnique({ where: { normalizedEmail }, select: { id: true } }),
+      ]);
+
+      if (dupUser) {
+        throw new DomainError("Ese nombre de usuario ya está en uso");
+      }
+      if (dupEmail) {
+        throw new DomainError("Ese correo electrónico ya está registrado");
+      }
+
+      if (!firstUser && inviteId) {
+        const claimed = await tx.invitationLink.updateMany({
+          where: {
+            id: inviteId,
+            revokedAt: null,
+            expiresAt: { gt: now },
+            usedCount: { lt: inviteMaxUses },
+          },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (claimed.count !== 1) {
+          throw new DomainError("Este enlace de invitación ya no está disponible.");
+        }
+      }
+
+      const user = await tx.user.create({
+        data: {
+          username: input.username,
+          normalizedUsername,
+          email: input.email,
+          normalizedEmail,
+          passwordHash,
+          role: firstUser ? "ADMIN" : "USER",
+          isActive: true,
+          invitedByLinkId: inviteId,
+          lastLoginAt: now,
+        },
+      });
+
+      if (firstUser) {
+        await claimLegacyDataForAdmin(tx, user.id);
+      }
+
+      return { created: user, isFirstAdmin: firstUser };
+    });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError("Ese usuario o correo electrónico ya está registrado");
+    }
+    throw err;
+  }
+
+  const { created: createdUser, isFirstAdmin } = createdResult;
+
   const session = await createSessionRecord(
-    created.id,
+    createdUser.id,
     {
       ipAddress: options.ipAddress ?? null,
       userAgent: options.userAgent ?? null,
@@ -352,7 +399,7 @@ export async function registerUser(
   );
 
   return {
-    user: toPublicUserDTO(created),
+    user: toPublicUserDTO(createdUser),
     rawToken: session.rawToken,
     expiresAt: session.expiresAt,
     isFirstAdmin,
@@ -366,6 +413,7 @@ export async function authenticateUser(
     userAgent?: string | null;
     db?: PrismaClient;
     rateLimiter?: SlidingWindowRateLimiter;
+    accountRateLimiter?: SlidingWindowRateLimiter;
   } = {},
 ): Promise<{
   user: PublicUserDTO;
@@ -375,6 +423,8 @@ export async function authenticateUser(
   const input = loginSchema.parse(rawInput);
   const db = options.db ?? getDb();
   const limiter = options.rateLimiter ?? getLoginRateLimiter();
+  const accountLimiter =
+    options.accountRateLimiter ?? (options.rateLimiter ? undefined : getAccountLoginRateLimiter());
 
   if (isBootstrapAdminConfigured()) {
     await ensureBootstrapAdmin(db).catch((error: unknown) => {
@@ -392,11 +442,20 @@ export async function authenticateUser(
   const ip = options.ipAddress ?? "local";
   const ipKey = `login:ip:${ip}`;
   const acctKey = `login:acct:${ip}:${normalizedIdentifier}`;
+  const globalAcctKey = `login:acct:${normalizedIdentifier}`;
 
   const ipCheck = limiter.check(ipKey);
   const acctCheck = limiter.check(acctKey);
-  if (!ipCheck.allowed || !acctCheck.allowed) {
-    const waitSec = Math.max(ipCheck.retryAfterSeconds, acctCheck.retryAfterSeconds);
+  const globalAcctCheck = accountLimiter?.check(globalAcctKey) ?? {
+    allowed: true,
+    retryAfterSeconds: 0,
+  };
+  if (!ipCheck.allowed || !acctCheck.allowed || !globalAcctCheck.allowed) {
+    const waitSec = Math.max(
+      ipCheck.retryAfterSeconds,
+      acctCheck.retryAfterSeconds,
+      globalAcctCheck.retryAfterSeconds,
+    );
     throw new DomainError(
       `Demasiados intentos fallidos. Espera ${Math.ceil(waitSec / 60)} minutos antes de volver a intentarlo.`,
     );
@@ -411,6 +470,7 @@ export async function authenticateUser(
     await verifyPasswordTimingDummy(input.password);
     limiter.record(ipKey);
     limiter.record(acctKey);
+    accountLimiter?.record(globalAcctKey);
     throw new DomainError("Usuario o contraseña incorrectos");
   }
 
@@ -418,6 +478,7 @@ export async function authenticateUser(
   if (!valid) {
     limiter.record(ipKey);
     limiter.record(acctKey);
+    accountLimiter?.record(globalAcctKey);
     throw new DomainError("Usuario o contraseña incorrectos");
   }
 
@@ -426,6 +487,7 @@ export async function authenticateUser(
   }
 
   limiter.reset(acctKey);
+  accountLimiter?.reset(globalAcctKey);
 
   const updated = await db.user.update({
     where: { id: user.id },
@@ -600,23 +662,25 @@ export async function adminSetUserRole(
     throw new DomainError("No puedes quitarte a ti mismo el rol de administrador");
   }
 
-  const target = await db.user.findUnique({ where: { id: input.userId } });
-  if (!target) {
-    throw new DomainError("Usuario no encontrado");
-  }
-
-  if (target.role === "ADMIN" && input.role !== "ADMIN") {
-    const otherActiveAdmins = await db.user.count({
-      where: { role: "ADMIN", isActive: true, id: { not: target.id } },
-    });
-    if (otherActiveAdmins === 0) {
-      throw new DomainError("Debe existir al menos un administrador activo en la aplicación");
+  const updated = await db.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: input.userId } });
+    if (!target) {
+      throw new DomainError("Usuario no encontrado");
     }
-  }
 
-  const updated = await db.user.update({
-    where: { id: input.userId },
-    data: { role: input.role },
+    if (target.role === "ADMIN" && input.role !== "ADMIN") {
+      const otherActiveAdmins = await tx.user.count({
+        where: { role: "ADMIN", isActive: true, id: { not: target.id } },
+      });
+      if (otherActiveAdmins === 0) {
+        throw new DomainError("Debe existir al menos un administrador activo en la aplicación");
+      }
+    }
+
+    return tx.user.update({
+      where: { id: input.userId },
+      data: { role: input.role },
+    });
   });
 
   return toPublicUserDTO(updated);
@@ -632,28 +696,32 @@ export async function adminSetUserActive(
     throw new DomainError("No puedes desactivar tu propia cuenta");
   }
 
-  const target = await db.user.findUnique({ where: { id: input.userId } });
-  if (!target) {
-    throw new DomainError("Usuario no encontrado");
-  }
-
-  if (target.role === "ADMIN" && !input.isActive) {
-    const otherActiveAdmins = await db.user.count({
-      where: { role: "ADMIN", isActive: true, id: { not: target.id } },
-    });
-    if (otherActiveAdmins === 0) {
-      throw new DomainError("Debe existir al menos un administrador activo en la aplicación");
+  const updated = await db.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: input.userId } });
+    if (!target) {
+      throw new DomainError("Usuario no encontrado");
     }
-  }
 
-  const updated = await db.user.update({
-    where: { id: input.userId },
-    data: { isActive: input.isActive },
+    if (target.role === "ADMIN" && !input.isActive) {
+      const otherActiveAdmins = await tx.user.count({
+        where: { role: "ADMIN", isActive: true, id: { not: target.id } },
+      });
+      if (otherActiveAdmins === 0) {
+        throw new DomainError("Debe existir al menos un administrador activo en la aplicación");
+      }
+    }
+
+    const row = await tx.user.update({
+      where: { id: input.userId },
+      data: { isActive: input.isActive },
+    });
+
+    if (!input.isActive) {
+      await invalidateAllUserSessions(input.userId, { db: tx as unknown as PrismaClient });
+    }
+
+    return row;
   });
-
-  if (!input.isActive) {
-    await invalidateAllUserSessions(input.userId, { db });
-  }
 
   return toPublicUserDTO(updated);
 }
@@ -663,20 +731,23 @@ export async function adminResetUserPassword(
   db: PrismaClient = getDb(),
 ): Promise<void> {
   const input = adminResetPasswordSchema.parse(rawInput);
-  const target = await db.user.findUnique({
-    where: { id: input.userId },
-    select: { id: true },
-  });
-  if (!target) {
-    throw new DomainError("Usuario no encontrado");
-  }
-
   const passwordHash = await hashPassword(input.newPassword);
-  await db.user.update({
-    where: { id: input.userId },
-    data: { passwordHash },
+
+  await db.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({
+      where: { id: input.userId },
+      select: { id: true },
+    });
+    if (!target) {
+      throw new DomainError("Usuario no encontrado");
+    }
+
+    await tx.user.update({
+      where: { id: input.userId },
+      data: { passwordHash },
+    });
+    await invalidateAllUserSessions(input.userId, { db: tx as unknown as PrismaClient });
   });
-  await invalidateAllUserSessions(input.userId, { db });
 }
 
 export async function adminDeleteUser(
@@ -689,26 +760,30 @@ export async function adminDeleteUser(
     throw new DomainError("No puedes eliminar tu propia cuenta");
   }
 
-  const target = await db.user.findUnique({
-    where: { id: input.userId },
-    select: { id: true, role: true, avatarPath: true },
-  });
-  if (!target) {
-    throw new DomainError("Usuario no encontrado");
-  }
-
-  if (target.role === "ADMIN") {
-    const otherActiveAdmins = await db.user.count({
-      where: { role: "ADMIN", isActive: true, id: { not: target.id } },
+  const deletedAvatarPath = await db.$transaction(async (tx) => {
+    const target = await tx.user.findUnique({
+      where: { id: input.userId },
+      select: { id: true, role: true, avatarPath: true },
     });
-    if (otherActiveAdmins === 0) {
-      throw new DomainError("No se puede eliminar al último administrador activo");
+    if (!target) {
+      throw new DomainError("Usuario no encontrado");
     }
-  }
 
-  await db.user.delete({ where: { id: input.userId } });
-  if (target.avatarPath) {
-    await deleteMediaFile(target.avatarPath);
+    if (target.role === "ADMIN") {
+      const otherActiveAdmins = await tx.user.count({
+        where: { role: "ADMIN", isActive: true, id: { not: target.id } },
+      });
+      if (otherActiveAdmins === 0) {
+        throw new DomainError("No se puede eliminar al último administrador activo");
+      }
+    }
+
+    await tx.user.delete({ where: { id: input.userId } });
+    return target.avatarPath;
+  });
+
+  if (deletedAvatarPath) {
+    await deleteMediaFile(deletedAvatarPath);
   }
 }
 

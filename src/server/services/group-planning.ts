@@ -471,7 +471,11 @@ export async function listCoincidingFestivals(
   viewerId: string,
   db: PrismaClient = getDb(),
 ): Promise<CoincidingFestivalDTO[]> {
-  const [myMemberships, friendIds] = await Promise.all([
+  const [viewer, myMemberships, friendIds] = await Promise.all([
+    db.user.findUnique({
+      where: { id: viewerId },
+      select: participantUserSelect,
+    }),
     db.userFestivalEdition.findMany({
       where: { userId: viewerId },
       include: {
@@ -487,7 +491,7 @@ export async function listCoincidingFestivals(
     getAcceptedFriendIds(viewerId, db),
   ]);
 
-  if (myMemberships.length === 0 || friendIds.length === 0) {
+  if (!viewer?.isActive || myMemberships.length === 0 || friendIds.length === 0) {
     return [];
   }
 
@@ -517,15 +521,28 @@ export async function listCoincidingFestivals(
         editionId: { in: editionIds },
         members: { some: { userId: viewerId } },
       },
-      select: { editionId: true },
+      select: {
+        editionId: true,
+        createdById: true,
+        members: { include: { user: { select: participantUserSelect } } },
+      },
     }),
     db.jointAgenda.findMany({
       where: {
         editionId: { in: editionIds },
         members: { some: { userId: viewerId } },
       },
-      select: { editionId: true },
+      select: {
+        editionId: true,
+        createdById: true,
+        members: { include: { user: { select: participantUserSelect } } },
+      },
     }),
+  ]);
+
+  const [visibleComparisons, visibleAgendas] = await Promise.all([
+    resolveBatchVisibleMembers(viewer, myComparisons, db),
+    resolveBatchVisibleMembers(viewer, myAgendas, db),
   ]);
 
   const friendsByEdition = new Map<string, CoincidingFriendDTO[]>();
@@ -542,16 +559,16 @@ export async function listCoincidingFestivals(
   }
 
   const comparisonsCountByEdition = new Map<string, number>();
-  for (const c of myComparisons) {
+  for (const { row } of visibleComparisons) {
     comparisonsCountByEdition.set(
-      c.editionId,
-      (comparisonsCountByEdition.get(c.editionId) ?? 0) + 1,
+      row.editionId,
+      (comparisonsCountByEdition.get(row.editionId) ?? 0) + 1,
     );
   }
 
   const agendasCountByEdition = new Map<string, number>();
-  for (const a of myAgendas) {
-    agendasCountByEdition.set(a.editionId, (agendasCountByEdition.get(a.editionId) ?? 0) + 1);
+  for (const { row } of visibleAgendas) {
+    agendasCountByEdition.set(row.editionId, (agendasCountByEdition.get(row.editionId) ?? 0) + 1);
   }
 
   const results: CoincidingFestivalDTO[] = [];
@@ -892,12 +909,18 @@ export async function createJointAgenda(
   let resolvedEditionId = input.editionId ?? "";
   let linkedComparisonId: string | null = null;
   let comparisonFriendIds: string[] | undefined;
+  let loadedComparison: {
+    id: string;
+    editionId: string;
+    createdById: string;
+    members: Array<{ userId: string; user: ParticipantUserRecord }>;
+  } | null = null;
 
   if (input.comparisonId) {
     const comparison = await db.festivalComparison.findUnique({
       where: { id: input.comparisonId },
       include: {
-        members: { select: { userId: true } },
+        members: { include: { user: { select: participantUserSelect } } },
       },
     });
     if (!comparison) {
@@ -912,6 +935,7 @@ export async function createJointAgenda(
         "La edición de festival indicada no coincide con la de la tabla comparativa",
       );
     }
+    loadedComparison = comparison;
     resolvedEditionId = comparison.editionId;
     linkedComparisonId = comparison.id;
     if (input.friendIds === undefined) {
@@ -928,6 +952,18 @@ export async function createJointAgenda(
     { requireViewerSharesFestivals: true },
     db,
   );
+
+  if (loadedComparison && loadedComparison.createdById !== viewer.id) {
+    const visibleComparisonMembers = await filterVisibleStoredMembers(
+      viewer,
+      loadedComparison.editionId,
+      loadedComparison.members.map((m) => m.user),
+      db,
+    );
+    if (!visibleComparisonMembers.some((u) => u.id === loadedComparison.createdById)) {
+      throw new ForbiddenError("No tienes acceso a esta tabla comparativa");
+    }
+  }
 
   const requestedFriends = input.friendIds ?? comparisonFriendIds;
   const friends = await resolveCoincidingFriendsForViewer(
@@ -1272,6 +1308,7 @@ export async function setJointAgendaEntry(
   await db.$transaction(async (tx) => {
     const existingItem = await tx.jointAgendaItem.findUnique({
       where: { agendaId_entryId: { agendaId: agenda.id, entryId: entry.id } },
+      select: { entryId: true },
     });
 
     const shouldInclude =
@@ -1282,26 +1319,19 @@ export async function setJointAgendaEntry(
           : !existingItem;
 
     if (!shouldInclude) {
-      if (existingItem) {
-        await tx.jointAgendaItem.delete({
-          where: { agendaId_entryId: { agendaId: agenda.id, entryId: entry.id } },
-        });
-      }
-    } else if (existingItem) {
-      if (input.note !== undefined) {
-        await tx.jointAgendaItem.update({
-          where: { agendaId_entryId: { agendaId: agenda.id, entryId: entry.id } },
-          data: { note: input.note },
-        });
-      }
+      await tx.jointAgendaItem.deleteMany({
+        where: { agendaId: agenda.id, entryId: entry.id },
+      });
     } else {
-      await tx.jointAgendaItem.create({
-        data: {
+      await tx.jointAgendaItem.upsert({
+        where: { agendaId_entryId: { agendaId: agenda.id, entryId: entry.id } },
+        create: {
           agendaId: agenda.id,
           entryId: entry.id,
           addedById: viewerId,
           note: input.note ?? "",
         },
+        update: input.note !== undefined ? { note: input.note } : {},
       });
     }
 
@@ -1334,15 +1364,14 @@ export async function regenerateJointAgenda(
       members: {
         include: { user: { select: participantUserSelect } },
       },
-      items: true,
     },
   });
 
   if (!row) {
     throw new DomainError("Agenda conjunta no encontrada");
   }
-  if (!row.members.some((m) => m.userId === viewerId)) {
-    throw new ForbiddenError("No tienes acceso a esta agenda conjunta");
+  if (row.createdById !== viewerId) {
+    throw new ForbiddenError("Solo quien creó la agenda conjunta puede recalcularla");
   }
 
   const { viewer, edition } = await resolveViewerAndEdition(
@@ -1359,10 +1388,6 @@ export async function regenerateJointAgenda(
     db,
   );
 
-  if (viewer.id !== row.createdById && !visibleUsers.some((u) => u.id === row.createdById)) {
-    throw new ForbiddenError("No tienes acceso a esta agenda conjunta");
-  }
-
   const nextThreshold = input.minRatingThreshold ?? row.minRatingThreshold;
 
   const table = await hydrateComparisonTable({
@@ -1378,7 +1403,6 @@ export async function regenerateJointAgenda(
     minRatingThreshold: nextThreshold,
   });
   const selectedSet = new Set(selectedEntryIds);
-  const existingEntrySet = new Set(row.items.map((item) => item.entryId));
 
   await db.$transaction(async (tx) => {
     if (!input.preserveManualEntries) {
@@ -1390,17 +1414,22 @@ export async function regenerateJointAgenda(
       });
     }
 
-    for (const entryId of selectedSet) {
-      if (!existingEntrySet.has(entryId)) {
-        await tx.jointAgendaItem.create({
-          data: {
-            agendaId: row.id,
-            entryId,
-            addedById: viewer.id,
-            note: "",
-          },
-        });
-      }
+    const currentItems = await tx.jointAgendaItem.findMany({
+      where: { agendaId: row.id },
+      select: { entryId: true },
+    });
+    const existingEntrySet = new Set(currentItems.map((item) => item.entryId));
+    const missingEntryIds = Array.from(selectedSet).filter((id) => !existingEntrySet.has(id));
+
+    if (missingEntryIds.length > 0) {
+      await tx.jointAgendaItem.createMany({
+        data: missingEntryIds.map((entryId) => ({
+          agendaId: row.id,
+          entryId,
+          addedById: viewer.id,
+          note: "",
+        })),
+      });
     }
 
     await tx.jointAgenda.update({

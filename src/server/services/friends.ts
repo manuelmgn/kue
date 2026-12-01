@@ -10,7 +10,7 @@ import {
   friendTargetSchema,
   userSearchQuerySchema,
 } from "@/domain/schemas";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import {
   getFriendActionRateLimiter,
   type SlidingWindowRateLimiter,
@@ -104,75 +104,90 @@ export async function sendFriendRequest(
   const pairKey = buildFriendshipPairKey(actor.id, target.id);
   const now = new Date();
 
-  const result = await db.$transaction(async (tx) => {
-    const existing = await tx.friendship.findUnique({ where: { pairKey } });
+  const runSendTx = () =>
+    db.$transaction(async (tx) => {
+      const existing = await tx.friendship.findUnique({ where: { pairKey } });
 
-    if (existing) {
-      if (existing.status === "ACCEPTED") {
-        throw new DomainError("Ya sois amigos");
+      if (existing) {
+        if (existing.status === "ACCEPTED") {
+          throw new DomainError("Ya sois amigos");
+        }
+        if (existing.requesterId === actor.id) {
+          throw new DomainError("Ya has enviado una solicitud de amistad a este usuario");
+        }
+
+        // Crossed request: target already requested actor -> auto-accept atomically!
+        const claimed = await tx.friendship.updateMany({
+          where: { id: existing.id, status: "PENDING", addresseeId: actor.id },
+          data: { status: "ACCEPTED", acceptedAt: now },
+        });
+        if (claimed.count !== 1) {
+          throw new DomainError("Ya sois amigos");
+        }
+
+        await tx.notification.updateMany({
+          where: {
+            userId: actor.id,
+            actorId: target.id,
+            type: "FRIEND_REQUEST_RECEIVED",
+            readAt: null,
+          },
+          data: { readAt: now },
+        });
+
+        await createNotification(
+          {
+            userId: target.id,
+            type: "FRIEND_REQUEST_ACCEPTED",
+            actorId: actor.id,
+            payload: {
+              actorUsername: actor.username,
+              actorDisplayName: actor.displayName,
+              friendshipId: existing.id,
+            },
+          },
+          tx,
+        );
+
+        return { status: "ACCEPTED" as const, friendshipId: existing.id };
       }
-      if (existing.requesterId === actor.id) {
-        throw new DomainError("Ya has enviado una solicitud de amistad a este usuario");
-      }
 
-      // Crossed request: target already requested actor -> auto-accept!
-      const accepted = await tx.friendship.update({
-        where: { id: existing.id },
-        data: { status: "ACCEPTED", acceptedAt: now },
-      });
-
-      await tx.notification.updateMany({
-        where: {
-          userId: actor.id,
-          actorId: target.id,
-          type: "FRIEND_REQUEST_RECEIVED",
-          readAt: null,
+      const created = await tx.friendship.create({
+        data: {
+          pairKey,
+          requesterId: actor.id,
+          addresseeId: target.id,
+          status: "PENDING",
         },
-        data: { readAt: now },
       });
 
       await createNotification(
         {
           userId: target.id,
-          type: "FRIEND_REQUEST_ACCEPTED",
+          type: "FRIEND_REQUEST_RECEIVED",
           actorId: actor.id,
           payload: {
             actorUsername: actor.username,
             actorDisplayName: actor.displayName,
-            friendshipId: accepted.id,
+            friendshipId: created.id,
           },
         },
         tx,
       );
 
-      return { status: "ACCEPTED" as const, friendshipId: accepted.id };
-    }
-
-    const created = await tx.friendship.create({
-      data: {
-        pairKey,
-        requesterId: actor.id,
-        addresseeId: target.id,
-        status: "PENDING",
-      },
+      return { status: "PENDING" as const, friendshipId: created.id };
     });
 
-    await createNotification(
-      {
-        userId: target.id,
-        type: "FRIEND_REQUEST_RECEIVED",
-        actorId: actor.id,
-        payload: {
-          actorUsername: actor.username,
-          actorDisplayName: actor.displayName,
-          friendshipId: created.id,
-        },
-      },
-      tx,
-    );
-
-    return { status: "PENDING" as const, friendshipId: created.id };
-  });
+  let result: { status: "PENDING" | "ACCEPTED"; friendshipId: string };
+  try {
+    result = await runSendTx();
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      result = await runSendTx();
+    } else {
+      throw err;
+    }
+  }
 
   limiter.record(`friend:${actor.id}`);
   return result;
@@ -208,10 +223,13 @@ export async function acceptFriendRequest(
       throw new DomainError("No hay ninguna solicitud de amistad pendiente de este usuario");
     }
 
-    await tx.friendship.update({
-      where: { id: friendship.id },
+    const claimed = await tx.friendship.updateMany({
+      where: { id: friendship.id, status: "PENDING", addresseeId: actorId },
       data: { status: "ACCEPTED", acceptedAt: now },
     });
+    if (claimed.count !== 1) {
+      throw new DomainError("No hay ninguna solicitud de amistad pendiente de este usuario");
+    }
 
     await tx.notification.updateMany({
       where: {

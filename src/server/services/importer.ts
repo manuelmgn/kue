@@ -1,10 +1,18 @@
 import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
 import { type ImportLineupInput, importLineupSchema } from "@/domain/schemas";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { notifyFestivalLineupUpdated } from "@/server/services/notifications";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
+
+function buildEntrySlotKey(
+  billingName: string,
+  day: string | null | undefined,
+  stage: string | null | undefined,
+): string {
+  return `${normalizeArtistName(billingName)}|${normalizeArtistName(day ?? "")}|${normalizeArtistName(stage ?? "")}`;
+}
 
 export interface ImportLineupResult {
   createdEntriesCount: number;
@@ -63,7 +71,7 @@ export async function importFestivalLineup(
       }),
       tx.festivalEntry.findMany({
         where: { editionId: input.festivalId },
-        select: { billingName: true },
+        select: { billingName: true, day: true, stage: true },
       }),
       tx.artist.findMany({
         where: { normalizedName: { in: Array.from(allNormalized) } },
@@ -72,7 +80,7 @@ export async function importFestivalLineup(
     ]);
 
     const existingBillings = new Set(
-      existingEntries.map((entry) => normalizeArtistName(entry.billingName)),
+      existingEntries.map((entry) => buildEntrySlotKey(entry.billingName, entry.day, entry.stage)),
     );
 
     let nextSortOrder = (existingMax._max.sortOrder ?? -1) + 1;
@@ -85,7 +93,8 @@ export async function importFestivalLineup(
 
     for (const row of includedRows) {
       const normalizedBilling = normalizeArtistName(row.billingName);
-      if (normalizedBilling && existingBillings.has(normalizedBilling)) {
+      const slotKey = buildEntrySlotKey(row.billingName, row.day, row.stage);
+      if (normalizedBilling && existingBillings.has(slotKey)) {
         continue;
       }
 
@@ -102,16 +111,31 @@ export async function importFestivalLineup(
 
         let artistId = artistCache.get(normalized);
         if (!artistId) {
-          const createdArtist = await tx.artist.create({
-            data: {
-              name: displayName,
-              normalizedName: normalized,
-              syncStatus: "PENDING",
-            },
-            select: { id: true },
-          });
-          artistId = createdArtist.id;
-          newArtistIds.push(artistId);
+          try {
+            const createdArtist = await tx.artist.create({
+              data: {
+                name: displayName,
+                normalizedName: normalized,
+                syncStatus: "PENDING",
+              },
+              select: { id: true },
+            });
+            artistId = createdArtist.id;
+            newArtistIds.push(artistId);
+          } catch (err: unknown) {
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+              const existing = await tx.artist.findUnique({
+                where: { normalizedName: normalized },
+                select: { id: true },
+              });
+              if (!existing) {
+                throw err;
+              }
+              artistId = existing.id;
+            } else {
+              throw err;
+            }
+          }
           artistCache.set(normalized, artistId);
         }
 
@@ -141,7 +165,7 @@ export async function importFestivalLineup(
       });
 
       if (normalizedBilling) {
-        existingBillings.add(normalizedBilling);
+        existingBillings.add(slotKey);
       }
       nextSortOrder += 1;
       createdEntriesCount += 1;

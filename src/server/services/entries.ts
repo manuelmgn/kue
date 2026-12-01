@@ -89,30 +89,6 @@ export async function listFestivalEntries(
   );
 }
 
-export async function getFestivalModeEntries(
-  userId: string,
-  editionId: string,
-  options: { day?: string; onlyMustSee?: boolean } = {},
-  db: PrismaClient = getDb(),
-) {
-  const entries = await listFestivalEntries(
-    userId,
-    editionId,
-    options.onlyMustSee ? { rating: "MUST" } : {},
-    db,
-  );
-
-  const nonDiscarded = entries.filter((entry) =>
-    entry.artists.some((link) => link.artist.status !== "DISCARDED"),
-  );
-
-  if (!options.day || options.day === "TODOS") {
-    return nonDiscarded;
-  }
-
-  return nonDiscarded.filter((entry) => entry.day === options.day);
-}
-
 /**
  * Updates shared schedule (`day`, `stage`, `setTime`) on `FestivalEntry` and private
  * post-concert review (`liveRating`, `liveNotes`) on `UserEntryState` for `userId`.

@@ -27,14 +27,19 @@ import {
 
 export async function getArtistDetailAction(artistId: string) {
   const user = await requireActionUser();
-  return getArtistDetail(user.id, artistId);
+  const cleanId = typeof artistId === "string" ? artistId.trim() : "";
+  if (!cleanId || cleanId.length > 128) {
+    return null;
+  }
+  return getArtistDetail(user.id, cleanId);
 }
 
 export async function searchArtistsAction(query: string) {
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
-    return searchCatalogArtists(user.id, query, 48);
+    const cleanQuery = typeof query === "string" ? query.trim().slice(0, 120) : "";
+    return searchCatalogArtists(user.id, cleanQuery, 48);
   }, dict.common.unexpectedError);
 }
 

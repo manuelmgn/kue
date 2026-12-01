@@ -1,4 +1,5 @@
 import type { FriendArtistReviewDTO, GlobalArtistSearchItemDTO } from "@/components/features/types";
+import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
 import { resolveStatusOnRating, sortAlbumsForShelf } from "@/domain/rating";
 import {
@@ -102,6 +103,7 @@ export async function getArtistDetail(
           artistId: artist.id,
           userId: { in: friendIds },
           rating: { not: null },
+          status: { not: "DISCARDED" },
         },
       }),
       entryIds.length > 0
@@ -109,7 +111,7 @@ export async function getArtistDetail(
             where: {
               entryId: { in: entryIds },
               userId: { in: friendIds },
-              OR: [{ liveRating: { not: null } }, { liveNotes: { not: "" } }],
+              liveRating: { not: null },
             },
             orderBy: { updatedAt: "desc" },
             include: {
@@ -234,7 +236,29 @@ export async function searchCatalogArtists(
   limit = 40,
   db: PrismaClient = getDb(),
 ): Promise<GlobalArtistSearchItemDTO[]> {
-  const needle = rawQuery.trim().toLowerCase();
+  const normalizedNeedle = normalizeArtistName(rawQuery);
+  const safeLimit = Math.min(Math.max(limit, 1), 100);
+
+  const whereClause = normalizedNeedle
+    ? {
+        OR: [
+          { normalizedName: { contains: normalizedNeedle } },
+          {
+            entries: {
+              some: {
+                entry: {
+                  edition: {
+                    festival: {
+                      normalizedName: { contains: normalizedNeedle },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      }
+    : undefined;
 
   const [myMemberships, artists] = await Promise.all([
     db.userFestivalEdition.findMany({
@@ -242,6 +266,7 @@ export async function searchCatalogArtists(
       select: { editionId: true },
     }),
     db.artist.findMany({
+      ...(whereClause ? { where: whereClause } : {}),
       include: {
         userStates: {
           where: { userId },
@@ -265,23 +290,13 @@ export async function searchCatalogArtists(
         },
       },
       orderBy: [{ name: "asc" }],
+      take: 200,
     }),
   ]);
 
   const myEditionIds = new Set(myMemberships.map((m) => m.editionId));
 
-  const filtered = needle
-    ? artists.filter((artist) => {
-        if (artist.name.toLowerCase().includes(needle)) {
-          return true;
-        }
-        return artist.entries.some((link) =>
-          link.entry.edition.festival.name.toLowerCase().includes(needle),
-        );
-      })
-    : artists;
-
-  return filtered
+  return artists
     .map((artist) => {
       const state = artist.userStates[0];
       const seenEditions = new Set<string>();
@@ -331,7 +346,7 @@ export async function searchCatalogArtists(
       }
       return a.name.localeCompare(b.name);
     })
-    .slice(0, limit);
+    .slice(0, safeLimit);
 }
 
 export async function updateArtistRating(

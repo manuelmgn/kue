@@ -167,6 +167,7 @@ export async function updateFestivalSyncConfigAction(
     await requireActionAdmin();
     const updated = await updateFestivalSyncConfig(input);
     revalidatePath("/manage");
+    revalidatePath("/festivals", "layout");
     return { festivalId: updated.id };
   }, dict.errors.updateFestival);
 }
@@ -206,6 +207,7 @@ export async function dismissPendingLineupDiffAction(
     await requireActionAdmin();
     await dismissPendingLineupDiff(festivalId);
     revalidatePath("/manage");
+    revalidatePath("/festivals", "layout");
     return { dismissed: true };
   }, dict.errors.updateFestival);
 }
