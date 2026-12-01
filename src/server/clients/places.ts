@@ -12,9 +12,11 @@ export type PlacesLanguage = "gl" | "pt" | "es";
 
 const MAX_PLACE_CACHE_ENTRIES = 500;
 const placeNameCache = new Map<string, string>();
+const inFlightPlaceLookups = new Map<string, Promise<string | null>>();
 
 export function clearPlaceNameCache(): void {
   placeNameCache.clear();
+  inFlightPlaceLookups.clear();
 }
 
 export async function getLocalizedPlaceName(
@@ -33,43 +35,55 @@ export async function getLocalizedPlaceName(
     return cached;
   }
 
-  try {
-    const params = new URLSearchParams({
-      id: placeId,
-      language,
-    });
-    const response = await fetch(`${OPEN_METEO_GET_PLACE_URL}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        Accept: "application/json",
-      },
-    });
-    if (!response.ok) {
-      return fallbackName;
-    }
-
-    const json: unknown = await response.json();
-    const parsed = openMeteoGeocodingItemSchema.safeParse(json);
-    if (!parsed.success) {
-      return fallbackName;
-    }
-
-    const localizedName = parsed.data.name.trim();
-    if (!localizedName) {
-      return fallbackName;
-    }
-
-    if (placeNameCache.size >= MAX_PLACE_CACHE_ENTRIES) {
-      const oldestKey = placeNameCache.keys().next().value;
-      if (oldestKey) {
-        placeNameCache.delete(oldestKey);
-      }
-    }
-    placeNameCache.set(cacheKey, localizedName);
-    return localizedName;
-  } catch {
-    return fallbackName;
+  const existingInFlight = inFlightPlaceLookups.get(cacheKey);
+  if (existingInFlight) {
+    return (await existingInFlight) ?? fallbackName;
   }
+
+  const lookupPromise = (async (): Promise<string | null> => {
+    try {
+      const params = new URLSearchParams({
+        id: placeId,
+        language,
+      });
+      const response = await fetch(`${OPEN_METEO_GET_PLACE_URL}?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          Accept: "application/json",
+        },
+      });
+      if (!response.ok) {
+        return null;
+      }
+
+      const json: unknown = await response.json();
+      const parsed = openMeteoGeocodingItemSchema.safeParse(json);
+      if (!parsed.success) {
+        return null;
+      }
+
+      const localizedName = parsed.data.name.trim();
+      if (!localizedName) {
+        return null;
+      }
+
+      if (placeNameCache.size >= MAX_PLACE_CACHE_ENTRIES) {
+        const oldestKey = placeNameCache.keys().next().value;
+        if (oldestKey) {
+          placeNameCache.delete(oldestKey);
+        }
+      }
+      placeNameCache.set(cacheKey, localizedName);
+      return localizedName;
+    } catch {
+      return null;
+    } finally {
+      inFlightPlaceLookups.delete(cacheKey);
+    }
+  })();
+
+  inFlightPlaceLookups.set(cacheKey, lookupPromise);
+  return (await lookupPromise) ?? fallbackName;
 }
 
 export async function searchPlaces(

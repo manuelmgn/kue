@@ -105,6 +105,9 @@ export class SyncQueue {
 
   private kick(): void {
     if (this.running) {
+      if (process.env.VERCEL && this.drainPromise) {
+        waitUntil(this.drainPromise);
+      }
       return;
     }
     this.running = true;
@@ -120,6 +123,10 @@ export class SyncQueue {
 
   private async drain(): Promise<void> {
     while (this.queue.length > 0) {
+      if (this.lastRunStartedAt !== null) {
+        await delay(this.minIntervalMs - (Date.now() - this.lastRunStartedAt));
+      }
+
       if (process.env.VERCEL) {
         const deadline = getDeadline();
         if (deadline && deadline.getTime() - Date.now() < VERCEL_DRAIN_SAFETY_MARGIN_MS) {
@@ -134,10 +141,6 @@ export class SyncQueue {
         break;
       }
       this.queuedSet.delete(nextId);
-
-      if (this.lastRunStartedAt !== null) {
-        await delay(this.minIntervalMs - (Date.now() - this.lastRunStartedAt));
-      }
 
       this.currentArtistId = nextId;
       this.lastRunStartedAt = Date.now();
@@ -206,5 +209,5 @@ export async function retryFailedArtists(
     where: { syncStatus: "FAILED" },
     data: { syncStatus: "PENDING", syncError: null },
   });
-  return recoverPendingArtists(db, queue);
+  return recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
 }

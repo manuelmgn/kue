@@ -42,11 +42,17 @@ export function isEditionAutoSyncExpired(
   return false;
 }
 
+interface InFlightSyncEntry {
+  promise: Promise<CheckFestivalLineupResult>;
+  force: boolean;
+  applyDirectly: boolean;
+}
+
 const globalForLineupSync = globalThis as typeof globalThis & {
-  kueInFlightLineupSyncs?: Map<string, Promise<CheckFestivalLineupResult>>;
+  kueInFlightLineupSyncs?: Map<string, InFlightSyncEntry>;
 };
 
-function getInFlightLineupSyncs(): Map<string, Promise<CheckFestivalLineupResult>> {
+function getInFlightLineupSyncs(): Map<string, InFlightSyncEntry> {
   globalForLineupSync.kueInFlightLineupSyncs ??= new Map();
   return globalForLineupSync.kueInFlightLineupSyncs;
 }
@@ -196,17 +202,36 @@ async function applyDiffChanges(
   let updatedEntriesCount = 0;
   if (diff.updated.length > 0) {
     await db.$transaction(async (tx) => {
+      const targetIds = diff.updated.map((item) => item.entryId);
+      const currentRows = await tx.festivalEntry.findMany({
+        where: { id: { in: targetIds }, editionId },
+        select: { id: true, subtitle: true, day: true, stage: true, setTime: true },
+      });
+      const currentById = new Map(currentRows.map((row) => [row.id, row]));
+
       for (const item of diff.updated) {
+        const current = currentById.get(item.entryId);
+        if (!current) {
+          continue;
+        }
         const data: {
           subtitle?: string;
           day?: string;
           stage?: string;
           setTime?: string;
         } = {};
-        if (item.changes.subtitle) data.subtitle = item.changes.subtitle;
-        if (item.changes.day) data.day = item.changes.day;
-        if (item.changes.stage) data.stage = item.changes.stage;
-        if (item.changes.setTime) data.setTime = item.changes.setTime;
+        if (!current.subtitle?.trim() && item.changes.subtitle) {
+          data.subtitle = item.changes.subtitle;
+        }
+        if (!current.day?.trim() && item.changes.day) {
+          data.day = item.changes.day;
+        }
+        if (!current.stage?.trim() && item.changes.stage) {
+          data.stage = item.changes.stage;
+        }
+        if (!current.setTime?.trim() && item.changes.setTime) {
+          data.setTime = item.changes.setTime;
+        }
 
         if (Object.keys(data).length === 0) {
           continue;
@@ -254,17 +279,28 @@ export async function checkFestivalLineupSync(
   } = {},
 ): Promise<CheckFestivalLineupResult> {
   const inFlight = getInFlightLineupSyncs();
-  const existingPromise = inFlight.get(editionId);
-  if (existingPromise) {
-    return existingPromise;
+  const existing = inFlight.get(editionId);
+  if (existing) {
+    const canCoalesce =
+      (existing.force || !options.force) && (existing.applyDirectly || !options.applyDirectly);
+    if (canCoalesce) {
+      return existing.promise;
+    }
+    await existing.promise.catch(() => undefined);
   }
 
+  let entry!: InFlightSyncEntry;
   const runPromise = runCheckFestivalLineupSync(editionId, options).finally(() => {
-    if (inFlight.get(editionId) === runPromise) {
+    if (inFlight.get(editionId) === entry) {
       inFlight.delete(editionId);
     }
   });
-  inFlight.set(editionId, runPromise);
+  entry = {
+    force: Boolean(options.force),
+    applyDirectly: Boolean(options.applyDirectly),
+    promise: runPromise,
+  };
+  inFlight.set(editionId, entry);
   return runPromise;
 }
 
@@ -460,18 +496,20 @@ async function runCheckFestivalLineupSync(
       pendingDiff: fullDiff,
     };
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error desconocido al sincronizar";
-    await db.festivalEdition.update({
-      where: { id: edition.id },
-      data: {
-        lastLineupSyncAt: now,
-        lastLineupSyncError: message.slice(0, 500),
-      },
-    });
-    if (error instanceof DomainError) {
-      throw error;
-    }
-    throw new DomainError(message);
+    const isExpectedDomainError = error instanceof DomainError;
+    const recordedMessage = isExpectedDomainError
+      ? error.message
+      : "Error interno al sincronizar el cartel";
+    await db.festivalEdition
+      .update({
+        where: { id: edition.id },
+        data: {
+          lastLineupSyncAt: now,
+          lastLineupSyncError: recordedMessage.slice(0, 500),
+        },
+      })
+      .catch(() => undefined);
+    throw error;
   }
 }
 
@@ -500,6 +538,14 @@ export async function applyPendingLineupDiff(
     return { createdEntriesCount: 0, updatedEntriesCount: 0, newArtistsCount: 0 };
   }
 
+  const claimed = await db.festivalEdition.updateMany({
+    where: { id: edition.id, pendingLineupDiff: edition.pendingLineupDiff },
+    data: { pendingLineupDiff: null },
+  });
+  if (claimed.count !== 1) {
+    return { createdEntriesCount: 0, updatedEntriesCount: 0, newArtistsCount: 0 };
+  }
+
   const selectedAdded =
     input.addedIndexes !== undefined
       ? pending.added.filter((_, index) => input.addedIndexes?.includes(index))
@@ -510,23 +556,27 @@ export async function applyPendingLineupDiff(
       ? pending.updated.filter((item) => input.updatedEntryIds?.includes(item.entryId))
       : pending.updated;
 
-  const applied = await applyDiffChanges(
-    edition.id,
-    { added: selectedAdded, updated: selectedUpdated },
-    {
-      db,
-      queue: options.queue ?? getSyncQueue(),
-      ...(options.enqueueSync !== undefined ? { enqueueSync: options.enqueueSync } : {}),
-      ...(options.actorUserId !== undefined ? { actorUserId: options.actorUserId } : {}),
-    },
-  );
-
-  await db.festivalEdition.update({
-    where: { id: edition.id },
-    data: { pendingLineupDiff: null },
-  });
-
-  return applied;
+  try {
+    return await applyDiffChanges(
+      edition.id,
+      { added: selectedAdded, updated: selectedUpdated },
+      {
+        db,
+        queue: options.queue ?? getSyncQueue(),
+        ...(options.enqueueSync !== undefined ? { enqueueSync: options.enqueueSync } : {}),
+        ...(options.actorUserId !== undefined ? { actorUserId: options.actorUserId } : {}),
+      },
+    );
+  } catch (err) {
+    // Restore the pending diff if applying changes failed and nothing else replaced it
+    await db.festivalEdition
+      .updateMany({
+        where: { id: edition.id, pendingLineupDiff: null },
+        data: { pendingLineupDiff: edition.pendingLineupDiff },
+      })
+      .catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function dismissPendingLineupDiff(

@@ -1,4 +1,4 @@
-import type { Artist, PrismaClient } from "@/generated/prisma/client";
+import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { searchDeezerAlbumCover, searchDeezerArtistPhoto } from "@/server/clients/deezer";
 import {
   fetchMusicBrainzReleaseGroups,
@@ -69,8 +69,13 @@ async function isIdentityUnchanged(ctx: SyncContext, artistId: string, mbid: str
 async function syncAlbums(
   ctx: SyncContext,
   artist: Pick<Artist, "id" | "name">,
+  expectedMbid: string | null,
   releaseGroups: ReadonlyArray<NormalizedReleaseGroup>,
 ): Promise<void> {
+  if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
+    return;
+  }
+
   const freshMbids = new Set(releaseGroups.map((rg) => rg.mbid));
   const existing = await ctx.db.album.findMany({
     where: { artistId: artist.id },
@@ -90,11 +95,17 @@ async function syncAlbums(
       (album.mbid === null || !freshMbids.has(album.mbid)) && album.userStates.length === 0,
   );
   if (stale.length > 0) {
+    if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
+      return;
+    }
     await ctx.db.album.deleteMany({ where: { id: { in: stale.map((album) => album.id) } } });
     await Promise.all(stale.map((album) => deleteMediaFile(album.coverPath, ctx.mediaDir)));
   }
 
   for (const rg of releaseGroups) {
+    if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
+      return;
+    }
     const data = { title: rg.title, releaseYear: rg.releaseYear, releaseType: rg.releaseType };
     const album = await ctx.db.album.upsert({
       where: { artistId_mbid: { artistId: artist.id, mbid: rg.mbid } },
@@ -109,6 +120,10 @@ async function syncAlbums(
     const coverUrl = await searchDeezerAlbumCover(artist.name, rg.title);
     const savedCover = await saveImage(ctx, coverUrl, "albums", album.id);
     if (savedCover) {
+      if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
+        await deleteMediaFile(savedCover, ctx.mediaDir);
+        return;
+      }
       await ctx.db.album.update({ where: { id: album.id }, data: { coverPath: savedCover } });
     }
   }
@@ -127,15 +142,27 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
     data: { syncStatus: "SYNCING", syncError: null },
   });
 
+  let expectedMbid: string | null = artist.mbid;
+
   try {
-    const identity = await resolveIdentity(ctx, artist);
+    let identity = await resolveIdentity(ctx, artist);
     if (identity.mbid !== artist.mbid || identity.country !== artist.country) {
-      const { count } = await ctx.db.artist.updateMany({
-        where: { id: artistId, mbid: artist.mbid },
-        data: { mbid: identity.mbid, country: identity.country },
-      });
-      if (count === 0) {
-        return;
+      try {
+        const { count } = await ctx.db.artist.updateMany({
+          where: { id: artistId, mbid: artist.mbid },
+          data: { mbid: identity.mbid, country: identity.country },
+        });
+        if (count === 0) {
+          return;
+        }
+        expectedMbid = identity.mbid;
+      } catch (err: unknown) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          identity = { mbid: null, country: artist.country };
+          expectedMbid = artist.mbid;
+        } else {
+          throw err;
+        }
       }
     }
 
@@ -147,7 +174,20 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
     ]);
 
     const savedPhoto = await saveImage(ctx, deezerPhoto?.imageUrl, "artists", artist.id);
-    if (!(await isIdentityUnchanged(ctx, artistId, identity.mbid))) {
+    if (!(await isIdentityUnchanged(ctx, artistId, expectedMbid))) {
+      await deleteMediaFile(savedPhoto, ctx.mediaDir);
+      return;
+    }
+
+    const updated = await ctx.db.artist.updateMany({
+      where: { id: artistId, mbid: expectedMbid },
+      data: {
+        deezerId: deezerPhoto?.deezerId ?? artist.deezerId,
+        bio: wikiBio ?? artist.bio,
+        imagePath: savedPhoto ?? artist.imagePath,
+      },
+    });
+    if (updated.count === 0) {
       await deleteMediaFile(savedPhoto, ctx.mediaDir);
       return;
     }
@@ -156,28 +196,19 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
       await deleteMediaFile(artist.imagePath, ctx.mediaDir);
     }
 
-    await ctx.db.artist.update({
-      where: { id: artistId },
-      data: {
-        deezerId: deezerPhoto?.deezerId ?? artist.deezerId,
-        bio: wikiBio ?? artist.bio,
-        imagePath: savedPhoto ?? artist.imagePath,
-      },
-    });
-
     if (releaseGroups) {
-      await syncAlbums(ctx, artist, releaseGroups);
+      await syncAlbums(ctx, artist, expectedMbid, releaseGroups);
     }
 
     await ctx.db.artist.updateMany({
-      where: { id: artistId, mbid: identity.mbid },
+      where: { id: artistId, mbid: expectedMbid },
       data: { syncStatus: "SYNCED", syncError: null, syncedAt: new Date() },
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error desconocido al sincronizar";
     await ctx.db.artist
-      .update({
-        where: { id: artistId },
+      .updateMany({
+        where: { id: artistId, mbid: expectedMbid },
         data: { syncStatus: "FAILED", syncError: message.slice(0, 500) },
       })
       .catch(() => undefined);

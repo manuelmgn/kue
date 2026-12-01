@@ -12,38 +12,51 @@ export async function GET(): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
-  const queue = getSyncQueue();
+  try {
+    const db = getDb();
+    const queue = getSyncQueue();
 
-  const grouped = await db.artist.groupBy({
-    by: ["syncStatus"],
-    _count: { _all: true },
-  });
-  const countOf = (status: string) =>
-    grouped.find((group) => group.syncStatus === status)?._count._all ?? 0;
+    const grouped = await db.artist.groupBy({
+      by: ["syncStatus"],
+      _count: { _all: true },
+    });
+    const countOf = (status: string) =>
+      grouped.find((group) => group.syncStatus === status)?._count._all ?? 0;
 
-  const pending = countOf("PENDING");
-  const syncing = countOf("SYNCING");
-  const synced = countOf("SYNCED");
-  const failed = countOf("FAILED");
+    const pending = countOf("PENDING");
+    const syncing = countOf("SYNCING");
+    const synced = countOf("SYNCED");
+    const failed = countOf("FAILED");
 
-  if (process.env.VERCEL && !queue.getStatus().running && (pending > 0 || syncing > 0)) {
-    await recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
-  }
+    if (
+      user.role === "ADMIN" &&
+      process.env.VERCEL &&
+      !queue.getStatus().running &&
+      (pending > 0 || syncing > 0)
+    ) {
+      await recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
+    }
 
-  return NextResponse.json(
-    {
-      queue: queue.getStatus(),
-      counts: {
-        pending,
-        syncing,
-        synced,
-        failed,
-        total: pending + syncing + synced + failed,
+    return NextResponse.json(
+      {
+        queue: queue.getStatus(),
+        counts: {
+          pending,
+          syncing,
+          synced,
+          failed,
+          total: pending + syncing + synced + failed,
+        },
       },
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error: unknown) {
+    console.error("[KUE] Sync status GET error:", error);
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
 
 export async function POST(): Promise<NextResponse> {
@@ -55,14 +68,22 @@ export async function POST(): Promise<NextResponse> {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const queue = getSyncQueue();
-  const enqueued = await retryFailedArtists(getDb(), queue);
+  try {
+    const queue = getSyncQueue();
+    const enqueued = await retryFailedArtists(getDb(), queue);
 
-  return NextResponse.json(
-    {
-      enqueued,
-      queue: queue.getStatus(),
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+    return NextResponse.json(
+      {
+        enqueued,
+        queue: queue.getStatus(),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error: unknown) {
+    console.error("[KUE] Sync retry POST error:", error);
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
