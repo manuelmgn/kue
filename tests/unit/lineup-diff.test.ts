@@ -118,4 +118,117 @@ describe("computeLineupDiff", () => {
       },
     ]);
   });
+
+  it("matches a single existing entry with filled schedule even when day/stage changed", () => {
+    const existing = [
+      {
+        id: "e1",
+        billingName: "William Basinski",
+        subtitle: "Disintegration Loops",
+        day: "Friday",
+        stage: "Amare",
+        setTime: "21:00",
+        artistNames: ["William Basinski"],
+      },
+    ];
+
+    const incoming = [
+      {
+        billingName: "William Basinski",
+        artistNames: ["William Basinski"],
+        subtitle: "Different Subtitle",
+        day: "Sunday",
+        stage: "Other Stage",
+        setTime: "23:00",
+      },
+    ];
+
+    const diff = computeLineupDiff(existing, incoming);
+    expect(diff.added).toHaveLength(0);
+    expect(diff.missing).toHaveLength(0);
+    // Existing values are never overwritten, so no update is proposed either
+    expect(diff.updated).toHaveLength(0);
+  });
+
+  it("does not steal one of several same-artist entries when the schedule differs", () => {
+    const existing = [
+      {
+        id: "e1",
+        billingName: "Kali Malone",
+        subtitle: null,
+        day: "Friday",
+        stage: "Grote Kerk",
+        setTime: "20:00",
+        artistNames: ["Kali Malone"],
+      },
+      {
+        id: "e2",
+        billingName: "Kali Malone",
+        subtitle: null,
+        day: "Saturday",
+        stage: "PAARD",
+        setTime: "22:00",
+        artistNames: ["Kali Malone"],
+      },
+    ];
+
+    const incoming = [
+      {
+        billingName: "Kali Malone",
+        artistNames: ["Kali Malone"],
+        subtitle: null,
+        day: "Sunday",
+        stage: "Amare",
+        setTime: "21:00",
+      },
+    ];
+
+    const diff = computeLineupDiff(existing, incoming);
+    expect(diff.updated).toHaveLength(0);
+    expect(diff.added).toHaveLength(1);
+    expect(diff.added[0]?.day).toBe("Sunday");
+    expect(diff.missing).toEqual([
+      { entryId: "e1", billingName: "Kali Malone" },
+      { entryId: "e2", billingName: "Kali Malone" },
+    ]);
+  });
+
+  it("keeps multi-day sets for the same artist in added instead of colliding", () => {
+    const existing = [
+      {
+        id: "e1",
+        billingName: "Kali Malone",
+        subtitle: null,
+        day: "Friday",
+        stage: "Grote Kerk",
+        setTime: "20:00",
+        artistNames: ["Kali Malone"],
+      },
+    ];
+
+    const incoming = [
+      {
+        billingName: "Kali Malone",
+        artistNames: ["Kali Malone"],
+        subtitle: null,
+        day: "Friday",
+        stage: "Grote Kerk",
+        setTime: "20:00",
+      },
+      {
+        billingName: "Kali Malone",
+        artistNames: ["Kali Malone"],
+        subtitle: "Modular set",
+        day: "Sunday",
+        stage: "PAARD",
+        setTime: "21:30",
+      },
+    ];
+
+    const diff = computeLineupDiff(existing, incoming);
+    expect(diff.updated).toHaveLength(0);
+    expect(diff.missing).toHaveLength(0);
+    expect(diff.added).toHaveLength(1);
+    expect(diff.added[0]?.day).toBe("Sunday");
+  });
 });

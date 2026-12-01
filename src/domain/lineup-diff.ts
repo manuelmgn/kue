@@ -110,7 +110,35 @@ export function computeLineupDiff(
     const candidates =
       byBillingKey.get(billingKey) ?? (artistKey ? byArtistSetKey.get(artistKey) : undefined) ?? [];
 
-    const existing = candidates.find((c) => !matchedExistingIds.has(c.id)) ?? candidates[0] ?? null;
+    const incomingDayNorm = normalizeArtistName(incoming.day ?? "");
+    const incomingStageNorm = normalizeArtistName(incoming.stage ?? "");
+
+    // Prefer an unmatched existing entry that matches (day, stage) or has empty schedule metadata
+    const unmatchedCandidates = candidates.filter((c) => !matchedExistingIds.has(c.id));
+    const existing =
+      unmatchedCandidates.find(
+        (c) =>
+          normalizeArtistName(c.day ?? "") === incomingDayNorm &&
+          normalizeArtistName(c.stage ?? "") === incomingStageNorm,
+      ) ??
+      unmatchedCandidates.find((c) => !cleanOptionalText(c.day) && !cleanOptionalText(c.stage)) ??
+      (unmatchedCandidates.length > 0 && !incomingDayNorm && !incomingStageNorm
+        ? unmatchedCandidates[0]
+        : null) ??
+      // A single unmatched existing entry for the same artist/billing is still the same act
+      // even when the schedule changed; matching is non-destructive (only empty fields fill)
+      (unmatchedCandidates.length === 1 && candidates.length === 1
+        ? unmatchedCandidates[0]
+        : null) ??
+      (candidates.length > 0 &&
+      candidates.every((c) => matchedExistingIds.has(c.id)) &&
+      candidates.some(
+        (c) =>
+          normalizeArtistName(c.day ?? "") === incomingDayNorm &&
+          normalizeArtistName(c.stage ?? "") === incomingStageNorm,
+      )
+        ? candidates[0]
+        : null);
 
     if (!existing) {
       added.push({
