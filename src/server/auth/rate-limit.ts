@@ -1,3 +1,15 @@
+/**
+ * In-memory sliding-window rate limiting for auth and other sensitive actions.
+ *
+ * Known limitation: buckets live in the Node.js process, so limits are per
+ * server instance. On multi-instance deployments (e.g. serverless with N
+ * concurrent regions/instances) an attacker gets N times the configured
+ * budget and instances do not share state. The practical fix requires a
+ * shared store (Upstash Redis, Vercel Runtime Cache, or a DB-backed counter);
+ * it was deliberately not implemented here because no shared store is
+ * provisioned in this project yet. For single-instance deployments (the
+ * current target) the in-memory limiter is correct and adequate.
+ */
 export interface AuthRateLimitResult {
   allowed: boolean;
   retryAfterSeconds: number;
