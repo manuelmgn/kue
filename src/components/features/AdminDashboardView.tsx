@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import {
@@ -12,9 +13,13 @@ import {
   adminRevokeInvitationAction,
   adminSetUserActiveAction,
   adminSetUserRoleAction,
+  adminUpdateEditionAction,
+  adminUpdateFestivalAction,
 } from "@/actions/admin-actions";
-import type { CatalogFestivalDTO } from "@/components/features/types";
+import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
+import type { CatalogEditionItemDTO, CatalogFestivalDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { festivalEditPath } from "@/domain/festival-routes";
 import {
   INVITATION_DEFAULT_DURATION,
   INVITATION_DEFAULT_MAX_USES,
@@ -22,6 +27,7 @@ import {
   INVITATION_MAX_USES,
   INVITATION_MIN_USES,
   type InvitationDuration,
+  type PlaceCandidate,
   type UserRole,
 } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -82,9 +88,30 @@ export function AdminDashboardView({
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPasswordDraft, setResetPasswordDraft] = useState("");
 
+  // Catalog search + inline edit forms (festival brand & annual edition)
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [editingFestivalId, setEditingFestivalId] = useState<string | null>(null);
+  const [festNameDraft, setFestNameDraft] = useState("");
+  const [festLocationQuery, setFestLocationQuery] = useState("");
+  const [festSelectedPlace, setFestSelectedPlace] = useState<PlaceCandidate | null>(null);
+  const [festLocationInvalid, setFestLocationInvalid] = useState(false);
+
+  const [editingEditionId, setEditingEditionId] = useState<string | null>(null);
+  const [edYearDraft, setEdYearDraft] = useState("");
+  const [edLocationQuery, setEdLocationQuery] = useState("");
+  const [edSelectedPlace, setEdSelectedPlace] = useState<PlaceCandidate | null>(null);
+  const [edLocationInvalid, setEdLocationInvalid] = useState(false);
+  const [edStartDateDraft, setEdStartDateDraft] = useState("");
+  const [edEndDateDraft, setEdEndDateDraft] = useState("");
+  const [edSourceUrlDraft, setEdSourceUrlDraft] = useState("");
+
   useEffect(() => {
     setOrigin(window.location.origin);
   }, []);
+
+  useEffect(() => {
+    setCatalog(initialCatalog);
+  }, [initialCatalog]);
 
   const formatDate = (iso: string | null) => {
     if (!iso) return dict.admin.neverLoggedIn;
@@ -346,6 +373,239 @@ export function AdminDashboardView({
     }
   };
 
+  const openEditFestival = (festival: CatalogFestivalDTO) => {
+    setError(null);
+    setNotice(null);
+    setEditingEditionId(null);
+    if (editingFestivalId === festival.id) {
+      setEditingFestivalId(null);
+      return;
+    }
+    setEditingFestivalId(festival.id);
+    setFestNameDraft(festival.name);
+    setFestLocationQuery(festival.location ?? "");
+    setFestLocationInvalid(false);
+    setFestSelectedPlace(
+      festival.location
+        ? {
+            placeId: festival.locationPlaceId ?? `saved-fest-${festival.id}`,
+            name: festival.location,
+            province: festival.locationProvince,
+            region: festival.locationRegion,
+            country: festival.locationCountry,
+            countryCode: festival.locationCountryCode,
+            latitude: festival.locationLatitude ?? 0,
+            longitude: festival.locationLongitude ?? 0,
+          }
+        : null,
+    );
+  };
+
+  const handleUpdateFestival = async (
+    event: React.FormEvent<HTMLFormElement>,
+    festival: CatalogFestivalDTO,
+  ) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    if (festLocationQuery.trim().length > 0 && !festSelectedPlace) {
+      setFestLocationInvalid(true);
+      setError(dict.importer.locationInvalidError);
+      return;
+    }
+
+    const hasLocation = festLocationQuery.trim().length > 0 && festSelectedPlace !== null;
+    const isSavedPlaceholder = festSelectedPlace?.placeId === `saved-fest-${festival.id}`;
+
+    setBusyKey(`edit-fest-${festival.id}`);
+    try {
+      const res = await adminUpdateFestivalAction({
+        festivalId: festival.id,
+        name: festNameDraft,
+        location: hasLocation ? festSelectedPlace.name : null,
+        locationProvince: hasLocation ? festSelectedPlace.province : null,
+        locationRegion: hasLocation ? festSelectedPlace.region : null,
+        locationCountry: hasLocation ? festSelectedPlace.country : null,
+        locationCountryCode: hasLocation ? festSelectedPlace.countryCode : null,
+        locationLatitude: hasLocation ? festSelectedPlace.latitude : null,
+        locationLongitude: hasLocation ? festSelectedPlace.longitude : null,
+        locationPlaceId:
+          hasLocation && !isSavedPlaceholder
+            ? festSelectedPlace.placeId
+            : hasLocation
+              ? festival.locationPlaceId
+              : null,
+      });
+
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      setCatalog((prev) =>
+        prev
+          .map((f) =>
+            f.id === festival.id
+              ? {
+                  ...f,
+                  name: res.data.name,
+                  location: res.data.location,
+                  locationProvince: res.data.locationProvince,
+                  locationRegion: res.data.locationRegion,
+                  locationCountry: res.data.locationCountry,
+                  locationCountryCode: res.data.locationCountryCode,
+                  locationLatitude: res.data.locationLatitude,
+                  locationLongitude: res.data.locationLongitude,
+                  locationPlaceId: res.data.locationPlaceId,
+                }
+              : f,
+          )
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setEditingFestivalId(null);
+      setNotice(dict.admin.festivalUpdated);
+      router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openEditEdition = (ed: CatalogEditionItemDTO) => {
+    setError(null);
+    setNotice(null);
+    setEditingFestivalId(null);
+    if (editingEditionId === ed.id) {
+      setEditingEditionId(null);
+      return;
+    }
+    setEditingEditionId(ed.id);
+    setEdYearDraft(String(ed.year));
+    setEdLocationQuery(ed.location ?? "");
+    setEdLocationInvalid(false);
+    setEdSelectedPlace(
+      ed.location
+        ? {
+            placeId: ed.locationPlaceId ?? `saved-ed-${ed.id}`,
+            name: ed.location,
+            province: ed.locationProvince ?? null,
+            region: ed.locationRegion ?? null,
+            country: ed.locationCountry ?? null,
+            countryCode: ed.locationCountryCode ?? null,
+            latitude: ed.locationLatitude ?? 0,
+            longitude: ed.locationLongitude ?? 0,
+          }
+        : null,
+    );
+    setEdStartDateDraft(ed.startDate ?? "");
+    setEdEndDateDraft(ed.endDate ?? "");
+    setEdSourceUrlDraft(ed.lineupSourceUrl ?? "");
+  };
+
+  const handleEdStartDateChange = (nextStart: string) => {
+    setEdStartDateDraft(nextStart);
+    const yearMatch = nextStart.match(/^(\d{4})-/);
+    if (yearMatch?.[1]) {
+      setEdYearDraft(yearMatch[1]);
+    }
+    if (edEndDateDraft && nextStart && edEndDateDraft < nextStart) {
+      setEdEndDateDraft("");
+    }
+  };
+
+  const handleUpdateEdition = async (
+    event: React.FormEvent<HTMLFormElement>,
+    festivalId: string,
+    ed: CatalogEditionItemDTO,
+  ) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    if (edLocationQuery.trim().length > 0 && !edSelectedPlace) {
+      setEdLocationInvalid(true);
+      setError(dict.importer.locationInvalidError);
+      return;
+    }
+
+    if (edStartDateDraft && edEndDateDraft && edEndDateDraft < edStartDateDraft) {
+      setError(dict.importer.dateOrderError);
+      return;
+    }
+
+    const hasLocation = edLocationQuery.trim().length > 0 && edSelectedPlace !== null;
+    const isSavedPlaceholder = edSelectedPlace?.placeId === `saved-ed-${ed.id}`;
+
+    setBusyKey(`edit-ed-${ed.id}`);
+    try {
+      const res = await adminUpdateEditionAction({
+        editionId: ed.id,
+        year: Number(edYearDraft),
+        location: hasLocation ? edSelectedPlace.name : null,
+        locationProvince: hasLocation ? edSelectedPlace.province : null,
+        locationRegion: hasLocation ? edSelectedPlace.region : null,
+        locationCountry: hasLocation ? edSelectedPlace.country : null,
+        locationCountryCode: hasLocation ? edSelectedPlace.countryCode : null,
+        locationLatitude: hasLocation ? edSelectedPlace.latitude : null,
+        locationLongitude: hasLocation ? edSelectedPlace.longitude : null,
+        locationPlaceId:
+          hasLocation && !isSavedPlaceholder
+            ? edSelectedPlace.placeId
+            : hasLocation
+              ? (ed.locationPlaceId ?? null)
+              : null,
+        startDate: edStartDateDraft ? new Date(`${edStartDateDraft}T00:00:00.000Z`) : null,
+        endDate: edEndDateDraft ? new Date(`${edEndDateDraft}T00:00:00.000Z`) : null,
+        lineupSourceUrl: edSourceUrlDraft.trim() || null,
+      });
+
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      setCatalog((prev) =>
+        prev.map((f) =>
+          f.id === festivalId
+            ? {
+                ...f,
+                editions: f.editions
+                  .map((item) =>
+                    item.id === ed.id
+                      ? {
+                          ...item,
+                          year: res.data.year,
+                          location: res.data.location,
+                          locationProvince: res.data.locationProvince,
+                          locationRegion: res.data.locationRegion,
+                          locationCountry: res.data.locationCountry,
+                          locationCountryCode: res.data.locationCountryCode,
+                          locationLatitude: res.data.locationLatitude,
+                          locationLongitude: res.data.locationLongitude,
+                          locationPlaceId: res.data.locationPlaceId,
+                          startDate: res.data.startDate,
+                          endDate: res.data.endDate,
+                          lineupSourceUrl: res.data.lineupSourceUrl,
+                        }
+                      : item,
+                  )
+                  .sort((a, b) => b.year - a.year),
+              }
+            : f,
+        ),
+      );
+      setEditingEditionId(null);
+      setNotice(dict.admin.editionUpdated);
+      router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleDeleteEdition = async (
     festivalId: string,
     festivalName: string,
@@ -364,13 +624,11 @@ export function AdminDashboardView({
         return;
       }
       setCatalog((prev) =>
-        prev
-          .map((f) =>
-            f.id === festivalId
-              ? { ...f, editions: f.editions.filter((ed) => ed.id !== editionId) }
-              : f,
-          )
-          .filter((f) => f.editions.length > 0),
+        prev.map((f) =>
+          f.id === festivalId
+            ? { ...f, editions: f.editions.filter((ed) => ed.id !== editionId) }
+            : f,
+        ),
       );
       setStats((prev) => ({ ...prev, totalEditions: Math.max(0, prev.totalEditions - 1) }));
       router.refresh();
@@ -413,6 +671,21 @@ export function AdminDashboardView({
         return u.username.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle);
       })
     : users;
+
+  const filteredCatalog = catalogQuery.trim()
+    ? catalog.filter((fest) => {
+        const needle = catalogQuery.trim().toLowerCase();
+        return (
+          fest.name.toLowerCase().includes(needle) ||
+          (fest.location?.toLowerCase().includes(needle) ?? false) ||
+          fest.editions.some(
+            (ed) =>
+              String(ed.year).includes(needle) ||
+              (ed.location?.toLowerCase().includes(needle) ?? false),
+          )
+        );
+      })
+    : catalog;
 
   return (
     <main className="w-full">
@@ -964,61 +1237,387 @@ export function AdminDashboardView({
               {dict.admin.catalogEmpty}
             </p>
           ) : (
-            <ul>
-              {catalog.map((festival) => (
-                <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
-                        {festival.name}
-                      </div>
-                      {festival.location ? (
-                        <div className="font-serif text-base italic text-ink-muted">
-                          {festival.location}
-                        </div>
-                      ) : null}
-                    </div>
-                    <HairlineButton
-                      size="sm"
-                      disabled={busyKey === `del-fest-${festival.id}`}
-                      onClick={() => void handleDeleteFestival(festival)}
-                    >
-                      {dict.admin.deleteFestival}
-                    </HairlineButton>
-                  </div>
+            <>
+              <search className="border-b border-line px-5 py-3 sm:px-6">
+                <input
+                  type="search"
+                  name="catalogQuery"
+                  aria-label={dict.admin.filterCatalogPlaceholder}
+                  value={catalogQuery}
+                  onChange={(event) => setCatalogQuery(event.target.value)}
+                  placeholder={dict.admin.filterCatalogPlaceholder}
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="w-full bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none"
+                />
+              </search>
 
-                  <div className="mt-3 flex flex-col border-t border-line">
-                    {festival.editions.map((ed) => (
-                      <div
-                        key={ed.id}
-                        className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2.5 last:border-b-0"
-                      >
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                          <span className="font-semibold text-ink">{ed.year}</span>
-                          <span className="text-ink-muted">·</span>
-                          <span className="text-ink-muted">
-                            {dict.workspace.artistsBadgeShort(ed.entriesCount)}
-                          </span>
-                          <span className="text-ink-muted">·</span>
-                          <span className="text-ink-muted">
-                            {dict.admin.followersCount(ed.followersCount)}
-                          </span>
+              {filteredCatalog.length === 0 ? (
+                <p className="px-5 py-8 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
+                  {dict.manage.noFilterMatches}
+                </p>
+              ) : (
+                <ul>
+                  {filteredCatalog.map((festival) => {
+                    const isEditingFest = editingFestivalId === festival.id;
+                    const festHeadingId = `${formId}-edit-fest-heading-${festival.id}`;
+                    return (
+                      <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
+                              {festival.name}
+                            </div>
+                            {festival.location ? (
+                              <div className="font-serif text-base italic text-ink-muted">
+                                {festival.location}
+                              </div>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <HairlineButton
+                              size="sm"
+                              variant={isEditingFest ? "inverted" : "default"}
+                              aria-expanded={isEditingFest}
+                              onClick={() => openEditFestival(festival)}
+                            >
+                              {dict.admin.editFestival}
+                            </HairlineButton>
+                            <HairlineButton
+                              size="sm"
+                              disabled={busyKey === `del-fest-${festival.id}`}
+                              onClick={() => void handleDeleteFestival(festival)}
+                            >
+                              {dict.admin.deleteFestival}
+                            </HairlineButton>
+                          </div>
                         </div>
-                        <HairlineButton
-                          size="sm"
-                          disabled={busyKey === `del-ed-${ed.id}`}
-                          onClick={() =>
-                            void handleDeleteEdition(festival.id, festival.name, ed.id, ed.year)
-                          }
-                        >
-                          {dict.admin.deleteEdition}
-                        </HairlineButton>
-                      </div>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
+
+                        {isEditingFest ? (
+                          <form
+                            aria-labelledby={festHeadingId}
+                            onSubmit={(event) => void handleUpdateFestival(event, festival)}
+                            className="mt-3 border border-line-strong bg-surface p-4"
+                          >
+                            <h3
+                              id={festHeadingId}
+                              className="font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-ink"
+                            >
+                              {dict.admin.editFestivalTitle(festival.name)}
+                            </h3>
+
+                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <div className="flex flex-col gap-1">
+                                <label
+                                  htmlFor={`${formId}-fest-name-${festival.id}`}
+                                  className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                >
+                                  {dict.importer.nameLabel}
+                                </label>
+                                <input
+                                  id={`${formId}-fest-name-${festival.id}`}
+                                  name="name"
+                                  type="text"
+                                  required
+                                  maxLength={120}
+                                  value={festNameDraft}
+                                  onChange={(event) => setFestNameDraft(event.target.value)}
+                                  placeholder={dict.importer.namePlaceholder}
+                                  className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink focus-visible:border-acid focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="flex flex-col gap-1">
+                                <label
+                                  htmlFor={`${formId}-fest-loc-${festival.id}`}
+                                  className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                >
+                                  {dict.importer.locationLabel}
+                                </label>
+                                <PlaceAutocomplete
+                                  id={`${formId}-fest-loc-${festival.id}`}
+                                  value={festLocationQuery}
+                                  selectedPlace={festSelectedPlace}
+                                  invalid={festLocationInvalid}
+                                  onInputChange={(nextValue) => {
+                                    setFestLocationQuery(nextValue);
+                                    setFestLocationInvalid(false);
+                                  }}
+                                  onSelectPlace={(place) => {
+                                    setFestSelectedPlace(place);
+                                    setFestLocationInvalid(false);
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="mt-4 flex flex-wrap justify-end gap-2">
+                              <HairlineButton
+                                type="button"
+                                size="sm"
+                                onClick={() => setEditingFestivalId(null)}
+                              >
+                                {dict.admin.cancelEdit}
+                              </HairlineButton>
+                              <HairlineButton
+                                type="submit"
+                                variant="acid"
+                                size="sm"
+                                disabled={
+                                  busyKey === `edit-fest-${festival.id}` ||
+                                  festNameDraft.trim().length === 0
+                                }
+                              >
+                                {busyKey === `edit-fest-${festival.id}`
+                                  ? dict.common.saving
+                                  : dict.manage.saveDetails}
+                              </HairlineButton>
+                            </div>
+                          </form>
+                        ) : null}
+
+                        {festival.editions.length > 0 ? (
+                          <div className="mt-3 flex flex-col border-t border-line">
+                            {festival.editions.map((ed) => {
+                              const isEditingEd = editingEditionId === ed.id;
+                              const edHeadingId = `${formId}-edit-ed-heading-${ed.id}`;
+                              const dateRangeLabel =
+                                ed.startDate && ed.endDate && ed.startDate !== ed.endDate
+                                  ? `${ed.startDate} – ${ed.endDate}`
+                                  : (ed.startDate ?? ed.endDate);
+
+                              return (
+                                <div
+                                  key={ed.id}
+                                  className="border-b border-line py-2.5 last:border-b-0"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                                      <span className="font-semibold text-ink">{ed.year}</span>
+                                      {ed.location ? (
+                                        <>
+                                          <span aria-hidden="true" className="text-ink-muted">
+                                            ·
+                                          </span>
+                                          <span className="text-ink-muted">{ed.location}</span>
+                                        </>
+                                      ) : null}
+                                      {dateRangeLabel ? (
+                                        <>
+                                          <span aria-hidden="true" className="text-ink-muted">
+                                            ·
+                                          </span>
+                                          <span className="text-ink-muted">{dateRangeLabel}</span>
+                                        </>
+                                      ) : null}
+                                      <span aria-hidden="true" className="text-ink-muted">
+                                        ·
+                                      </span>
+                                      <span className="text-ink-muted">
+                                        {dict.workspace.artistsBadgeShort(ed.entriesCount)}
+                                      </span>
+                                      <span aria-hidden="true" className="text-ink-muted">
+                                        ·
+                                      </span>
+                                      <span className="text-ink-muted">
+                                        {dict.admin.followersCount(ed.followersCount)}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <HairlineButton
+                                        size="sm"
+                                        variant={isEditingEd ? "inverted" : "default"}
+                                        aria-expanded={isEditingEd}
+                                        onClick={() => openEditEdition(ed)}
+                                      >
+                                        {dict.admin.editEdition}
+                                      </HairlineButton>
+                                      <Link
+                                        href={festivalEditPath({
+                                          brandSlug: festival.slug,
+                                          year: ed.year,
+                                        })}
+                                        className="inline-flex items-center justify-center border border-line bg-bg px-2.5 py-1 font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
+                                      >
+                                        {dict.admin.openEditionEditor}
+                                      </Link>
+                                      <HairlineButton
+                                        size="sm"
+                                        disabled={busyKey === `del-ed-${ed.id}`}
+                                        onClick={() =>
+                                          void handleDeleteEdition(
+                                            festival.id,
+                                            festival.name,
+                                            ed.id,
+                                            ed.year,
+                                          )
+                                        }
+                                      >
+                                        {dict.admin.deleteEdition}
+                                      </HairlineButton>
+                                    </div>
+                                  </div>
+
+                                  {isEditingEd ? (
+                                    <form
+                                      aria-labelledby={edHeadingId}
+                                      onSubmit={(event) =>
+                                        void handleUpdateEdition(event, festival.id, ed)
+                                      }
+                                      className="mt-2.5 border border-line-strong bg-surface p-4"
+                                    >
+                                      <h3
+                                        id={edHeadingId}
+                                        className="font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-ink"
+                                      >
+                                        {dict.admin.editEditionTitle(festival.name, ed.year)}
+                                      </h3>
+
+                                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <div className="flex flex-col gap-1">
+                                          <label
+                                            htmlFor={`${formId}-ed-loc-${ed.id}`}
+                                            className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                          >
+                                            {dict.importer.locationLabel}
+                                          </label>
+                                          <PlaceAutocomplete
+                                            id={`${formId}-ed-loc-${ed.id}`}
+                                            value={edLocationQuery}
+                                            selectedPlace={edSelectedPlace}
+                                            invalid={edLocationInvalid}
+                                            onInputChange={(nextValue) => {
+                                              setEdLocationQuery(nextValue);
+                                              setEdLocationInvalid(false);
+                                            }}
+                                            onSelectPlace={(place) => {
+                                              setEdSelectedPlace(place);
+                                              setEdLocationInvalid(false);
+                                            }}
+                                          />
+                                        </div>
+
+                                        <div className="flex flex-col gap-1">
+                                          <label
+                                            htmlFor={`${formId}-ed-url-${ed.id}`}
+                                            className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                          >
+                                            {dict.manage.autoSync.sourceUrlOptionalLabel}
+                                          </label>
+                                          <input
+                                            id={`${formId}-ed-url-${ed.id}`}
+                                            name="lineupSourceUrl"
+                                            type="url"
+                                            autoCorrect="off"
+                                            autoCapitalize="none"
+                                            spellCheck={false}
+                                            value={edSourceUrlDraft}
+                                            onChange={(event) =>
+                                              setEdSourceUrlDraft(event.target.value)
+                                            }
+                                            placeholder={dict.manage.autoSync.sourceUrlPlaceholder}
+                                            className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
+                                          />
+                                        </div>
+
+                                        <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
+                                          <div className="flex flex-col gap-1">
+                                            <label
+                                              htmlFor={`${formId}-ed-start-${ed.id}`}
+                                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                            >
+                                              {dict.importer.startDateLabel}
+                                            </label>
+                                            <input
+                                              id={`${formId}-ed-start-${ed.id}`}
+                                              name="startDate"
+                                              type="date"
+                                              value={edStartDateDraft}
+                                              onChange={(event) =>
+                                                handleEdStartDateChange(event.target.value)
+                                              }
+                                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                                            />
+                                          </div>
+
+                                          <div className="flex flex-col gap-1">
+                                            <label
+                                              htmlFor={`${formId}-ed-end-${ed.id}`}
+                                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                            >
+                                              {dict.importer.endDateLabel}
+                                            </label>
+                                            <input
+                                              id={`${formId}-ed-end-${ed.id}`}
+                                              name="endDate"
+                                              type="date"
+                                              min={edStartDateDraft || undefined}
+                                              value={edEndDateDraft}
+                                              onChange={(event) =>
+                                                setEdEndDateDraft(event.target.value)
+                                              }
+                                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                                            />
+                                          </div>
+
+                                          <div className="flex flex-col gap-1">
+                                            <label
+                                              htmlFor={`${formId}-ed-year-${ed.id}`}
+                                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                            >
+                                              {dict.importer.yearLabel}
+                                            </label>
+                                            <input
+                                              id={`${formId}-ed-year-${ed.id}`}
+                                              name="year"
+                                              type="number"
+                                              required
+                                              min={1950}
+                                              max={2100}
+                                              value={edYearDraft}
+                                              onChange={(event) =>
+                                                setEdYearDraft(event.target.value)
+                                              }
+                                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="mt-4 flex flex-wrap justify-end gap-2">
+                                        <HairlineButton
+                                          type="button"
+                                          size="sm"
+                                          onClick={() => setEditingEditionId(null)}
+                                        >
+                                          {dict.admin.cancelEdit}
+                                        </HairlineButton>
+                                        <HairlineButton
+                                          type="submit"
+                                          variant="acid"
+                                          size="sm"
+                                          disabled={busyKey === `edit-ed-${ed.id}`}
+                                        >
+                                          {busyKey === `edit-ed-${ed.id}`
+                                            ? dict.common.saving
+                                            : dict.manage.saveDetails}
+                                        </HairlineButton>
+                                      </div>
+                                    </form>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           )}
         </section>
       ) : null}

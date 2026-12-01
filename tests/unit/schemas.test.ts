@@ -12,6 +12,8 @@ import {
   ratingSchema,
   updateAlbumCustomUrlSchema,
   updateEntryScheduleSchema,
+  updateFestivalBrandSchema,
+  updateFestivalEditionSchema,
 } from "@/domain/schemas";
 
 describe("domain/schemas", () => {
@@ -185,5 +187,52 @@ describe("domain/schemas", () => {
     expect(INVITATION_DURATION_MS["72h"]).toBe(72 * 60 * 60 * 1000);
     expect(INVITATION_DURATION_MS["7d"]).toBe(7 * 24 * 60 * 60 * 1000);
     expect(INVITATION_DURATION_MS["30d"]).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+
+  it("validates festival brand and edition update schemas", () => {
+    const validBrand = updateFestivalBrandSchema.safeParse({
+      festivalId: "fest_1",
+      name: "  Primavera Sound  ",
+      location: "Barcelona",
+      locationCountryCode: "ES",
+      locationLatitude: 41.3851,
+      locationLongitude: 2.1734,
+    });
+    expect(validBrand.success).toBe(true);
+    if (validBrand.success) {
+      expect(validBrand.data.name).toBe("Primavera Sound");
+    }
+    expect(updateFestivalBrandSchema.safeParse({ festivalId: "fest_1", name: "  " }).success).toBe(
+      false,
+    );
+
+    const validEdition = updateFestivalEditionSchema.safeParse({
+      editionId: "ed_1",
+      year: "2028",
+      location: "Porto",
+      startDate: "2028-06-08",
+      endDate: "2028-06-10",
+      lineupSourceUrl: "https://example.com/lineup",
+    });
+    expect(validEdition.success).toBe(true);
+    if (validEdition.success) {
+      expect(validEdition.data.year).toBe(2028);
+    }
+
+    expect(
+      updateFestivalEditionSchema.safeParse({
+        editionId: "ed_1",
+        year: 2028,
+        startDate: "2028-06-12",
+        endDate: "2028-06-10",
+      }).success,
+    ).toBe(false);
+    expect(
+      updateFestivalEditionSchema.safeParse({
+        editionId: "ed_1",
+        year: 2028,
+        lineupSourceUrl: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
   });
 });

@@ -4,6 +4,10 @@ import { ForbiddenError } from "@/domain/errors";
 const mockRequireActionAdmin = vi.fn();
 const mockCreateFestivalBrand = vi.fn();
 const mockCreateFestivalEdition = vi.fn();
+const mockUpdateFestivalBrand = vi.fn();
+const mockUpdateFestivalEdition = vi.fn();
+const mockDeleteFestivalBrand = vi.fn();
+const mockDeleteFestivalEdition = vi.fn();
 const mockRevalidatePath = vi.fn();
 
 vi.mock("next/cache", () => ({
@@ -36,8 +40,12 @@ vi.mock("@/server/services/festivals", () => ({
   addEditionToUserFestivals: vi.fn(),
   createFestivalBrand: (...args: unknown[]) => mockCreateFestivalBrand(...args),
   createFestivalEdition: (...args: unknown[]) => mockCreateFestivalEdition(...args),
+  deleteFestivalBrand: (...args: unknown[]) => mockDeleteFestivalBrand(...args),
+  deleteFestivalEdition: (...args: unknown[]) => mockDeleteFestivalEdition(...args),
   removeEditionFromUserFestivals: vi.fn(),
   updateFestival: vi.fn(),
+  updateFestivalBrand: (...args: unknown[]) => mockUpdateFestivalBrand(...args),
+  updateFestivalEdition: (...args: unknown[]) => mockUpdateFestivalEdition(...args),
 }));
 
 vi.mock("@/server/services/lineup-sync", () => ({
@@ -47,6 +55,12 @@ vi.mock("@/server/services/lineup-sync", () => ({
   updateFestivalSyncConfig: vi.fn(),
 }));
 
+import {
+  adminDeleteEditionAction,
+  adminDeleteFestivalAction,
+  adminUpdateEditionAction,
+  adminUpdateFestivalAction,
+} from "@/actions/admin-actions";
 import {
   applyPendingLineupDiffAction,
   createFestivalAction,
@@ -105,6 +119,27 @@ describe("unit: festival creation server actions permissions", () => {
     const r4 = await dismissPendingLineupDiffAction("ed_1");
 
     expect(mockRequireActionAdmin).toHaveBeenCalledTimes(4);
+    for (const res of [r1, r2, r3, r4]) {
+      expect(res).toEqual({
+        ok: false,
+        error: "No tienes permisos para realizar esta acción",
+      });
+    }
+  });
+
+  it("rejects adminUpdateFestivalAction, adminUpdateEditionAction, adminDeleteFestivalAction, and adminDeleteEditionAction for non-ADMIN users", async () => {
+    mockRequireActionAdmin.mockRejectedValue(new ForbiddenError());
+
+    const r1 = await adminUpdateFestivalAction({ festivalId: "fest_1", name: "Rewire" });
+    const r2 = await adminUpdateEditionAction({ editionId: "ed_1", year: 2027 });
+    const r3 = await adminDeleteFestivalAction("fest_1");
+    const r4 = await adminDeleteEditionAction("ed_1");
+
+    expect(mockRequireActionAdmin).toHaveBeenCalledTimes(4);
+    expect(mockUpdateFestivalBrand).not.toHaveBeenCalled();
+    expect(mockUpdateFestivalEdition).not.toHaveBeenCalled();
+    expect(mockDeleteFestivalBrand).not.toHaveBeenCalled();
+    expect(mockDeleteFestivalEdition).not.toHaveBeenCalled();
     for (const res of [r1, r2, r3, r4]) {
       expect(res).toEqual({
         ok: false,

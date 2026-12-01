@@ -602,6 +602,11 @@ export const gl: Dictionary = {
     noEditionsYet: "Sen edicións aínda",
     festivalCreatedNotice: (name: string) =>
       `Festival «${name}» creado no catálogo. Xa podes engadir as súas edicións.`,
+    editFestivalButton: "Editar festival",
+    editFestivalTitle: (name: string) => `Editar festival · ${name}`,
+    editEditionButton: "Editar",
+    editEditionTitle: (name: string, year: number) => `Editar edición · ${name} ${year}`,
+    openLineupEditor: "Editar cartaz →",
     notFoundPrompt: "Non atopas o festival que buscas?",
     notFoundUserPrompt:
       "Non se atoparon festivais no catálogo. Só un administrador pode crear novos festivais ou edicións.",
@@ -674,6 +679,15 @@ export const gl: Dictionary = {
     editionsStat: (count: number) => `${count} EDIC.`,
     ratedStat: (count: number) => `${count} VAL.`,
     catalogEmpty: "Non hai festivais no catálogo global.",
+    filterCatalogPlaceholder: "Filtrar por festival, localización ou ano...",
+    editFestival: "Editar festival",
+    editFestivalTitle: (name: string) => `Editar festival · ${name}`,
+    festivalUpdated: "Festival actualizado correctamente.",
+    editEdition: "Editar edición",
+    editEditionTitle: (name: string, year: number) => `Editar edición · ${name} ${year}`,
+    editionUpdated: "Edición actualizada correctamente.",
+    openEditionEditor: "Editar cartaz →",
+    cancelEdit: "Cancelar",
     deleteEdition: "Borrar edición",
     deleteEditionConfirm: (name: string, year: number) =>
       `Eliminar globalmente ${name} ${year} e o seu cartaz para todos os usuarios?`,

@@ -10,9 +10,19 @@ import type {
   AdminUpdateUserRoleInput,
   CreateInvitationInput,
   RevokeInvitationInput,
+  UpdateFestivalBrandInput,
+  UpdateFestivalEditionInput,
 } from "@/domain/schemas";
+import { getPlacesApiLanguage } from "@/i18n/config";
+import { getServerDictionary } from "@/i18n/server";
 import { requireActionAdmin } from "@/server/auth/dal";
-import { deleteFestivalBrand, deleteFestivalEdition } from "@/server/services/festivals";
+import { getLocalizedPlaceName } from "@/server/clients/places";
+import {
+  deleteFestivalBrand,
+  deleteFestivalEdition,
+  updateFestivalBrand,
+  updateFestivalEdition,
+} from "@/server/services/festivals";
 import {
   createInvitationLink,
   type InvitationLinkDTO,
@@ -104,17 +114,123 @@ export async function adminDeleteUserAction(
   });
 }
 
+export interface AdminUpdatedFestivalDTO {
+  id: string;
+  slug: string;
+  name: string;
+  location: string | null;
+  locationProvince: string | null;
+  locationRegion: string | null;
+  locationCountry: string | null;
+  locationCountryCode: string | null;
+  locationLatitude: number | null;
+  locationLongitude: number | null;
+  locationPlaceId: string | null;
+}
+
+export interface AdminUpdatedEditionDTO {
+  id: string;
+  festivalId: string;
+  brandSlug: string;
+  slug: string;
+  year: number;
+  location: string | null;
+  locationProvince: string | null;
+  locationRegion: string | null;
+  locationCountry: string | null;
+  locationCountryCode: string | null;
+  locationLatitude: number | null;
+  locationLongitude: number | null;
+  locationPlaceId: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  lineupSourceUrl: string | null;
+}
+
+function revalidateCatalogPaths() {
+  revalidatePath("/", "layout");
+  revalidatePath("/");
+  revalidatePath("/admin");
+  revalidatePath("/festivals", "layout");
+  revalidatePath("/festivals");
+  revalidatePath("/search");
+  revalidatePath("/lineup");
+  revalidatePath("/manage");
+  revalidatePath("/import");
+  revalidatePath("/festival-mode");
+}
+
+export async function adminUpdateFestivalAction(
+  input: UpdateFestivalBrandInput,
+): Promise<ActionResult<AdminUpdatedFestivalDTO>> {
+  const { locale, dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const updated = await updateFestivalBrand(input);
+    const localizedLocation = await getLocalizedPlaceName(
+      updated.locationPlaceId,
+      getPlacesApiLanguage(locale),
+      updated.location,
+    );
+    revalidateCatalogPaths();
+    return {
+      id: updated.id,
+      slug: updated.slug,
+      name: updated.name,
+      location: localizedLocation,
+      locationProvince: updated.locationProvince,
+      locationRegion: updated.locationRegion,
+      locationCountry: updated.locationCountry,
+      locationCountryCode: updated.locationCountryCode,
+      locationLatitude: updated.locationLatitude,
+      locationLongitude: updated.locationLongitude,
+      locationPlaceId: updated.locationPlaceId,
+    };
+  }, dict.errors.updateFestival);
+}
+
+export async function adminUpdateEditionAction(
+  input: UpdateFestivalEditionInput,
+): Promise<ActionResult<AdminUpdatedEditionDTO>> {
+  const { locale, dict } = await getServerDictionary();
+  return runAction(async () => {
+    const admin = await requireActionAdmin();
+    const updated = await updateFestivalEdition(input, undefined, { actorUserId: admin.id });
+    const localizedLocation = await getLocalizedPlaceName(
+      updated.locationPlaceId,
+      getPlacesApiLanguage(locale),
+      updated.location,
+    );
+    revalidateCatalogPaths();
+    revalidatePath("/notifications");
+    return {
+      id: updated.id,
+      festivalId: updated.festivalId,
+      brandSlug: updated.festival.slug,
+      slug: updated.slug,
+      year: updated.year,
+      location: localizedLocation,
+      locationProvince: updated.locationProvince,
+      locationRegion: updated.locationRegion,
+      locationCountry: updated.locationCountry,
+      locationCountryCode: updated.locationCountryCode,
+      locationLatitude: updated.locationLatitude,
+      locationLongitude: updated.locationLongitude,
+      locationPlaceId: updated.locationPlaceId,
+      startDate: updated.startDate ? updated.startDate.toISOString().slice(0, 10) : null,
+      endDate: updated.endDate ? updated.endDate.toISOString().slice(0, 10) : null,
+      lineupSourceUrl: updated.lineupSourceUrl,
+    };
+  }, dict.errors.updateFestival);
+}
+
 export async function adminDeleteEditionAction(
   editionId: string,
 ): Promise<ActionResult<{ deleted: true }>> {
   return runAction(async () => {
     await requireActionAdmin();
     await deleteFestivalEdition(editionId);
-    revalidatePath("/", "layout");
-    revalidatePath("/admin");
-    revalidatePath("/festivals");
-    revalidatePath("/lineup");
-    revalidatePath("/manage");
+    revalidateCatalogPaths();
     return { deleted: true };
   });
 }
@@ -125,11 +241,7 @@ export async function adminDeleteFestivalAction(
   return runAction(async () => {
     await requireActionAdmin();
     await deleteFestivalBrand(festivalId);
-    revalidatePath("/", "layout");
-    revalidatePath("/admin");
-    revalidatePath("/festivals");
-    revalidatePath("/lineup");
-    revalidatePath("/manage");
+    revalidateCatalogPaths();
     return { deleted: true };
   });
 }

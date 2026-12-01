@@ -41,8 +41,16 @@ export interface CatalogEditionItemDTO {
   slug: string;
   year: number;
   location: string | null;
+  locationProvince?: string | null;
+  locationRegion?: string | null;
+  locationCountry?: string | null;
+  locationCountryCode?: string | null;
+  locationLatitude?: number | null;
+  locationLongitude?: number | null;
+  locationPlaceId?: string | null;
   startDate: string | null;
   endDate: string | null;
+  lineupSourceUrl?: string | null;
   entriesCount: number;
   followersCount: number;
   isAdded: boolean;

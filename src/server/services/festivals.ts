@@ -11,7 +11,11 @@ import {
   createFestivalBrandSchema,
   createFestivalEditionSchema,
   createFestivalSchema,
+  type UpdateFestivalBrandInput,
+  type UpdateFestivalEditionInput,
   type UpdateFestivalInput,
+  updateFestivalBrandSchema,
+  updateFestivalEditionSchema,
   updateFestivalSchema,
 } from "@/domain/schemas";
 import {
@@ -547,6 +551,139 @@ export async function updateFestival(
       },
     });
   });
+
+  if (metadataChanged) {
+    await notifyFestivalMetadataUpdated(updated.id, {
+      excludeUserId: options.actorUserId ?? null,
+      db,
+    });
+  }
+
+  return updated;
+}
+
+export async function updateFestivalBrand(
+  rawInput: UpdateFestivalBrandInput,
+  db: PrismaClient = getDb(),
+): Promise<Festival> {
+  const input = updateFestivalBrandSchema.parse(rawInput);
+
+  const existing = await db.festival.findUnique({
+    where: { id: input.festivalId },
+  });
+  if (!existing) {
+    throw new DomainError("Festival no encontrado");
+  }
+
+  const nextNormalizedName = normalizeFestivalName(input.name);
+  if (nextNormalizedName !== existing.normalizedName) {
+    const conflict = await db.festival.findUnique({
+      where: { normalizedName: nextNormalizedName },
+      select: { id: true },
+    });
+    if (conflict && conflict.id !== existing.id) {
+      throw new DomainError(`Ya existe otro festival llamado «${input.name}»`);
+    }
+  }
+
+  const nextLocation = input.location?.trim() || null;
+
+  try {
+    return await db.festival.update({
+      where: { id: existing.id },
+      data: {
+        name: input.name,
+        normalizedName: nextNormalizedName,
+        location: nextLocation,
+        locationProvince: nextLocation ? (input.locationProvince ?? null) : null,
+        locationRegion: nextLocation ? (input.locationRegion ?? null) : null,
+        locationCountry: nextLocation ? (input.locationCountry ?? null) : null,
+        locationCountryCode: nextLocation ? (input.locationCountryCode ?? null) : null,
+        locationLatitude: nextLocation ? (input.locationLatitude ?? null) : null,
+        locationLongitude: nextLocation ? (input.locationLongitude ?? null) : null,
+        locationPlaceId: nextLocation ? (input.locationPlaceId ?? null) : null,
+      },
+    });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError(`Ya existe otro festival llamado «${input.name}»`);
+    }
+    throw err;
+  }
+}
+
+export async function updateFestivalEdition(
+  rawInput: UpdateFestivalEditionInput,
+  db: PrismaClient = getDb(),
+  options: { actorUserId?: string | null } = {},
+): Promise<EditionWithFestival> {
+  const input = updateFestivalEditionSchema.parse(rawInput);
+
+  const existing = await db.festivalEdition.findUnique({
+    where: { id: input.editionId },
+  });
+  if (!existing) {
+    throw new DomainError("Edición de festival no encontrada");
+  }
+
+  if (existing.year !== input.year) {
+    const conflict = await db.festivalEdition.findUnique({
+      where: { festivalId_year: { festivalId: existing.festivalId, year: input.year } },
+      select: { id: true },
+    });
+    if (conflict && conflict.id !== existing.id) {
+      throw new DomainError(`Ya existe otra edición para el año ${input.year}`);
+    }
+  }
+
+  const hasSourceUrlUpdate = input.lineupSourceUrl !== undefined;
+  const cleanedSourceUrl = hasSourceUrlUpdate ? input.lineupSourceUrl?.trim() || null : undefined;
+  if (cleanedSourceUrl) {
+    validateLineupSourceUrl(cleanedSourceUrl);
+  }
+
+  const nextLocation = input.location?.trim() || null;
+  const nextStart = input.startDate ?? null;
+  const nextEnd = input.endDate ?? null;
+
+  const metadataChanged =
+    existing.location !== nextLocation ||
+    (existing.startDate?.toISOString() ?? null) !== (nextStart?.toISOString() ?? null) ||
+    (existing.endDate?.toISOString() ?? null) !== (nextEnd?.toISOString() ?? null);
+
+  let updated: EditionWithFestival;
+  try {
+    updated = await db.festivalEdition.update({
+      where: { id: existing.id },
+      data: {
+        year: input.year,
+        location: nextLocation,
+        locationProvince: nextLocation ? (input.locationProvince ?? null) : null,
+        locationRegion: nextLocation ? (input.locationRegion ?? null) : null,
+        locationCountry: nextLocation ? (input.locationCountry ?? null) : null,
+        locationCountryCode: nextLocation ? (input.locationCountryCode ?? null) : null,
+        locationLatitude: nextLocation ? (input.locationLatitude ?? null) : null,
+        locationLongitude: nextLocation ? (input.locationLongitude ?? null) : null,
+        locationPlaceId: nextLocation ? (input.locationPlaceId ?? null) : null,
+        startDate: nextStart,
+        endDate: nextEnd,
+        ...(hasSourceUrlUpdate
+          ? {
+              lineupSourceUrl: cleanedSourceUrl ?? null,
+              ...(cleanedSourceUrl ? {} : { autoSyncEnabled: false }),
+            }
+          : {}),
+      },
+      include: {
+        festival: { select: { id: true, slug: true, name: true } },
+      },
+    });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError(`Ya existe otra edición para el año ${input.year}`);
+    }
+    throw err;
+  }
 
   if (metadataChanged) {
     await notifyFestivalMetadataUpdated(updated.id, {

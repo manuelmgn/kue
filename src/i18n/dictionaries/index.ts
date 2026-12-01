@@ -556,6 +556,11 @@ export interface Dictionary {
     cityLabel: string;
     noEditionsYet: string;
     festivalCreatedNotice: (name: string) => string;
+    editFestivalButton: string;
+    editFestivalTitle: (name: string) => string;
+    editEditionButton: string;
+    editEditionTitle: (name: string, year: number) => string;
+    openLineupEditor: string;
     notFoundPrompt: string;
     notFoundUserPrompt: string;
     createNewFestivalButton: string;
@@ -624,6 +629,15 @@ export interface Dictionary {
     editionsStat: (count: number) => string;
     ratedStat: (count: number) => string;
     catalogEmpty: string;
+    filterCatalogPlaceholder: string;
+    editFestival: string;
+    editFestivalTitle: (name: string) => string;
+    festivalUpdated: string;
+    editEdition: string;
+    editEditionTitle: (name: string, year: number) => string;
+    editionUpdated: string;
+    openEditionEditor: string;
+    cancelEdit: string;
     deleteEdition: string;
     deleteEditionConfirm: (name: string, year: number) => string;
     deleteFestival: string;
