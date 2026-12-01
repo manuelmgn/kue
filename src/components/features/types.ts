@@ -1,6 +1,7 @@
 import type { PendingLineupDiff } from "@/domain/lineup-diff";
 import type {
   ArtistStatus,
+  FestivalSocialLink,
   FriendshipStatus,
   LineupSyncMode,
   NotificationPayload,
@@ -33,6 +34,8 @@ export interface FestivalArchiveItemDTO extends FestivalSummary {
   endDate: string | null;
   entriesCount: number;
   lineupSourceUrl?: string | null;
+  logoPath?: string | null;
+  socialLinks?: FestivalSocialLink[];
 }
 
 export interface CatalogEditionItemDTO {
@@ -68,6 +71,8 @@ export interface CatalogFestivalDTO {
   locationLatitude: number | null;
   locationLongitude: number | null;
   locationPlaceId: string | null;
+  logoPath?: string | null;
+  socialLinks?: FestivalSocialLink[];
   editions: CatalogEditionItemDTO[];
 }
 

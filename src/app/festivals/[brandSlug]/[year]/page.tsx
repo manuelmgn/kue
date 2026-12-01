@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { FestivalHomeView } from "@/components/features/FestivalHomeView";
 import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
 import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
+import { parseFestivalSocialLinks } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -50,6 +51,8 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
     endDate,
     entriesCount: edition._count.entries,
     lineupSourceUrl: edition.lineupSourceUrl,
+    logoPath: edition.festival.logoPath,
+    socialLinks: parseFestivalSocialLinks(edition.festival.socialLinks),
   };
 
   const mapArtist = (

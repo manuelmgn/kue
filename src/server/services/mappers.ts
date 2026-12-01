@@ -4,7 +4,20 @@ import { getLocalizedPlaceName } from "@/server/clients/places";
 import type { listFestivalEntries } from "@/server/services/entries";
 import type { EditionWithFestival } from "@/server/services/festivals";
 
-export function toFestivalSummary(edition: EditionWithFestival): FestivalSummary {
+interface SummaryEditionSource {
+  id: string;
+  slug: string;
+  year: number;
+  location: string | null;
+  locationPlaceId?: string | null;
+  festival: {
+    id: string;
+    slug: string;
+    name: string;
+  };
+}
+
+export function toFestivalSummary(edition: SummaryEditionSource): FestivalSummary {
   return {
     id: edition.id,
     festivalId: edition.festival.id,

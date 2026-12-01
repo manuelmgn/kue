@@ -355,6 +355,64 @@ const lineupUrlField = z
     "Debe ser una URL válida (http:// o https://)",
   );
 
+export const FESTIVAL_SOCIAL_TYPES = [
+  "WEBSITE",
+  "INSTAGRAM",
+  "X",
+  "BLUESKY",
+  "YOUTUBE",
+  "TIKTOK",
+  "FACEBOOK",
+  "BANDCAMP",
+  "SPOTIFY",
+  "SOUNDCLOUD",
+  "TELEGRAM",
+  "OTHER",
+] as const;
+
+export const festivalSocialTypeSchema = z.enum(FESTIVAL_SOCIAL_TYPES);
+export type FestivalSocialType = z.infer<typeof festivalSocialTypeSchema>;
+
+export const festivalSocialLinkSchema = z.object({
+  type: festivalSocialTypeSchema,
+  url: z
+    .string()
+    .trim()
+    .min(1, "El enlace es obligatorio")
+    .max(500, "El enlace no puede superar los 500 caracteres")
+    .refine(
+      (value) => URL.canParse(value) && /^https?:\/\//i.test(value),
+      "Debe ser una URL válida (http:// o https://)",
+    ),
+});
+export type FestivalSocialLink = z.infer<typeof festivalSocialLinkSchema>;
+
+export const festivalSocialLinksArraySchema = z
+  .array(festivalSocialLinkSchema)
+  .max(20, "No se pueden añadir más de 20 enlaces");
+
+export function parseFestivalSocialLinks(raw: string | null | undefined): FestivalSocialLink[] {
+  if (!raw || raw === "[]") {
+    return [];
+  }
+  try {
+    const decoded = JSON.parse(raw);
+    if (!Array.isArray(decoded)) {
+      return [];
+    }
+    const valid: FestivalSocialLink[] = [];
+    for (const item of decoded) {
+      const parsed = festivalSocialLinkSchema.safeParse(item);
+      if (parsed.success) {
+        valid.push(parsed.data);
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
 export const createFestivalBrandSchema = z.strictObject({
   name: z.string().trim().min(1, "El nombre del festival es obligatorio").max(120),
   location: z.string().trim().max(120).nullable().optional(),
@@ -365,6 +423,7 @@ export const createFestivalBrandSchema = z.strictObject({
   locationLatitude: z.number().min(-90).max(90).nullable().optional(),
   locationLongitude: z.number().min(-180).max(180).nullable().optional(),
   locationPlaceId: z.string().trim().max(64).nullable().optional(),
+  socialLinks: festivalSocialLinksArraySchema.optional(),
 });
 export type CreateFestivalBrandInput = z.infer<typeof createFestivalBrandSchema>;
 
@@ -435,6 +494,7 @@ export const updateFestivalBrandSchema = z.object({
   locationLatitude: z.number().min(-90).max(90).nullable().optional(),
   locationLongitude: z.number().min(-180).max(180).nullable().optional(),
   locationPlaceId: z.string().trim().max(64).nullable().optional(),
+  socialLinks: festivalSocialLinksArraySchema.optional(),
 });
 export type UpdateFestivalBrandInput = z.infer<typeof updateFestivalBrandSchema>;
 

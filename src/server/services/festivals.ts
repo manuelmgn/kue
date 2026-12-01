@@ -11,6 +11,7 @@ import {
   createFestivalBrandSchema,
   createFestivalEditionSchema,
   createFestivalSchema,
+  type FestivalSocialLink,
   type UpdateFestivalBrandInput,
   type UpdateFestivalEditionInput,
   type UpdateFestivalInput,
@@ -26,13 +27,35 @@ import {
 } from "@/generated/prisma/client";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { getDb } from "@/server/db";
+import { deleteMediaFile, processAndSaveFestivalLogo } from "@/server/media-storage";
 import {
   notifyFestivalMetadataUpdated,
   notifyFriendsJoinedFestival,
 } from "@/server/services/notifications";
 
+const festivalBrandSelect = {
+  id: true,
+  slug: true,
+  name: true,
+  logoPath: true,
+  socialLinks: true,
+} as const;
+
+function serializeSocialLinks(links: ReadonlyArray<FestivalSocialLink>): string {
+  const seen = new Set<string>();
+  const deduped: FestivalSocialLink[] = [];
+  for (const link of links) {
+    const key = `${link.type}::${link.url.trim()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      deduped.push({ type: link.type, url: link.url.trim() });
+    }
+  }
+  return JSON.stringify(deduped);
+}
+
 export interface EditionWithFestival extends FestivalEdition {
-  festival: Pick<Festival, "id" | "slug" | "name">;
+  festival: Pick<Festival, "id" | "slug" | "name" | "logoPath" | "socialLinks">;
 }
 
 export interface EditionWithFestivalAndCount extends EditionWithFestival {
@@ -48,7 +71,7 @@ export async function listUserEditions(
       followers: { some: { userId } },
     },
     include: {
-      festival: { select: { id: true, slug: true, name: true } },
+      festival: { select: festivalBrandSelect },
     },
     orderBy: [{ year: "desc" }, { createdAt: "desc" }, { festival: { name: "asc" } }],
   });
@@ -63,7 +86,7 @@ export async function listUserEditionsWithCounts(
       followers: { some: { userId } },
     },
     include: {
-      festival: { select: { id: true, slug: true, name: true } },
+      festival: { select: festivalBrandSelect },
       _count: { select: { entries: true } },
     },
     orderBy: [{ year: "desc" }, { createdAt: "desc" }, { festival: { name: "asc" } }],
@@ -106,7 +129,7 @@ export async function getEditionBySlug(
   return db.festivalEdition.findUnique({
     where: { slug },
     include: {
-      festival: { select: { id: true, slug: true, name: true } },
+      festival: { select: festivalBrandSelect },
     },
   });
 }
@@ -125,7 +148,7 @@ export async function getEditionByBrandAndYear(
       festival: { slug: brandSlug },
     },
     include: {
-      festival: { select: { id: true, slug: true, name: true } },
+      festival: { select: festivalBrandSelect },
       _count: { select: { entries: true } },
     },
   });
@@ -169,7 +192,7 @@ export async function addEditionToUserFestivals(
     db.festivalEdition.findUnique({
       where: { id: editionId },
       include: {
-        festival: { select: { id: true, slug: true, name: true } },
+        festival: { select: festivalBrandSelect },
         _count: { select: { entries: true } },
       },
     }),
@@ -278,6 +301,7 @@ export async function createFestivalBrand(
           locationLatitude: nextLocation ? (input.locationLatitude ?? null) : null,
           locationLongitude: nextLocation ? (input.locationLongitude ?? null) : null,
           locationPlaceId: nextLocation ? (input.locationPlaceId ?? null) : null,
+          socialLinks: serializeSocialLinks(input.socialLinks ?? []),
           createdById: userId,
         },
       });
@@ -375,7 +399,7 @@ export async function createFestival(
           },
         },
         include: {
-          festival: { select: { id: true, slug: true, name: true } },
+          festival: { select: festivalBrandSelect },
         },
       });
     });
@@ -463,7 +487,7 @@ export async function createFestivalEdition(
           },
         },
         include: {
-          festival: { select: { id: true, slug: true, name: true } },
+          festival: { select: festivalBrandSelect },
         },
       });
     });
@@ -547,7 +571,7 @@ export async function updateFestival(
         endDate: nextEnd,
       },
       include: {
-        festival: { select: { id: true, slug: true, name: true } },
+        festival: { select: festivalBrandSelect },
       },
     });
   });
@@ -602,6 +626,9 @@ export async function updateFestivalBrand(
         locationLatitude: nextLocation ? (input.locationLatitude ?? null) : null,
         locationLongitude: nextLocation ? (input.locationLongitude ?? null) : null,
         locationPlaceId: nextLocation ? (input.locationPlaceId ?? null) : null,
+        ...(input.socialLinks !== undefined
+          ? { socialLinks: serializeSocialLinks(input.socialLinks) }
+          : {}),
       },
     });
   } catch (err: unknown) {
@@ -675,7 +702,7 @@ export async function updateFestivalEdition(
           : {}),
       },
       include: {
-        festival: { select: { id: true, slug: true, name: true } },
+        festival: { select: festivalBrandSelect },
       },
     });
   } catch (err: unknown) {
@@ -713,15 +740,79 @@ export async function deleteFestivalEdition(
 export async function deleteFestivalBrand(
   festivalId: string,
   db: PrismaClient = getDb(),
+  options: { mediaDir?: string } = {},
 ): Promise<void> {
   const existing = await db.festival.findUnique({
     where: { id: festivalId },
-    select: { id: true },
+    select: { id: true, logoPath: true },
   });
   if (!existing) {
     throw new DomainError("Festival no encontrado");
   }
   await db.festival.delete({ where: { id: festivalId } });
+  if (existing.logoPath) {
+    await deleteMediaFile(existing.logoPath, options.mediaDir);
+  }
+}
+
+export async function uploadFestivalLogo(
+  festivalId: string,
+  buffer: Buffer,
+  userId: string,
+  options: { db?: PrismaClient; mediaDir?: string } = {},
+): Promise<{ logoPath: string }> {
+  const db = options.db ?? getDb();
+  await assertFestivalCreatorIsAdmin(userId, db);
+
+  const existing = await db.festival.findUnique({
+    where: { id: festivalId },
+    select: { id: true, logoPath: true },
+  });
+  if (!existing) {
+    throw new DomainError("Festival no encontrado");
+  }
+
+  const nextLogoPath = await processAndSaveFestivalLogo({
+    buffer,
+    festivalId: existing.id,
+    previousLogoPath: existing.logoPath,
+    mediaDir: options.mediaDir,
+  });
+
+  await db.festival.update({
+    where: { id: existing.id },
+    data: { logoPath: nextLogoPath },
+  });
+
+  return { logoPath: nextLogoPath };
+}
+
+export async function removeFestivalLogo(
+  festivalId: string,
+  userId: string,
+  options: { db?: PrismaClient; mediaDir?: string } = {},
+): Promise<{ logoPath: null }> {
+  const db = options.db ?? getDb();
+  await assertFestivalCreatorIsAdmin(userId, db);
+
+  const existing = await db.festival.findUnique({
+    where: { id: festivalId },
+    select: { id: true, logoPath: true },
+  });
+  if (!existing) {
+    throw new DomainError("Festival no encontrado");
+  }
+
+  await db.festival.update({
+    where: { id: existing.id },
+    data: { logoPath: null },
+  });
+
+  if (existing.logoPath) {
+    await deleteMediaFile(existing.logoPath, options.mediaDir);
+  }
+
+  return { logoPath: null };
 }
 
 const HOME_ARTISTS_LIMIT = 6;

@@ -2,16 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
-import type {
-  AdminCreateUserInput,
-  AdminDeleteUserInput,
-  AdminResetPasswordInput,
-  AdminUpdateUserActiveInput,
-  AdminUpdateUserRoleInput,
-  CreateInvitationInput,
-  RevokeInvitationInput,
-  UpdateFestivalBrandInput,
-  UpdateFestivalEditionInput,
+import {
+  type AdminCreateUserInput,
+  type AdminDeleteUserInput,
+  type AdminResetPasswordInput,
+  type AdminUpdateUserActiveInput,
+  type AdminUpdateUserRoleInput,
+  type CreateInvitationInput,
+  type FestivalSocialLink,
+  parseFestivalSocialLinks,
+  type RevokeInvitationInput,
+  type UpdateFestivalBrandInput,
+  type UpdateFestivalEditionInput,
 } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
@@ -126,6 +128,8 @@ export interface AdminUpdatedFestivalDTO {
   locationLatitude: number | null;
   locationLongitude: number | null;
   locationPlaceId: string | null;
+  logoPath: string | null;
+  socialLinks: FestivalSocialLink[];
 }
 
 export interface AdminUpdatedEditionDTO {
@@ -185,6 +189,8 @@ export async function adminUpdateFestivalAction(
       locationLatitude: updated.locationLatitude,
       locationLongitude: updated.locationLongitude,
       locationPlaceId: updated.locationPlaceId,
+      logoPath: updated.logoPath,
+      socialLinks: parseFestivalSocialLinks(updated.socialLinks),
     };
   }, dict.errors.updateFestival);
 }

@@ -1,5 +1,6 @@
 import { AdminDashboardView } from "@/components/features/AdminDashboardView";
 import type { CatalogFestivalDTO } from "@/components/features/types";
+import { parseFestivalSocialLinks } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageAdmin } from "@/server/auth/dal";
@@ -51,6 +52,8 @@ export default async function AdminPage() {
     locationLatitude: fest.locationLatitude,
     locationLongitude: fest.locationLongitude,
     locationPlaceId: fest.locationPlaceId,
+    logoPath: fest.logoPath,
+    socialLinks: parseFestivalSocialLinks(fest.socialLinks),
     editions: fest.editions.map((ed) => ({
       id: ed.id,
       festivalId: fest.id,

@@ -8,13 +8,15 @@ import { cleanEnvString } from "@/server/env";
 
 export { toMediaApiUrl } from "@/domain/media-url";
 
-export type MediaBucket = "artists" | "albums" | "avatars";
+export type MediaBucket = "artists" | "albums" | "avatars" | "festivals";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_AVATAR_INPUT_BYTES = 4 * 1024 * 1024; // 4 MB raw upload hard limit
 export const MAX_AVATAR_OUTPUT_BYTES = 150 * 1024; // 150 KB post-reencode limit
+export const MAX_LOGO_OUTPUT_BYTES = 250 * 1024; // 250 KB post-reencode limit for logos with alpha
 export const MAX_AVATAR_PIXELS = 16_777_216; // 16 MP (4096x4096) anti-pixel-bomb limit
 export const AVATAR_SIZE_PX = 256;
+export const FESTIVAL_LOGO_MAX_PX = 512;
 export const MIN_AVATAR_DIMENSION_PX = 16;
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -458,6 +460,110 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
 
   if (previousAvatarPath && previousAvatarPath !== relativePath) {
     await deleteMediaFile(previousAvatarPath, mediaDir);
+  }
+
+  return relativePath;
+}
+
+export interface ProcessAndSaveFestivalLogoOptions {
+  buffer: Buffer;
+  festivalId: string;
+  previousLogoPath?: string | null | undefined;
+  mediaDir?: string | undefined;
+}
+
+/**
+ * Validates, sanitizes, and re-encodes an uploaded festival logo image:
+ * 1. Enforces 4 MB raw byte limit and raster magic-byte signature (JPEG/PNG/WebP only).
+ * 2. Caps decoded pixel budget at 16 MP and rejects animated images.
+ * 3. Preserves aspect ratio (`fit: "inside"` up to 512px) and alpha transparency while
+ *    re-encoding to clean WebP and stripping all EXIF/GPS/XMP/ICC metadata.
+ * 4. Writes atomically into `<MEDIA_DIR>/festivals/` and removes any previous logo file.
+ */
+export async function processAndSaveFestivalLogo(
+  options: ProcessAndSaveFestivalLogoOptions,
+): Promise<string> {
+  const { buffer, festivalId, previousLogoPath, mediaDir } = options;
+
+  if (!buffer || buffer.byteLength === 0) {
+    throw new DomainError("El archivo de imagen está vacío");
+  }
+
+  if (buffer.byteLength > MAX_AVATAR_INPUT_BYTES) {
+    throw new DomainError("La imagen supera el tamaño máximo permitido (4 MB)");
+  }
+
+  const signature = detectAllowedAvatarSignature(buffer);
+  if (!signature) {
+    throw new DomainError("Formato de imagen no permitido. Usa JPEG, PNG o WebP estático.");
+  }
+
+  let cleanWebp: Buffer;
+  try {
+    const decoder = sharp(buffer, {
+      limitInputPixels: MAX_AVATAR_PIXELS,
+      sequentialRead: true,
+      animated: false,
+      failOn: "error",
+    });
+
+    const meta = await decoder.metadata();
+    if (
+      !meta.format ||
+      (meta.format !== "jpeg" && meta.format !== "png" && meta.format !== "webp")
+    ) {
+      throw new DomainError("Formato de imagen no válido");
+    }
+
+    if ((meta.pages ?? 1) > 1) {
+      throw new DomainError("No se permiten imágenes animadas como logo");
+    }
+
+    const width = meta.width ?? 0;
+    const height = meta.height ?? 0;
+    if (width < MIN_AVATAR_DIMENSION_PX || height < MIN_AVATAR_DIMENSION_PX) {
+      throw new DomainError(
+        `La imagen es demasiado pequeña (mínimo ${MIN_AVATAR_DIMENSION_PX}×${MIN_AVATAR_DIMENSION_PX} px)`,
+      );
+    }
+    if (width * height > MAX_AVATAR_PIXELS) {
+      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
+    }
+
+    cleanWebp = await sharp(buffer, {
+      limitInputPixels: MAX_AVATAR_PIXELS,
+      sequentialRead: true,
+      animated: false,
+      failOn: "error",
+    })
+      .rotate()
+      .resize(FESTIVAL_LOGO_MAX_PX, FESTIVAL_LOGO_MAX_PX, {
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 86, alphaQuality: 90, effort: 4 })
+      .toBuffer();
+  } catch (err: unknown) {
+    if (err instanceof DomainError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (msg.includes("pixel limit")) {
+      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
+    }
+    throw new DomainError("No se pudo procesar el logo. Asegúrate de subir un archivo válido.");
+  }
+
+  if (cleanWebp.byteLength === 0 || cleanWebp.byteLength > MAX_LOGO_OUTPUT_BYTES) {
+    throw new DomainError("El logo procesado supera el tamaño máximo permitido");
+  }
+
+  const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
+  const relativePath = `festivals/fest_${sanitizeBaseName(festivalId)}-${contentHash}.webp`;
+  await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+
+  if (previousLogoPath && previousLogoPath !== relativePath) {
+    await deleteMediaFile(previousLogoPath, mediaDir);
   }
 
   return relativePath;

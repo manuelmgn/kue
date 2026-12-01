@@ -1,5 +1,6 @@
 import { FestivalsView } from "@/components/features/FestivalsView";
 import type { CatalogFestivalDTO, FestivalArchiveItemDTO } from "@/components/features/types";
+import { parseFestivalSocialLinks } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -53,6 +54,8 @@ export default async function FestivalsPage() {
     startDate: ed.startDate ? ed.startDate.toISOString().slice(0, 10) : null,
     endDate: ed.endDate ? ed.endDate.toISOString().slice(0, 10) : null,
     entriesCount: ed._count.entries,
+    logoPath: ed.festival.logoPath,
+    socialLinks: parseFestivalSocialLinks(ed.festival.socialLinks),
   }));
 
   const catalogItems: CatalogFestivalDTO[] = rawCatalog.map((fest) => ({
@@ -67,6 +70,8 @@ export default async function FestivalsPage() {
     locationLatitude: fest.locationLatitude,
     locationLongitude: fest.locationLongitude,
     locationPlaceId: fest.locationPlaceId,
+    logoPath: fest.logoPath,
+    socialLinks: parseFestivalSocialLinks(fest.socialLinks),
     editions: fest.editions.map((ed) => ({
       id: ed.id,
       festivalId: fest.id,

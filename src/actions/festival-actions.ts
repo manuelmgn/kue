@@ -7,12 +7,13 @@ import type {
   FestivalArchiveItemDTO,
   FestivalSummary,
 } from "@/components/features/types";
-import type {
-  ApplyLineupDiffInput,
-  CreateFestivalBrandInput,
-  CreateFestivalEditionInput,
-  UpdateFestivalInput,
-  UpdateFestivalSyncConfigInput,
+import {
+  type ApplyLineupDiffInput,
+  type CreateFestivalBrandInput,
+  type CreateFestivalEditionInput,
+  parseFestivalSocialLinks,
+  type UpdateFestivalInput,
+  type UpdateFestivalSyncConfigInput,
 } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
@@ -78,6 +79,8 @@ export async function createFestivalAction(
       locationLatitude: created.locationLatitude,
       locationLongitude: created.locationLongitude,
       locationPlaceId: created.locationPlaceId,
+      logoPath: created.logoPath,
+      socialLinks: parseFestivalSocialLinks(created.socialLinks),
       editions: [],
     };
   }, dict.errors.createFestival);
@@ -133,6 +136,8 @@ export async function addEditionToMyFestivalsAction(
       startDate: edition.startDate ? edition.startDate.toISOString().slice(0, 10) : null,
       endDate: edition.endDate ? edition.endDate.toISOString().slice(0, 10) : null,
       entriesCount: edition._count.entries,
+      logoPath: edition.festival.logoPath,
+      socialLinks: parseFestivalSocialLinks(edition.festival.socialLinks),
     };
   }, dict.errors.updateFestival);
 }

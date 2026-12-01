@@ -65,6 +65,7 @@ export default async function HomePage() {
         startDate,
         endDate,
         entriesCount: ed._count.entries,
+        logoPath: ed.festival.logoPath,
         daysUntil: computeDaysUntil(startDate, todayIso),
       };
     }),
