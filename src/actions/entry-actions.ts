@@ -24,6 +24,7 @@ export async function updateEntryScheduleAction(input: UpdateEntryScheduleInput)
       allowSharedSchedule: user.role === "ADMIN",
     });
     revalidatePath("/");
+    revalidatePath("/festivals", "layout");
     revalidatePath("/lineup");
     revalidatePath("/festival-mode");
     revalidatePath("/manage");
@@ -40,6 +41,8 @@ export async function deleteEntryAction(
     await requireActionAdmin();
     const deleted = await deleteFestivalEntry(input);
     revalidatePath("/");
+    revalidatePath("/festivals", "layout");
+    revalidatePath("/search");
     revalidatePath("/lineup");
     revalidatePath("/festivals");
     revalidatePath("/festival-mode");

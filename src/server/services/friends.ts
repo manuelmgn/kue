@@ -40,6 +40,19 @@ export async function getAcceptedFriendIds(
   return rows.map((row) => (row.requesterId === userId ? row.addresseeId : row.requesterId));
 }
 
+export async function getIncomingFriendRequestsCount(
+  userId: string,
+  db: PrismaClient = getDb(),
+): Promise<number> {
+  return db.friendship.count({
+    where: {
+      addresseeId: userId,
+      status: "PENDING",
+      requester: { isActive: true },
+    },
+  });
+}
+
 export async function getRelationshipBetween(
   viewerId: string,
   targetUserId: string,

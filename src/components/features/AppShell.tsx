@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AuthUserDTO } from "@/components/features/types";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
@@ -170,6 +170,8 @@ export function AppShell({
   const isAdminUser = currentUser.role === "ADMIN";
   const shouldPollSync = syncStats !== null && (syncStats.pending > 0 || syncStats.syncing > 0);
 
+  const lastSyncCheckRef = useRef<number>(0);
+
   useEffect(() => {
     if (!isAdminUser || !pathname || pathname === "/login" || pathname === "/register") {
       return;
@@ -180,6 +182,7 @@ export function AppShell({
       if (document.hidden) {
         return;
       }
+      lastSyncCheckRef.current = Date.now();
       try {
         const res = await fetch("/api/sync", { cache: "no-store" });
         if (res.ok) {
@@ -193,13 +196,23 @@ export function AppShell({
       }
     };
 
-    void fetchStats();
     if (!shouldPollSync) {
+      const elapsed = Date.now() - lastSyncCheckRef.current;
+      if (elapsed < 20_000) {
+        return;
+      }
+      const idleTimeout = setTimeout(() => {
+        if (!cancelled) {
+          void fetchStats();
+        }
+      }, 350);
       return () => {
         cancelled = true;
+        clearTimeout(idleTimeout);
       };
     }
 
+    void fetchStats();
     const timer = setInterval(() => {
       void fetchStats();
     }, 3000);
@@ -301,13 +314,13 @@ export function AppShell({
         >
           <div className="flex h-12 items-stretch justify-between">
             <div className="flex min-w-0 flex-1 items-stretch">
-              <Link
+              <IntentLink
                 href="/"
                 aria-label={dict.nav.logoAria}
-                className="flex shrink-0 select-none items-center border-r border-line px-3.5 font-display text-[1.25rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink"
+                className="relative flex shrink-0 select-none items-center border-r border-line px-3.5 font-display text-[1.25rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink"
               >
                 KUE
-              </Link>
+              </IntentLink>
               <div
                 aria-hidden="true"
                 className={`flex min-w-0 flex-1 items-center overflow-hidden px-3 transition-all duration-200 motion-reduce:transition-none ${
@@ -322,8 +335,9 @@ export function AppShell({
               </div>
             </div>
 
-            <Link
+            <IntentLink
               href="/notifications"
+              showPendingBar
               aria-label={dict.nav.notifications}
               aria-current={isNotifications ? "page" : undefined}
               className={`relative flex w-12 shrink-0 items-center justify-center border-l border-line transition-colors ${
@@ -343,7 +357,7 @@ export function AppShell({
                   <span className="sr-only"> ({unreadNotificationsCount})</span>
                 </>
               ) : null}
-            </Link>
+            </IntentLink>
           </div>
         </header>
 
@@ -353,13 +367,13 @@ export function AppShell({
           className="kue-shell-rail sticky top-0 h-dvh shrink-0 flex-col justify-between border-r border-line bg-bg"
         >
           <div>
-            <Link
+            <IntentLink
               href="/"
               aria-label={dict.nav.logoAria}
-              className="flex h-12 w-full items-center justify-center border-b border-line font-display text-[1.15rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink sm:h-14"
+              className="relative flex h-12 w-full items-center justify-center border-b border-line font-display text-[1.15rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink sm:h-14"
             >
               KUE
-            </Link>
+            </IntentLink>
             <nav className="flex flex-col">
               {[
                 { href: "/", label: dict.nav.home, active: isHome, icon: <HomeIcon /> },
@@ -378,9 +392,10 @@ export function AppShell({
                   dot: hasIncomingRequests,
                 },
               ].map((item) => (
-                <Link
+                <IntentLink
                   key={item.href}
                   href={item.href}
+                  showPendingBar
                   title={item.label}
                   aria-label={item.label}
                   aria-current={item.active ? "page" : undefined}
@@ -411,14 +426,15 @@ export function AppShell({
                   <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
                     {item.label}
                   </span>
-                </Link>
+                </IntentLink>
               ))}
             </nav>
           </div>
 
           <div className="flex flex-col border-t border-line">
-            <Link
+            <IntentLink
               href="/notifications"
+              showPendingBar
               title={dict.nav.notifications}
               aria-label={dict.nav.notifications}
               aria-current={isNotifications ? "page" : undefined}
@@ -446,11 +462,12 @@ export function AppShell({
               <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
                 {dict.nav.notificationsShort}
               </span>
-            </Link>
+            </IntentLink>
 
             {currentUser.role === "ADMIN" ? (
-              <Link
+              <IntentLink
                 href="/admin"
+                showPendingBar
                 title={dict.nav.admin}
                 aria-label={dict.nav.admin}
                 aria-current={isAdmin ? "page" : undefined}
@@ -467,11 +484,12 @@ export function AppShell({
                 <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
                   {dict.nav.admin}
                 </span>
-              </Link>
+              </IntentLink>
             ) : null}
 
-            <Link
+            <IntentLink
               href="/settings"
+              showPendingBar
               title={dict.nav.settings}
               aria-label={dict.nav.settings}
               aria-current={isSettings ? "page" : undefined}
@@ -488,7 +506,7 @@ export function AppShell({
               <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
                 {dict.nav.settings}
               </span>
-            </Link>
+            </IntentLink>
           </div>
         </aside>
 
@@ -498,13 +516,13 @@ export function AppShell({
           className="kue-shell-sidebar sticky top-0 h-dvh shrink-0 flex-col justify-between border-r border-line bg-bg"
         >
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <Link
+            <IntentLink
               href="/"
               aria-label={dict.nav.logoAria}
-              className="flex h-14 shrink-0 items-center border-b border-line px-5 font-display text-[1.45rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink"
+              className="relative flex h-14 shrink-0 items-center border-b border-line px-5 font-display text-[1.45rem] font-extrabold uppercase leading-none tracking-[-0.04em] transition-colors hover:bg-acid hover:text-acid-ink"
             >
               KUE
-            </Link>
+            </IntentLink>
 
             <nav className="flex flex-col border-b border-line">
               {[
@@ -524,9 +542,10 @@ export function AppShell({
                   dot: hasIncomingRequests,
                 },
               ].map((item) => (
-                <Link
+                <IntentLink
                   key={item.href}
                   href={item.href}
+                  showPendingBar
                   aria-current={item.active ? "page" : undefined}
                   className={`relative flex h-11 items-center justify-between border-b border-line px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors last:border-b-0 ${
                     item.active
@@ -547,7 +566,7 @@ export function AppShell({
                       <span className="sr-only"> ({incomingRequestsCount})</span>
                     </>
                   ) : null}
-                </Link>
+                </IntentLink>
               ))}
             </nav>
 
@@ -564,9 +583,10 @@ export function AppShell({
                   const isActiveHere =
                     pathname === targetHref || pathname.startsWith(`${targetHref}/`);
                   return (
-                    <Link
+                    <IntentLink
                       key={fest.id}
                       href={targetHref}
+                      showPendingBar
                       aria-current={isActiveHere ? "page" : undefined}
                       className={`relative border-b border-line px-5 py-3 transition-colors hover:bg-surface ${
                         isActiveHere ? "bg-surface" : ""
@@ -587,7 +607,7 @@ export function AppShell({
                           {fest.datesLabel}
                         </span>
                       </div>
-                    </Link>
+                    </IntentLink>
                   );
                 })}
               </div>
@@ -616,8 +636,9 @@ export function AppShell({
               </div>
             ) : null}
 
-            <Link
+            <IntentLink
               href="/notifications"
+              showPendingBar
               aria-current={isNotifications ? "page" : undefined}
               className={`relative flex h-11 items-center justify-between border-b border-line px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
                 isNotifications
@@ -637,11 +658,12 @@ export function AppShell({
                   {unreadNotificationsCount}
                 </span>
               ) : null}
-            </Link>
+            </IntentLink>
 
             {currentUser.role === "ADMIN" ? (
-              <Link
+              <IntentLink
                 href="/admin"
+                showPendingBar
                 aria-current={isAdmin ? "page" : undefined}
                 className={`relative flex h-11 items-center gap-3 border-b border-line px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
                   isAdmin
@@ -654,11 +676,12 @@ export function AppShell({
                 ) : null}
                 <AdminIcon />
                 <span>{dict.nav.admin}</span>
-              </Link>
+              </IntentLink>
             ) : null}
 
-            <Link
+            <IntentLink
               href="/settings"
+              showPendingBar
               aria-current={isSettings ? "page" : undefined}
               className={`relative flex h-12 items-center gap-3 px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
                 isSettings
@@ -671,7 +694,7 @@ export function AppShell({
               ) : null}
               <SettingsIcon />
               <span>{dict.nav.settings}</span>
-            </Link>
+            </IntentLink>
           </div>
         </aside>
 
@@ -707,9 +730,10 @@ export function AppShell({
             icon: <SettingsIcon />,
           },
         ].map((item, idx) => (
-          <Link
+          <IntentLink
             key={item.href}
             href={item.href}
+            showPendingBar
             aria-current={item.active ? "page" : undefined}
             className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 transition-colors ${
               idx < 4 ? "border-r border-line" : ""
@@ -737,7 +761,7 @@ export function AppShell({
             <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">
               {item.label}
             </span>
-          </Link>
+          </IntentLink>
         ))}
       </nav>
     </div>

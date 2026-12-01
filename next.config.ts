@@ -4,6 +4,12 @@ const nextConfig: NextConfig = {
   ...(process.env.VERCEL ? {} : { output: "standalone" }),
   reactCompiler: true,
   serverExternalPackages: ["better-sqlite3", "pg", "sharp"],
+  experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+  },
   async headers() {
     return [
       {

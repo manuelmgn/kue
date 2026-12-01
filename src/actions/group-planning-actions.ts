@@ -31,6 +31,7 @@ import {
 
 function revalidateGroupPlanningPaths() {
   revalidatePath("/social");
+  revalidatePath("/festivals", "layout");
   revalidatePath("/festivals");
   revalidatePath("/");
 }

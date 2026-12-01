@@ -26,7 +26,11 @@ import {
   getRegisterRateLimiter,
   type SlidingWindowRateLimiter,
 } from "@/server/auth/rate-limit";
-import { createSessionRecord, invalidateAllUserSessions } from "@/server/auth/session";
+import {
+  createSessionRecord,
+  evictCachedSessionsForUser,
+  invalidateAllUserSessions,
+} from "@/server/auth/session";
 import { getDb } from "@/server/db";
 import { isBootstrapAdminConfigured, readBootstrapAdminEnv } from "@/server/env";
 import { deleteMediaFile } from "@/server/media-storage";
@@ -683,6 +687,7 @@ export async function adminSetUserRole(
     });
   });
 
+  evictCachedSessionsForUser(input.userId);
   return toPublicUserDTO(updated);
 }
 
@@ -782,6 +787,7 @@ export async function adminDeleteUser(
     return target.avatarPath;
   });
 
+  evictCachedSessionsForUser(input.userId);
   if (deletedAvatarPath) {
     await deleteMediaFile(deletedAvatarPath);
   }

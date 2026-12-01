@@ -7,6 +7,33 @@ import { cleanEnvString } from "@/server/env";
 export const SESSION_COOKIE_NAME = "kue_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const SESSION_RENEW_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000; // Renew when <15 days remain
+const SESSION_CACHE_TTL_MS = 5_000; // Coalesce concurrent media/RSC session lookups
+const MAX_SESSION_CACHE_ENTRIES = 500;
+
+interface CachedSessionEntry {
+  user: AuthSessionUser;
+  expiresAtMs: number;
+  cachedUntilMs: number;
+}
+
+const sessionValidationCache = new Map<string, CachedSessionEntry>();
+const inFlightSessionValidations = new Map<
+  string,
+  Promise<{ user: AuthSessionUser; renewedExpiresAt: Date | null } | null>
+>();
+
+export function evictCachedSessionsForUser(userId: string): void {
+  for (const [tokenHash, entry] of sessionValidationCache) {
+    if (entry.user.id === userId) {
+      sessionValidationCache.delete(tokenHash);
+    }
+  }
+}
+
+export function clearSessionValidationCache(): void {
+  sessionValidationCache.clear();
+  inFlightSessionValidations.clear();
+}
 
 export interface AuthSessionUser {
   id: string;
@@ -92,52 +119,101 @@ export async function validateSessionToken(
   }
 
   const tokenHash = hashSessionToken(rawToken);
-  const session = await db.session.findUnique({
-    where: { tokenHash },
-    include: {
-      user: {
-        select: {
-          id: true,
-          username: true,
-          email: true,
-          role: true,
-          isActive: true,
+  const useMemoryCache = process.env.NODE_ENV !== "test" && db === getDb();
+
+  if (useMemoryCache) {
+    const now = Date.now();
+    const cached = sessionValidationCache.get(tokenHash);
+    if (cached) {
+      if (cached.cachedUntilMs > now && cached.expiresAtMs > now) {
+        return { user: cached.user, renewedExpiresAt: null };
+      }
+      sessionValidationCache.delete(tokenHash);
+    }
+
+    const inFlight = inFlightSessionValidations.get(tokenHash);
+    if (inFlight) {
+      return inFlight;
+    }
+  }
+
+  const runValidation = async (): Promise<{
+    user: AuthSessionUser;
+    renewedExpiresAt: Date | null;
+  } | null> => {
+    const session = await db.session.findUnique({
+      where: { tokenHash },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            role: true,
+            isActive: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!session) {
-    return null;
-  }
+    if (!session) {
+      return null;
+    }
 
-  const now = Date.now();
-  if (session.expiresAt.getTime() <= now || !session.user.isActive) {
-    await db.session.delete({ where: { id: session.id } }).catch(() => undefined);
-    return null;
-  }
+    const now = Date.now();
+    if (session.expiresAt.getTime() <= now || !session.user.isActive) {
+      await db.session.delete({ where: { id: session.id } }).catch(() => undefined);
+      return null;
+    }
 
-  let renewedExpiresAt: Date | null = null;
-  if (session.expiresAt.getTime() - now < SESSION_RENEW_THRESHOLD_MS) {
-    renewedExpiresAt = new Date(now + SESSION_DURATION_MS);
-    await db.session
-      .update({
-        where: { id: session.id },
-        data: { expiresAt: renewedExpiresAt, lastSeenAt: new Date(now) },
-      })
-      .catch(() => undefined);
-  }
+    let renewedExpiresAt: Date | null = null;
+    if (session.expiresAt.getTime() - now < SESSION_RENEW_THRESHOLD_MS) {
+      renewedExpiresAt = new Date(now + SESSION_DURATION_MS);
+      await db.session
+        .update({
+          where: { id: session.id },
+          data: { expiresAt: renewedExpiresAt, lastSeenAt: new Date(now) },
+        })
+        .catch(() => undefined);
+    }
 
-  return {
-    user: {
+    const user: AuthSessionUser = {
       id: session.user.id,
       username: session.user.username,
       email: session.user.email,
       role: session.user.role,
       sessionId: session.id,
-    },
-    renewedExpiresAt,
+    };
+
+    if (useMemoryCache) {
+      if (
+        sessionValidationCache.size >= MAX_SESSION_CACHE_ENTRIES &&
+        !sessionValidationCache.has(tokenHash)
+      ) {
+        const oldestKey = sessionValidationCache.keys().next().value;
+        if (oldestKey) {
+          sessionValidationCache.delete(oldestKey);
+        }
+      }
+      sessionValidationCache.set(tokenHash, {
+        user,
+        expiresAtMs: (renewedExpiresAt ?? session.expiresAt).getTime(),
+        cachedUntilMs: now + SESSION_CACHE_TTL_MS,
+      });
+    }
+
+    return { user, renewedExpiresAt };
   };
+
+  if (!useMemoryCache) {
+    return runValidation();
+  }
+
+  const validationPromise = runValidation().finally(() => {
+    inFlightSessionValidations.delete(tokenHash);
+  });
+  inFlightSessionValidations.set(tokenHash, validationPromise);
+  return validationPromise;
 }
 
 export async function invalidateCurrentSession(db: PrismaClient = getDb()): Promise<void> {
@@ -145,6 +221,8 @@ export async function invalidateCurrentSession(db: PrismaClient = getDb()): Prom
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (rawToken) {
     const tokenHash = hashSessionToken(rawToken);
+    sessionValidationCache.delete(tokenHash);
+    inFlightSessionValidations.delete(tokenHash);
     await db.session.deleteMany({ where: { tokenHash } }).catch(() => undefined);
   }
   await clearSessionCookie();
@@ -155,6 +233,7 @@ export async function invalidateAllUserSessions(
   options: { exceptSessionId?: string; db?: PrismaClient } = {},
 ): Promise<void> {
   const db = options.db ?? getDb();
+  evictCachedSessionsForUser(userId);
   await db.session.deleteMany({
     where: {
       userId,

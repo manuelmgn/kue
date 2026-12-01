@@ -11,7 +11,15 @@ const OPEN_METEO_GET_PLACE_URL = "https://geocoding-api.open-meteo.com/v1/get";
 export type PlacesLanguage = "gl" | "pt" | "es";
 
 const MAX_PLACE_CACHE_ENTRIES = 500;
-const placeNameCache = new Map<string, string>();
+const POSITIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for failed/empty lookups
+
+interface PlaceCacheEntry {
+  value: string | null;
+  expiresAt: number;
+}
+
+const placeNameCache = new Map<string, PlaceCacheEntry>();
 const inFlightPlaceLookups = new Map<string, Promise<string | null>>();
 
 export function clearPlaceNameCache(): void {
@@ -19,11 +27,21 @@ export function clearPlaceNameCache(): void {
   inFlightPlaceLookups.clear();
 }
 
+function setPlaceCacheEntry(key: string, value: string | null, ttlMs: number): void {
+  if (placeNameCache.size >= MAX_PLACE_CACHE_ENTRIES && !placeNameCache.has(key)) {
+    const oldestKey = placeNameCache.keys().next().value;
+    if (oldestKey) {
+      placeNameCache.delete(oldestKey);
+    }
+  }
+  placeNameCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
 export async function getLocalizedPlaceName(
   placeId: string | null | undefined,
   language: PlacesLanguage,
   fallbackName: string | null,
-  timeoutMs = 2_500,
+  timeoutMs = 800,
 ): Promise<string | null> {
   if (!placeId || !/^\d+$/.test(placeId)) {
     return fallbackName;
@@ -32,7 +50,10 @@ export async function getLocalizedPlaceName(
   const cacheKey = `${placeId}:${language}`;
   const cached = placeNameCache.get(cacheKey);
   if (cached) {
-    return cached;
+    if (cached.expiresAt > Date.now()) {
+      return cached.value ?? fallbackName;
+    }
+    placeNameCache.delete(cacheKey);
   }
 
   const existingInFlight = inFlightPlaceLookups.get(cacheKey);
@@ -53,29 +74,27 @@ export async function getLocalizedPlaceName(
         },
       });
       if (!response.ok) {
+        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
         return null;
       }
 
       const json: unknown = await response.json();
       const parsed = openMeteoGeocodingItemSchema.safeParse(json);
       if (!parsed.success) {
+        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
         return null;
       }
 
       const localizedName = parsed.data.name.trim();
       if (!localizedName) {
+        setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
         return null;
       }
 
-      if (placeNameCache.size >= MAX_PLACE_CACHE_ENTRIES) {
-        const oldestKey = placeNameCache.keys().next().value;
-        if (oldestKey) {
-          placeNameCache.delete(oldestKey);
-        }
-      }
-      placeNameCache.set(cacheKey, localizedName);
+      setPlaceCacheEntry(cacheKey, localizedName, POSITIVE_CACHE_TTL_MS);
       return localizedName;
     } catch {
+      setPlaceCacheEntry(cacheKey, null, NEGATIVE_CACHE_TTL_MS);
       return null;
     } finally {
       inFlightPlaceLookups.delete(cacheKey);

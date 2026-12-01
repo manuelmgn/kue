@@ -15,6 +15,8 @@ export async function importLineupAction(
     const admin = await requireActionAdmin();
     const result = await importFestivalLineup(input, { actorUserId: admin.id });
     revalidatePath("/");
+    revalidatePath("/festivals", "layout");
+    revalidatePath("/search");
     revalidatePath("/lineup");
     revalidatePath("/festivals");
     revalidatePath("/festival-mode");

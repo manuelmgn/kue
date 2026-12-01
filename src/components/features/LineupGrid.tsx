@@ -48,8 +48,10 @@ export function LineupGrid({
           <article
             key={entry.id}
             className={`group flex cursor-pointer flex-col gap-3.5 border-b border-line p-4 transition-colors hover:bg-surface sm:border-r ${
-              isDiscarded ? "opacity-[0.38]" : ""
-            } ${isSelected ? "bg-surface ring-1 ring-inset ring-acid" : ""}`}
+              idx >= 10 ? "kue-deferred-card" : ""
+            } ${isDiscarded ? "opacity-[0.38]" : ""} ${
+              isSelected ? "bg-surface ring-1 ring-inset ring-acid" : ""
+            }`}
           >
             <button
               type="button"
@@ -74,6 +76,8 @@ export function LineupGrid({
                   alt={entry.billingName}
                   seedText={entry.billingName}
                   variant="artist"
+                  priority={idx === 0}
+                  eager={idx > 0 && idx < 4}
                   className="aspect-[16/10] w-full"
                 />
                 {entry.artists.length > 1 ? (

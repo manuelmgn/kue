@@ -4,8 +4,9 @@ import { LineupWorkspace } from "@/components/features/LineupWorkspace";
 import { ratingFilterSchema, statusFilterSchema, viewModeSchema } from "@/domain/schemas";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
+import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
 import { listFestivalEntries } from "@/server/services/entries";
-import { getEditionByBrandAndYear, isEditionInUserFestivals } from "@/server/services/festivals";
+import { isEditionInUserFestivals } from "@/server/services/festivals";
 import { toLineupEntryDTO, toLocalizedFestivalSummary } from "@/server/services/mappers";
 
 export const dynamic = "force-dynamic";
@@ -26,14 +27,12 @@ export default async function FestivalCartelPage({
 }: FestivalCartelPageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
-  const user = await requirePageUser(
-    `/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/cartel`,
-  );
 
-  const [queryParams, { locale }, edition] = await Promise.all([
+  const [user, queryParams, { locale }, edition] = await Promise.all([
+    requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/cartel`),
     searchParams,
     getServerDictionary(),
-    getEditionByBrandAndYear(brandSlug, year),
+    getCachedEditionByBrandAndYear(brandSlug, year),
   ]);
 
   if (!edition) {

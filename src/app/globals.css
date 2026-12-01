@@ -383,3 +383,55 @@ html {
     overscroll-behavior: none;
   }
 }
+
+/* Delayed pending indicator for slow network navigations (silent on fast/cached transitions) */
+@keyframes kue-pending-slide {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.15);
+    transform-origin: left;
+  }
+  15% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+    transform: scaleX(0.75);
+    transform-origin: left;
+  }
+  100% {
+    opacity: 0.85;
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+}
+
+.kue-link-pending-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--acid);
+  pointer-events: none;
+  opacity: 0;
+  animation: kue-pending-slide 900ms cubic-bezier(0.22, 1, 0.36, 1) 120ms infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kue-link-pending-bar {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Defer layout/paint calculations strictly for below-the-fold lineup items */
+.kue-deferred-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 310px;
+}
+
+.kue-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
+}

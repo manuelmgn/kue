@@ -8,6 +8,10 @@ interface ArtworkProps {
   seedText: string;
   variant?: "artist" | "album";
   className?: string;
+  /** Elevate LCP candidate image with fetchPriority="high" and eager loading */
+  priority?: boolean;
+  /** Render above-the-fold image eagerly with default browser priority */
+  eager?: boolean;
 }
 
 function hashSeed(text: string): number {
@@ -65,10 +69,19 @@ function GenerativeSwissFallback({ seedText }: { seedText: string }) {
   );
 }
 
-export function Artwork({ src, alt, seedText, variant = "artist", className = "" }: ArtworkProps) {
+export function Artwork({
+  src,
+  alt,
+  seedText,
+  variant = "artist",
+  className = "",
+  priority = false,
+  eager = false,
+}: ArtworkProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = Boolean(src) && failedSrc !== src;
   const radiusClass = variant === "album" ? "album-cover-radius" : "";
+  const shouldLazyLoad = !priority && !eager;
 
   return (
     <div
@@ -79,7 +92,8 @@ export function Artwork({ src, alt, seedText, variant = "artist", className = ""
         <img
           src={src}
           alt={alt}
-          loading="lazy"
+          {...(priority ? { fetchPriority: "high" as const } : {})}
+          {...(shouldLazyLoad ? { loading: "lazy" as const, decoding: "async" as const } : {})}
           onError={() => setFailedSrc(src)}
           className={`h-full w-full object-cover ${
             variant === "artist" ? "kue-editorial-img" : "block"

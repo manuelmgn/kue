@@ -56,6 +56,8 @@ export function LineupIndex({
             }}
             data-focused={isFocused ? "true" : "false"}
             className={`grid min-h-[58px] grid-cols-[40px_1fr] items-center border-b border-line border-l-4 py-2.5 pr-4 transition-colors md:grid-cols-[54px_minmax(180px,2fr)_140px_minmax(140px,2fr)_216px] md:py-0 md:pr-0 ${
+              idx >= 20 ? "kue-deferred-row" : ""
+            } ${
               isFocused
                 ? "border-l-acid bg-surface"
                 : "border-l-transparent hover:border-l-acid hover:bg-surface"

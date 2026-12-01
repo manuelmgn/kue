@@ -2,8 +2,8 @@ import { notFound } from "next/navigation";
 import { FestivalModeView } from "@/components/features/FestivalModeView";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
+import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
 import { listFestivalEntries } from "@/server/services/entries";
-import { getEditionByBrandAndYear } from "@/server/services/festivals";
 import { toLineupEntryDTO, toLocalizedFestivalSummary } from "@/server/services/mappers";
 
 export const dynamic = "force-dynamic";
@@ -15,13 +15,11 @@ interface FestivalAgendaPageProps {
 export default async function FestivalAgendaPage({ params }: FestivalAgendaPageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
-  const user = await requirePageUser(
-    `/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/agenda`,
-  );
 
-  const [{ locale }, edition] = await Promise.all([
+  const [user, { locale }, edition] = await Promise.all([
+    requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/agenda`),
     getServerDictionary(),
-    getEditionByBrandAndYear(brandSlug, year),
+    getCachedEditionByBrandAndYear(brandSlug, year),
   ]);
 
   if (!edition) {

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,7 +10,6 @@ import {
   toggleAlbumPinAction,
 } from "@/actions/artist-actions";
 import { updateEntryScheduleAction } from "@/actions/entry-actions";
-import { DisambiguateModal } from "@/components/features/DisambiguateModal";
 import type { ArtistDetailDTO, LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { Drawer } from "@/components/ui/Drawer";
@@ -22,6 +22,35 @@ import { toMediaApiUrl } from "@/domain/media-url";
 import { sortAlbumsForShelf } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
+
+const DisambiguateModal = dynamic(() =>
+  import("@/components/features/DisambiguateModal").then((mod) => mod.DisambiguateModal),
+);
+
+const ARTIST_DETAIL_TTL_MS = 60_000;
+const artistDetailClientCache = new Map<string, { data: ArtistDetailDTO; expiresAt: number }>();
+
+function getCachedArtistDetail(artistId: string): ArtistDetailDTO | null {
+  const entry = artistDetailClientCache.get(artistId);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    artistDetailClientCache.delete(artistId);
+    return null;
+  }
+  return entry.data;
+}
+
+function setCachedArtistDetail(artistId: string, data: ArtistDetailDTO | null): void {
+  if (!data) {
+    artistDetailClientCache.delete(artistId);
+    return;
+  }
+  if (artistDetailClientCache.size > 120 && !artistDetailClientCache.has(artistId)) {
+    const oldest = artistDetailClientCache.keys().next().value;
+    if (oldest) artistDetailClientCache.delete(oldest);
+  }
+  artistDetailClientCache.set(artistId, { data, expiresAt: Date.now() + ARTIST_DETAIL_TTL_MS });
+}
 
 interface ArtistDrawerProps {
   entry: LineupEntryDTO | null;
@@ -124,9 +153,11 @@ export function ArtistDrawer({
   }, [entryId, entryDay, entryStage, entrySetTime, entryLiveRating, entryLiveNotes]);
 
   const reloadArtistDetail = async (artistId: string) => {
+    artistDetailClientCache.delete(artistId);
     setLoadingDetail(true);
     try {
       const data = await getArtistDetailAction(artistId);
+      setCachedArtistDetail(artistId, data);
       setDetail(data);
     } catch {
       // Keep previous detail on transient fetch failure
@@ -152,10 +183,26 @@ export function ArtistDrawer({
     setNotesDraft(initialNotes);
     lastSavedNotesRef.current = initialNotes;
     setNotesSaveState("idle");
+
+    const cached = getCachedArtistDetail(activeArtistId);
+    if (cached) {
+      setDetail(cached);
+      setLoadingDetail(false);
+      return () => {
+        cancelled = true;
+        if (debounceRef.current) {
+          clearTimeout(debounceRef.current);
+          debounceRef.current = null;
+        }
+      };
+    }
+
+    setDetail(null);
     setLoadingDetail(true);
 
     void getArtistDetailAction(activeArtistId)
       .then((data) => {
+        setCachedArtistDetail(activeArtistId, data);
         if (!cancelled) {
           setDetail(data);
         }
@@ -221,7 +268,9 @@ export function ArtistDrawer({
         const nextAlbums = prev.albums.map((album) =>
           album.id === albumId ? { ...album, isPinned: pinned } : album,
         );
-        return { ...prev, albums: sortAlbumsForShelf(nextAlbums) };
+        const nextDetail = { ...prev, albums: sortAlbumsForShelf(nextAlbums) };
+        setCachedArtistDetail(prev.id, nextDetail);
+        return nextDetail;
       });
 
     applyPin(nextPinned);
@@ -246,16 +295,19 @@ export function ArtistDrawer({
         setAlbumUrlError(res.error);
         return;
       }
-      setDetail((prev) =>
-        prev
-          ? {
-              ...prev,
-              albums: prev.albums.map((album) =>
-                album.id === albumId ? { ...album, customUrl: res.data.customUrl } : album,
-              ),
-            }
-          : prev,
-      );
+      setDetail((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const nextDetail = {
+          ...prev,
+          albums: prev.albums.map((album) =>
+            album.id === albumId ? { ...album, customUrl: res.data.customUrl } : album,
+          ),
+        };
+        setCachedArtistDetail(prev.id, nextDetail);
+        return nextDetail;
+      });
       setEditingAlbumUrlId(null);
     } catch {
       setAlbumUrlError(dict.common.saveError);
@@ -350,6 +402,7 @@ export function ArtistDrawer({
             alt={displayArtist.name}
             seedText={displayArtist.name}
             variant="artist"
+            priority
             className="aspect-[16/8] w-full"
           />
 
@@ -816,7 +869,7 @@ export function ArtistDrawer({
         </Drawer>
       )}
 
-      {isAdmin && displayArtist ? (
+      {isAdmin && displayArtist && disambigOpen ? (
         <DisambiguateModal
           open={disambigOpen}
           onClose={() => setDisambigOpen(false)}

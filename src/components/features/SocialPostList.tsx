@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import type { SocialPostItemDTO } from "@/components/features/types";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { festivalCartelPath, festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
@@ -87,7 +87,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
                   {showAuthor ? (
-                    <Link
+                    <IntentLink
                       href={`/u/${encodeURIComponent(post.author.username)}`}
                       className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink hover:underline"
                     >
@@ -98,13 +98,13 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                         size="sm"
                       />
                       <span className="truncate">@{post.author.username}</span>
-                    </Link>
+                    </IntentLink>
                   ) : null}
 
                   {post.kind === "FESTIVAL_ADDED" ? (
                     <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
                   ) : post.festival ? (
-                    <Link
+                    <IntentLink
                       href={festivalHomePath({
                         brandSlug: post.festival.brandSlug,
                         year: post.festival.year,
@@ -112,7 +112,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                       className="border border-line bg-surface px-1.5 py-0.5 text-ink hover:border-ink"
                     >
                       {post.festival.name} {post.festival.year}
-                    </Link>
+                    </IntentLink>
                   ) : null}
 
                   {isLiveReview ? (
@@ -129,12 +129,12 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 </div>
 
                 {targetHref ? (
-                  <Link
+                  <IntentLink
                     href={targetHref}
                     className="mt-1 block truncate font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
                   >
                     {titleText}
-                  </Link>
+                  </IntentLink>
                 ) : (
                   <div className="mt-1 truncate font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
                     {titleText}

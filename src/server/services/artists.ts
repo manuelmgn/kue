@@ -267,13 +267,21 @@ export async function searchCatalogArtists(
     }),
     db.artist.findMany({
       ...(whereClause ? { where: whereClause } : {}),
-      include: {
+      select: {
+        id: true,
+        name: true,
+        country: true,
+        imagePath: true,
         userStates: {
           where: { userId },
           take: 1,
+          select: {
+            rating: true,
+            status: true,
+          },
         },
         entries: {
-          include: {
+          select: {
             entry: {
               select: {
                 edition: {

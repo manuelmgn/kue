@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { SocialPostList } from "@/components/features/SocialPostList";
 import type {
   FestivalArchiveItemDTO,
@@ -8,6 +7,7 @@ import type {
   SocialPostItemDTO,
 } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { festivalCartelPath, festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
@@ -84,9 +84,9 @@ export function HomeView({
           <h2 id="home-upcoming-heading" className="font-semibold text-ink">
             {dict.nav.upcomingFestivals}
           </h2>
-          <Link href="/festivals" className="text-ink-muted transition-colors hover:text-ink">
+          <IntentLink href="/festivals" className="text-ink-muted transition-colors hover:text-ink">
             {dict.home.viewAllFestivals}
-          </Link>
+          </IntentLink>
         </div>
 
         <div className={`grid ${gridColsClass}`}>
@@ -95,10 +95,11 @@ export function HomeView({
             const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year, locale);
             const href = festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year });
             return (
-              <Link
+              <IntentLink
                 key={fest.id}
                 href={href}
-                className={`group flex flex-col justify-between gap-4 border-b border-line p-4 transition-colors hover:bg-surface sm:border-r sm:p-5 tablet-h:border-b-0 ${
+                showPendingBar
+                className={`relative group flex flex-col justify-between gap-4 border-b border-line p-4 transition-colors hover:bg-surface sm:border-r sm:p-5 tablet-h:border-b-0 ${
                   isClosest ? "border-l-4 border-l-acid bg-surface" : ""
                 }`}
               >
@@ -158,7 +159,7 @@ export function HomeView({
                     {dict.home.enterFestival}
                   </span>
                 </div>
-              </Link>
+              </IntentLink>
             );
           })}
         </div>
@@ -175,9 +176,9 @@ export function HomeView({
             <h2 id="home-friends-activity-heading" className="font-semibold text-ink">
               {dict.home.friendsActivityTitle}
             </h2>
-            <Link href="/social" className="text-ink-muted transition-colors hover:text-ink">
+            <IntentLink href="/social" className="text-ink-muted transition-colors hover:text-ink">
               {dict.home.viewAllActivity}
-            </Link>
+            </IntentLink>
           </div>
 
           {friendsPosts.length === 0 ? (
@@ -213,7 +214,7 @@ export function HomeView({
                       key={artist.id}
                       className="border-b border-line transition-colors hover:bg-surface sm:border-r tablet-h:border-r-0 desktop:border-r"
                     >
-                      <Link
+                      <IntentLink
                         href={festivalCartelPath(
                           { brandSlug: artist.festivalBrandSlug, year: artist.festivalYear },
                           { q: artist.name },
@@ -248,7 +249,7 @@ export function HomeView({
                             {artist.name}
                           </div>
                         </div>
-                      </Link>
+                      </IntentLink>
                     </li>
                   );
                 })}
@@ -277,7 +278,7 @@ export function HomeView({
                       key={artist.id}
                       className="border-b border-line transition-colors hover:bg-surface"
                     >
-                      <Link
+                      <IntentLink
                         href={festivalCartelPath(
                           { brandSlug: artist.festivalBrandSlug, year: artist.festivalYear },
                           { q: artist.name },
@@ -301,7 +302,7 @@ export function HomeView({
                         >
                           {artist.rating}/5
                         </span>
-                      </Link>
+                      </IntentLink>
                     </li>
                   );
                 })}

@@ -7,8 +7,8 @@ import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegis
 import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
 import { getCurrentUser } from "@/server/auth/dal";
-import { listUserEditions } from "@/server/services/festivals";
-import { listFriendsOverview } from "@/server/services/friends";
+import { getCachedUserEditionsWithCounts } from "@/server/services/cached-queries";
+import { getIncomingFriendRequestsCount } from "@/server/services/friends";
 import { getUnreadNotificationCount } from "@/server/services/notifications";
 import "./globals.css";
 
@@ -109,18 +109,14 @@ export default async function RootLayout({
   let incomingRequestsCount = 0;
 
   if (currentUser) {
-    const [editions, unread, friendsOverview] = await Promise.all([
-      listUserEditions(currentUser.id).catch(() => []),
+    const [editions, unread, incomingCount] = await Promise.all([
+      getCachedUserEditionsWithCounts(currentUser.id).catch(() => []),
       getUnreadNotificationCount(currentUser.id).catch(() => 0),
-      listFriendsOverview(currentUser.id).catch(() => ({
-        friends: [],
-        incomingRequests: [],
-        outgoingRequests: [],
-      })),
+      getIncomingFriendRequestsCount(currentUser.id).catch(() => 0),
     ]);
 
     unreadNotificationsCount = unread;
-    incomingRequestsCount = friendsOverview.incomingRequests.length;
+    incomingRequestsCount = incomingCount;
 
     const todayIso = new Date().toISOString().slice(0, 10);
     upcomingFestivals = editions

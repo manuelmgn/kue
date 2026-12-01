@@ -6,8 +6,9 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
+import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
 import { listFestivalEntries } from "@/server/services/entries";
-import { getEditionByBrandAndYear, getEditionWithSiblingYears } from "@/server/services/festivals";
+import { getEditionWithSiblingYears } from "@/server/services/festivals";
 import { parsePendingLineupDiff } from "@/server/services/lineup-sync";
 import { toLineupEntryDTO } from "@/server/services/mappers";
 
@@ -23,17 +24,14 @@ export default async function FestivalEditPage({ params }: FestivalEditPageProps
   if (!Number.isInteger(year) || year < 1950 || year > 2100) {
     notFound();
   }
-  const user = await requirePageUser(
-    `/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/editar`,
-  );
+  const [user, { locale }, edition] = await Promise.all([
+    requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/editar`),
+    getServerDictionary(),
+    getCachedEditionByBrandAndYear(brandSlug, year),
+  ]);
   if (user.role !== "ADMIN") {
     redirect(festivalHomePath({ brandSlug, year }));
   }
-
-  const [{ locale }, edition] = await Promise.all([
-    getServerDictionary(),
-    getEditionByBrandAndYear(brandSlug, year),
-  ]);
 
   if (!edition) {
     notFound();

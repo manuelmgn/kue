@@ -6,11 +6,8 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
-import {
-  getEditionByBrandAndYear,
-  isEditionInUserFestivals,
-  listEditionHomeArtists,
-} from "@/server/services/festivals";
+import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
+import { isEditionInUserFestivals, listEditionHomeArtists } from "@/server/services/festivals";
 
 export const dynamic = "force-dynamic";
 
@@ -21,11 +18,10 @@ interface FestivalHomePageProps {
 export default async function FestivalHomePage({ params }: FestivalHomePageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
-  const user = await requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}`);
-
-  const [{ locale }, edition] = await Promise.all([
+  const [user, { locale }, edition] = await Promise.all([
+    requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}`),
     getServerDictionary(),
-    getEditionByBrandAndYear(brandSlug, year),
+    getCachedEditionByBrandAndYear(brandSlug, year),
   ]);
 
   if (!edition) {

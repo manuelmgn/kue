@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { FestivalGroupPlanningView } from "@/components/features/FestivalGroupPlanningView";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
-import { getEditionByBrandAndYear, isEditionInUserFestivals } from "@/server/services/festivals";
+import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
+import { isEditionInUserFestivals } from "@/server/services/festivals";
 import {
   getFestivalComparison,
   getJointAgenda,
@@ -25,14 +26,12 @@ export default async function FestivalComparisonPage({
 }: FestivalComparisonPageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
-  const user = await requirePageUser(
-    `/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/comparativa`,
-  );
 
-  const [query, { locale }, edition] = await Promise.all([
+  const [user, query, { locale }, edition] = await Promise.all([
+    requirePageUser(`/festivals/${encodeURIComponent(brandSlug)}/${yearParam}/comparativa`),
     searchParams,
     getServerDictionary(),
-    getEditionByBrandAndYear(brandSlug, year),
+    getCachedEditionByBrandAndYear(brandSlug, year),
   ]);
 
   if (!edition) {

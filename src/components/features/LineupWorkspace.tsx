@@ -1,11 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useDeferredValue, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { setArtistRatingAction, setArtistStatusAction } from "@/actions/artist-actions";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
-import { ArtistDrawer } from "@/components/features/ArtistDrawer";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { FilterBar } from "@/components/features/FilterBar";
 import { LineupGrid } from "@/components/features/LineupGrid";
@@ -17,6 +17,10 @@ import { festivalCartelPath, festivalEditPath } from "@/domain/festival-routes";
 import { matchesEntryFilters, resolveStatusOnRating } from "@/domain/rating";
 import type { ArtistStatus, RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
+
+const ArtistDrawer = dynamic(() =>
+  import("@/components/features/ArtistDrawer").then((mod) => mod.ArtistDrawer),
+);
 
 interface LineupWorkspaceProps {
   festival: FestivalSummary;
@@ -118,16 +122,20 @@ export function LineupWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [query, setQuery] = useState(initialQuery);
+  const deferredQuery = useDeferredValue(query);
   const [status, setStatus] = useState<StatusFilter>(initialStatus);
   const [rating, setRating] = useState<RatingFilter>(initialRating);
   const [view, setView] = useState<ViewMode>(initialView);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
+  const [hasOpenedDrawer, setHasOpenedDrawer] = useState(false);
   const [isWideViewport, setIsWideViewport] = useState(false);
 
   useEffect(() => {
-    setBaseEntries(initialEntries);
-  }, [initialEntries]);
+    if (openEntryId !== null) {
+      setHasOpenedDrawer(true);
+    }
+  }, [openEntryId]);
 
   useEffect(() => {
     setBaseEntries(initialEntries);
@@ -195,7 +203,7 @@ export function LineupWorkspace({
         stage: entry.stage,
         artists: entry.artists,
       },
-      { query, status, rating },
+      { query: deferredQuery, status, rating },
     ),
   );
 
@@ -456,7 +464,7 @@ export function LineupWorkspace({
         ) : null}
       </div>
 
-      {!isWideViewport ? (
+      {!isWideViewport && (hasOpenedDrawer || openEntry !== null) ? (
         <ArtistDrawer
           mode="drawer"
           entry={openEntry}

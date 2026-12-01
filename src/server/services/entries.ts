@@ -22,15 +22,30 @@ export async function listFestivalEntries(
       userStates: {
         where: { userId },
         take: 1,
+        select: {
+          liveRating: true,
+          liveNotes: true,
+        },
       },
       artists: {
         orderBy: { position: "asc" },
-        include: {
+        select: {
+          position: true,
           artist: {
-            include: {
+            select: {
+              id: true,
+              name: true,
+              country: true,
+              imagePath: true,
+              syncStatus: true,
               userStates: {
                 where: { userId },
                 take: 1,
+                select: {
+                  rating: true,
+                  status: true,
+                  notes: true,
+                },
               },
             },
           },

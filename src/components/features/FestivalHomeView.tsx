@@ -8,6 +8,7 @@ import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { IntentLink } from "@/components/ui/IntentLink";
 import {
   deriveFestivalExternalLinks,
   festivalAgendaPath,
@@ -191,18 +192,20 @@ export function FestivalHomeView({
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-2.5">
-          <Link
+          <IntentLink
             href={festivalCartelPath(routeTarget)}
-            className="inline-flex border border-acid bg-acid px-4 py-2.5 font-mono text-[0.76rem] font-semibold uppercase tracking-[0.08em] text-acid-ink transition-opacity hover:opacity-90"
+            showPendingBar
+            className="relative inline-flex border border-acid bg-acid px-4 py-2.5 font-mono text-[0.76rem] font-semibold uppercase tracking-[0.08em] text-acid-ink transition-opacity hover:opacity-90"
           >
             {dict.home.viewLineup}
-          </Link>
-          <Link
+          </IntentLink>
+          <IntentLink
             href={festivalAgendaPath(routeTarget)}
-            className="inline-flex border border-line px-4 py-2.5 font-mono text-[0.76rem] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
+            showPendingBar
+            className="relative inline-flex border border-line px-4 py-2.5 font-mono text-[0.76rem] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
           >
             {dict.home.viewSchedule}
-          </Link>
+          </IntentLink>
         </div>
       </section>
 

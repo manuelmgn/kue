@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/IntentLink";
 import {
   festivalAgendaPath,
   festivalCartelPath,
@@ -89,11 +89,12 @@ export function FestivalHeaderNav({
           {tabs.map((tab, idx) => {
             const isActive = tab.id === activeTab;
             return (
-              <Link
+              <IntentLink
                 key={tab.id}
                 href={tab.href}
+                showPendingBar
                 aria-current={isActive ? "page" : undefined}
-                className={`flex min-w-0 items-center justify-center truncate px-1 font-mono text-[0.64rem] uppercase tracking-[0.04em] transition-colors sm:border-r sm:border-line sm:px-6 sm:text-[0.72rem] sm:tracking-[0.08em] ${
+                className={`relative flex min-w-0 items-center justify-center truncate px-1 font-mono text-[0.64rem] uppercase tracking-[0.04em] transition-colors sm:border-r sm:border-line sm:px-6 sm:text-[0.72rem] sm:tracking-[0.08em] ${
                   idx < tabs.length - 1 ? "border-r border-line" : ""
                 } ${
                   isActive
@@ -102,7 +103,7 @@ export function FestivalHeaderNav({
                 }`}
               >
                 {tab.label}
-              </Link>
+              </IntentLink>
             );
           })}
         </div>
