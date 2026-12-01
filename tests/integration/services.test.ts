@@ -14,9 +14,14 @@ import {
   updateAlbumPin,
   updateArtistNotes,
   updateArtistRating,
+  updateArtistStatus,
 } from "@/server/services/artists";
 import { listFestivalEntries, updateEntrySchedule } from "@/server/services/entries";
-import { createFestival } from "@/server/services/festivals";
+import {
+  createFestival,
+  listEditionHomeArtists,
+  listHomeArtists,
+} from "@/server/services/festivals";
 import { importFestivalLineup } from "@/server/services/importer";
 import { toFestivalSummary } from "@/server/services/mappers";
 
@@ -217,6 +222,52 @@ describe("integration: services against real database", () => {
       db,
     );
     expect(byNotes).toHaveLength(2);
+  });
+
+  it("builds bounded home artist queue and recently-rated lists honoring statuses", async () => {
+    const rewire = await createFestival({ name: "Rewire", year: 2027 }, testUserId, db);
+    const rows = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"].map((name) => ({
+      billingName: name,
+      artistNames: [name],
+      subtitle: null,
+      day: null,
+      stage: null,
+      setTime: null,
+      included: true,
+    }));
+    await importFestivalLineup({ festivalId: rewire.id, rows }, { db, enqueueSync: false });
+
+    const artists = await db.artist.findMany();
+    const idOf = (name: string) => {
+      const artist = artists.find((a) => a.normalizedName === name.toLowerCase());
+      if (!artist) throw new Error(`Expected artist ${name}`);
+      return artist.id;
+    };
+
+    await updateArtistStatus(testUserId, { artistId: idOf("A1"), status: "LISTENING" }, db);
+    await updateArtistRating(testUserId, { artistId: idOf("A2"), rating: 5 }, db);
+    await updateArtistRating(testUserId, { artistId: idOf("A3"), rating: 2 }, db);
+    await updateArtistStatus(testUserId, { artistId: idOf("A3"), status: "DISCARDED" }, db);
+
+    const home = await listHomeArtists(testUserId, db);
+
+    // Queue capped at 6: the LISTENING artist first, then implicit-PENDING ones
+    expect(home.queue).toHaveLength(6);
+    expect(home.queue[0]?.id).toBe(idOf("A1"));
+    expect(home.queue[0]?.status).toBe("LISTENING");
+    expect(home.queue.slice(1).every((a) => a.status === "PENDING")).toBe(true);
+    expect(home.queue.some((a) => a.id === idOf("A2"))).toBe(false);
+    expect(home.queue.some((a) => a.id === idOf("A3"))).toBe(false);
+
+    // Recently rated excludes DISCARDED
+    expect(home.recentlyRated).toHaveLength(1);
+    expect(home.recentlyRated[0]?.id).toBe(idOf("A2"));
+    expect(home.recentlyRated[0]?.rating).toBe(5);
+
+    const editionHome = await listEditionHomeArtists(testUserId, rewire.id, db);
+    expect(editionHome.queue[0]?.id).toBe(idOf("A1"));
+    expect(editionHome.queue[0]?.edition?.slug).toBe("rewire-2027");
+    expect(editionHome.recentlyRated).toHaveLength(1);
   });
 
   it("pins albums to top of discography shelf and preserves rating/notes on disambiguation", async () => {

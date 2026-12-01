@@ -12,7 +12,12 @@ import {
   type UpdateFestivalInput,
   updateFestivalSchema,
 } from "@/domain/schemas";
-import type { Festival, FestivalEdition, PrismaClient } from "@/generated/prisma/client";
+import {
+  type Festival,
+  type FestivalEdition,
+  Prisma,
+  type PrismaClient,
+} from "@/generated/prisma/client";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { getDb } from "@/server/db";
 import {
@@ -249,68 +254,82 @@ export async function createFestival(
   }
 
   const normalizedName = normalizeFestivalName(input.name);
-  let brand = await db.festival.findUnique({ where: { normalizedName } });
 
-  if (!brand) {
-    const brandSlug = await generateUniqueBrandSlug(input.name, db);
-    brand = await db.festival.create({
-      data: {
-        slug: brandSlug,
-        name: input.name,
-        normalizedName,
-        location: input.location || null,
-        locationProvince: input.locationProvince ?? null,
-        locationRegion: input.locationRegion ?? null,
-        locationCountry: input.locationCountry ?? null,
-        locationCountryCode: input.locationCountryCode ?? null,
-        locationLatitude: input.locationLatitude ?? null,
-        locationLongitude: input.locationLongitude ?? null,
-        locationPlaceId: input.locationPlaceId ?? null,
-        createdById: userId,
-      },
+  try {
+    return await db.$transaction(async (tx) => {
+      let brand = await tx.festival.findUnique({ where: { normalizedName } });
+
+      if (!brand) {
+        const brandSlug = await generateUniqueBrandSlug(input.name, tx as unknown as PrismaClient);
+        brand = await tx.festival.create({
+          data: {
+            slug: brandSlug,
+            name: input.name,
+            normalizedName,
+            location: input.location || null,
+            locationProvince: input.locationProvince ?? null,
+            locationRegion: input.locationRegion ?? null,
+            locationCountry: input.locationCountry ?? null,
+            locationCountryCode: input.locationCountryCode ?? null,
+            locationLatitude: input.locationLatitude ?? null,
+            locationLongitude: input.locationLongitude ?? null,
+            locationPlaceId: input.locationPlaceId ?? null,
+            createdById: userId,
+          },
+        });
+      }
+
+      const existingEdition = await tx.festivalEdition.findUnique({
+        where: { festivalId_year: { festivalId: brand.id, year: input.year } },
+      });
+      if (existingEdition) {
+        throw new DomainError(
+          `Ya existe la edición ${brand.name} ${input.year} en el catálogo. Puedes añadirla a tus festivales.`,
+        );
+      }
+
+      const editionSlug = await generateUniqueEditionSlug(
+        brand.name,
+        input.year,
+        tx as unknown as PrismaClient,
+      );
+
+      return tx.festivalEdition.create({
+        data: {
+          festivalId: brand.id,
+          slug: editionSlug,
+          year: input.year,
+          location: input.location || brand.location || null,
+          locationProvince: input.locationProvince ?? brand.locationProvince ?? null,
+          locationRegion: input.locationRegion ?? brand.locationRegion ?? null,
+          locationCountry: input.locationCountry ?? brand.locationCountry ?? null,
+          locationCountryCode: input.locationCountryCode ?? brand.locationCountryCode ?? null,
+          locationLatitude: input.locationLatitude ?? brand.locationLatitude ?? null,
+          locationLongitude: input.locationLongitude ?? brand.locationLongitude ?? null,
+          locationPlaceId: input.locationPlaceId ?? brand.locationPlaceId ?? null,
+          startDate: input.startDate ?? null,
+          endDate: input.endDate ?? null,
+          lineupSourceUrl: cleanedSourceUrl,
+          autoSyncEnabled: cleanedSourceUrl ? (input.autoSyncEnabled ?? false) : false,
+          syncIntervalHours: input.syncIntervalHours ?? 24,
+          createdById: userId,
+          followers: {
+            create: { userId },
+          },
+        },
+        include: {
+          festival: { select: { id: true, slug: true, name: true } },
+        },
+      });
     });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError(
+        `Ya existe la edición ${input.name} ${input.year} en el catálogo. Puedes añadirla a tus festivales.`,
+      );
+    }
+    throw err;
   }
-
-  const existingEdition = await db.festivalEdition.findUnique({
-    where: { festivalId_year: { festivalId: brand.id, year: input.year } },
-  });
-  if (existingEdition) {
-    throw new DomainError(
-      `Ya existe la edición ${brand.name} ${input.year} en el catálogo. Puedes añadirla a tus festivales.`,
-    );
-  }
-
-  const editionSlug = await generateUniqueEditionSlug(brand.name, input.year, db);
-
-  const edition = await db.festivalEdition.create({
-    data: {
-      festivalId: brand.id,
-      slug: editionSlug,
-      year: input.year,
-      location: input.location || brand.location || null,
-      locationProvince: input.locationProvince ?? brand.locationProvince ?? null,
-      locationRegion: input.locationRegion ?? brand.locationRegion ?? null,
-      locationCountry: input.locationCountry ?? brand.locationCountry ?? null,
-      locationCountryCode: input.locationCountryCode ?? brand.locationCountryCode ?? null,
-      locationLatitude: input.locationLatitude ?? brand.locationLatitude ?? null,
-      locationLongitude: input.locationLongitude ?? brand.locationLongitude ?? null,
-      locationPlaceId: input.locationPlaceId ?? brand.locationPlaceId ?? null,
-      startDate: input.startDate ?? null,
-      endDate: input.endDate ?? null,
-      lineupSourceUrl: cleanedSourceUrl,
-      autoSyncEnabled: cleanedSourceUrl ? (input.autoSyncEnabled ?? false) : false,
-      syncIntervalHours: input.syncIntervalHours ?? 24,
-      createdById: userId,
-      followers: {
-        create: { userId },
-      },
-    },
-    include: {
-      festival: { select: { id: true, slug: true, name: true } },
-    },
-  });
-
-  return edition;
 }
 
 /**
@@ -325,61 +344,78 @@ export async function createFestivalEdition(
   await assertFestivalCreatorIsAdmin(userId, db);
   const input = createFestivalEditionSchema.parse(rawInput);
 
-  const brand = await db.festival.findUnique({ where: { id: input.festivalId } });
-  if (!brand) {
-    throw new DomainError("Festival no encontrado");
-  }
-
-  const existingEdition = await db.festivalEdition.findUnique({
-    where: { festivalId_year: { festivalId: brand.id, year: input.year } },
-  });
-  if (existingEdition) {
-    throw new DomainError(`La edición ${brand.name} ${input.year} ya existe en el catálogo`);
-  }
-
   const cleanedSourceUrl = input.lineupSourceUrl?.trim() || null;
   if (cleanedSourceUrl) {
     validateLineupSourceUrl(cleanedSourceUrl);
   }
 
-  const hasCustomLocation = Boolean(input.location?.trim());
-  const editionSlug = await generateUniqueEditionSlug(brand.name, input.year, db);
+  try {
+    return await db.$transaction(async (tx) => {
+      const brand = await tx.festival.findUnique({ where: { id: input.festivalId } });
+      if (!brand) {
+        throw new DomainError("Festival no encontrado");
+      }
 
-  return db.festivalEdition.create({
-    data: {
-      festivalId: brand.id,
-      slug: editionSlug,
-      year: input.year,
-      location: hasCustomLocation ? (input.location ?? null) : brand.location,
-      locationProvince: hasCustomLocation
-        ? (input.locationProvince ?? null)
-        : brand.locationProvince,
-      locationRegion: hasCustomLocation ? (input.locationRegion ?? null) : brand.locationRegion,
-      locationCountry: hasCustomLocation ? (input.locationCountry ?? null) : brand.locationCountry,
-      locationCountryCode: hasCustomLocation
-        ? (input.locationCountryCode ?? null)
-        : brand.locationCountryCode,
-      locationLatitude: hasCustomLocation
-        ? (input.locationLatitude ?? null)
-        : brand.locationLatitude,
-      locationLongitude: hasCustomLocation
-        ? (input.locationLongitude ?? null)
-        : brand.locationLongitude,
-      locationPlaceId: hasCustomLocation ? (input.locationPlaceId ?? null) : brand.locationPlaceId,
-      startDate: input.startDate ?? null,
-      endDate: input.endDate ?? null,
-      lineupSourceUrl: cleanedSourceUrl,
-      autoSyncEnabled: cleanedSourceUrl ? (input.autoSyncEnabled ?? false) : false,
-      syncIntervalHours: input.syncIntervalHours ?? 24,
-      createdById: userId,
-      followers: {
-        create: { userId },
-      },
-    },
-    include: {
-      festival: { select: { id: true, slug: true, name: true } },
-    },
-  });
+      const existingEdition = await tx.festivalEdition.findUnique({
+        where: { festivalId_year: { festivalId: brand.id, year: input.year } },
+      });
+      if (existingEdition) {
+        throw new DomainError(`La edición ${brand.name} ${input.year} ya existe en el catálogo`);
+      }
+
+      const hasCustomLocation = Boolean(input.location?.trim());
+      const editionSlug = await generateUniqueEditionSlug(
+        brand.name,
+        input.year,
+        tx as unknown as PrismaClient,
+      );
+
+      return tx.festivalEdition.create({
+        data: {
+          festivalId: brand.id,
+          slug: editionSlug,
+          year: input.year,
+          location: hasCustomLocation ? (input.location ?? null) : brand.location,
+          locationProvince: hasCustomLocation
+            ? (input.locationProvince ?? null)
+            : brand.locationProvince,
+          locationRegion: hasCustomLocation ? (input.locationRegion ?? null) : brand.locationRegion,
+          locationCountry: hasCustomLocation
+            ? (input.locationCountry ?? null)
+            : brand.locationCountry,
+          locationCountryCode: hasCustomLocation
+            ? (input.locationCountryCode ?? null)
+            : brand.locationCountryCode,
+          locationLatitude: hasCustomLocation
+            ? (input.locationLatitude ?? null)
+            : brand.locationLatitude,
+          locationLongitude: hasCustomLocation
+            ? (input.locationLongitude ?? null)
+            : brand.locationLongitude,
+          locationPlaceId: hasCustomLocation
+            ? (input.locationPlaceId ?? null)
+            : brand.locationPlaceId,
+          startDate: input.startDate ?? null,
+          endDate: input.endDate ?? null,
+          lineupSourceUrl: cleanedSourceUrl,
+          autoSyncEnabled: cleanedSourceUrl ? (input.autoSyncEnabled ?? false) : false,
+          syncIntervalHours: input.syncIntervalHours ?? 24,
+          createdById: userId,
+          followers: {
+            create: { userId },
+          },
+        },
+        include: {
+          festival: { select: { id: true, slug: true, name: true } },
+        },
+      });
+    });
+  } catch (err: unknown) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      throw new DomainError(`La edición para el año ${input.year} ya existe en el catálogo`);
+    }
+    throw err;
+  }
 }
 
 export async function updateFestival(
@@ -473,21 +509,25 @@ export async function deleteFestivalEdition(
   editionId: string,
   db: PrismaClient = getDb(),
 ): Promise<void> {
-  const edition = await db.festivalEdition.findUnique({
-    where: { id: editionId },
-    select: { id: true, festivalId: true },
+  await db.$transaction(async (tx) => {
+    const edition = await tx.festivalEdition.findUnique({
+      where: { id: editionId },
+      select: { id: true, festivalId: true },
+    });
+    if (!edition) {
+      throw new DomainError("Edición de festival no encontrada");
+    }
+
+    await tx.festivalEdition.delete({ where: { id: editionId } });
+
+    // Atomically clean up parent brand only if it still has zero editions
+    await tx.festival.deleteMany({
+      where: {
+        id: edition.festivalId,
+        editions: { none: {} },
+      },
+    });
   });
-  if (!edition) {
-    throw new DomainError("Edición de festival no encontrada");
-  }
-
-  await db.festivalEdition.delete({ where: { id: editionId } });
-
-  // Clean up parent brand if it has no remaining editions
-  const remaining = await db.festivalEdition.count({ where: { festivalId: edition.festivalId } });
-  if (remaining === 0) {
-    await db.festival.delete({ where: { id: edition.festivalId } }).catch(() => undefined);
-  }
 }
 
 export async function deleteFestivalBrand(
@@ -504,27 +544,85 @@ export async function deleteFestivalBrand(
   await db.festival.delete({ where: { id: festivalId } });
 }
 
-export async function listHomeArtists(userId: string, db: PrismaClient = getDb()) {
-  // Fetch artists appearing in this user's followed editions along with this user's states
-  const myEditions = await db.userFestivalEdition.findMany({
-    where: { userId },
-    select: { editionId: true },
-  });
-  const editionIds = myEditions.map((m) => m.editionId);
+const HOME_ARTISTS_LIMIT = 6;
+
+const homeArtistStateSelect = {
+  artistId: true,
+  rating: true,
+  status: true,
+  notes: true,
+  updatedAt: true,
+} as const;
+
+/**
+ * Builds the "up next" queue and "recently rated" lists for the home screens using bounded
+ * queries: each candidate list is capped at HOME_ARTISTS_LIMIT in the database and only the
+ * winning artists (at most 2x the limit) are hydrated with their heavy edition includes.
+ */
+async function listHomeArtistsForEditions(
+  userId: string,
+  editionIds: ReadonlyArray<string>,
+  db: PrismaClient,
+) {
   if (editionIds.length === 0) {
     return { queue: [], recentlyRated: [] };
   }
 
-  const artists = await db.artist.findMany({
-    where: {
-      entries: {
-        some: {
-          entry: {
-            editionId: { in: editionIds },
-          },
-        },
+  const artistInEditions = {
+    entries: { some: { entry: { editionId: { in: [...editionIds] } } } },
+  };
+
+  const [listeningStates, pendingStates, implicitPendingArtists, ratedStates] = await Promise.all([
+    db.userArtistState.findMany({
+      where: { userId, status: "LISTENING", artist: artistInEditions },
+      orderBy: { updatedAt: "desc" },
+      take: HOME_ARTISTS_LIMIT,
+      select: homeArtistStateSelect,
+    }),
+    db.userArtistState.findMany({
+      where: { userId, status: "PENDING", artist: artistInEditions },
+      orderBy: { updatedAt: "desc" },
+      take: HOME_ARTISTS_LIMIT,
+      select: homeArtistStateSelect,
+    }),
+    // Artists without a state row behave as implicit PENDING, ordered by artist.updatedAt
+    db.artist.findMany({
+      where: { ...artistInEditions, userStates: { none: { userId } } },
+      orderBy: { updatedAt: "desc" },
+      take: HOME_ARTISTS_LIMIT,
+      select: { id: true, updatedAt: true },
+    }),
+    db.userArtistState.findMany({
+      where: {
+        userId,
+        rating: { not: null },
+        status: { not: "DISCARDED" },
+        artist: artistInEditions,
       },
-    },
+      orderBy: { updatedAt: "desc" },
+      take: HOME_ARTISTS_LIMIT,
+      select: homeArtistStateSelect,
+    }),
+  ]);
+
+  const pendingMerged = [
+    ...pendingStates.map((s) => ({ artistId: s.artistId, at: s.updatedAt })),
+    ...implicitPendingArtists.map((a) => ({ artistId: a.id, at: a.updatedAt })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+
+  const queueIds = [
+    ...listeningStates.map((s) => s.artistId),
+    ...pendingMerged.map((p) => p.artistId),
+  ].slice(0, HOME_ARTISTS_LIMIT);
+  const ratedIds = ratedStates.map((s) => s.artistId);
+
+  const winnerIds = [...new Set([...queueIds, ...ratedIds])];
+  if (winnerIds.length === 0) {
+    return { queue: [], recentlyRated: [] };
+  }
+
+  const artists = await db.artist.findMany({
+    where: { id: { in: winnerIds } },
     include: {
       userStates: {
         where: { userId },
@@ -532,7 +630,7 @@ export async function listHomeArtists(userId: string, db: PrismaClient = getDb()
       },
       entries: {
         where: {
-          entry: { editionId: { in: editionIds } },
+          entry: { editionId: { in: [...editionIds] } },
         },
         take: 1,
         orderBy: { entry: { edition: { year: "desc" } } },
@@ -550,8 +648,11 @@ export async function listHomeArtists(userId: string, db: PrismaClient = getDb()
       },
     },
   });
+  const artistsById = new Map(artists.map((artist) => [artist.id, artist]));
 
-  const hydrated = artists.map((artist) => {
+  const hydrate = (artistId: string) => {
+    const artist = artistsById.get(artistId);
+    if (!artist) return null;
     const state = artist.userStates[0];
     return {
       id: artist.id,
@@ -563,24 +664,24 @@ export async function listHomeArtists(userId: string, db: PrismaClient = getDb()
       stateUpdatedAt: state?.updatedAt ?? artist.updatedAt,
       edition: artist.entries[0]?.entry.edition ?? null,
     };
+  };
+
+  return {
+    queue: queueIds.map(hydrate).filter((a) => a !== null),
+    recentlyRated: ratedIds.map(hydrate).filter((a) => a !== null),
+  };
+}
+
+export async function listHomeArtists(userId: string, db: PrismaClient = getDb()) {
+  const myEditions = await db.userFestivalEdition.findMany({
+    where: { userId },
+    select: { editionId: true },
   });
-
-  const queue = hydrated
-    .filter((a) => a.status === "LISTENING" || a.status === "PENDING")
-    .sort((a, b) => {
-      if (a.status !== b.status) {
-        return a.status === "LISTENING" ? -1 : 1;
-      }
-      return b.stateUpdatedAt.getTime() - a.stateUpdatedAt.getTime();
-    })
-    .slice(0, 6);
-
-  const recentlyRated = hydrated
-    .filter((a) => a.rating !== null && a.status !== "DISCARDED")
-    .sort((a, b) => b.stateUpdatedAt.getTime() - a.stateUpdatedAt.getTime())
-    .slice(0, 6);
-
-  return { queue, recentlyRated };
+  return listHomeArtistsForEditions(
+    userId,
+    myEditions.map((m) => m.editionId),
+    db,
+  );
 }
 
 export async function listEditionHomeArtists(
@@ -588,65 +689,5 @@ export async function listEditionHomeArtists(
   editionId: string,
   db: PrismaClient = getDb(),
 ) {
-  const artists = await db.artist.findMany({
-    where: {
-      entries: {
-        some: {
-          entry: { editionId },
-        },
-      },
-    },
-    include: {
-      userStates: {
-        where: { userId },
-        take: 1,
-      },
-      entries: {
-        where: { entry: { editionId } },
-        take: 1,
-        include: {
-          entry: {
-            include: {
-              edition: {
-                include: {
-                  festival: { select: { slug: true, name: true } },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  const hydrated = artists.map((artist) => {
-    const state = artist.userStates[0];
-    return {
-      id: artist.id,
-      name: artist.name,
-      imagePath: artist.imagePath,
-      rating: state?.rating ?? null,
-      status: state?.status ?? ("PENDING" as const),
-      notes: state?.notes ?? "",
-      stateUpdatedAt: state?.updatedAt ?? artist.updatedAt,
-      edition: artist.entries[0]?.entry.edition ?? null,
-    };
-  });
-
-  const queue = hydrated
-    .filter((a) => a.status === "LISTENING" || a.status === "PENDING")
-    .sort((a, b) => {
-      if (a.status !== b.status) {
-        return a.status === "LISTENING" ? -1 : 1;
-      }
-      return b.stateUpdatedAt.getTime() - a.stateUpdatedAt.getTime();
-    })
-    .slice(0, 6);
-
-  const recentlyRated = hydrated
-    .filter((a) => a.rating !== null && a.status !== "DISCARDED")
-    .sort((a, b) => b.stateUpdatedAt.getTime() - a.stateUpdatedAt.getTime())
-    .slice(0, 6);
-
-  return { queue, recentlyRated };
+  return listHomeArtistsForEditions(userId, [editionId], db);
 }
