@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { fetchAndExtractFestivalLineup, isPrivateIpAddress } from "@/server/clients/lineup-source";
+import {
+  assertPublicHostnameResolvesSafely,
+  fetchAndExtractFestivalLineup,
+  isPrivateIpAddress,
+  validateLineupSourceUrl,
+} from "@/server/clients/lineup-source";
 import { cleanEnvString, isBootstrapAdminConfigured, readBootstrapAdminEnv } from "@/server/env";
 import { updateEntrySchedule } from "@/server/services/entries";
 
@@ -144,11 +150,47 @@ describe("unit: security hardening", () => {
     expect(isPrivateIpAddress("172.16.4.1")).toBe(true);
     expect(isPrivateIpAddress("192.168.1.20")).toBe(true);
     expect(isPrivateIpAddress("169.254.169.254")).toBe(true);
+    expect(isPrivateIpAddress("::")).toBe(true);
     expect(isPrivateIpAddress("::1")).toBe(true);
     expect(isPrivateIpAddress("::ffff:127.0.0.1")).toBe(true);
+    expect(isPrivateIpAddress("64:ff9b::1")).toBe(true);
+    expect(isPrivateIpAddress("2002:c0a8:101::1")).toBe(true);
+    expect(isPrivateIpAddress("fd12::1")).toBe(true);
     expect(isPrivateIpAddress("fe80::1")).toBe(true);
+    expect(isPrivateIpAddress("ff02::1")).toBe(true);
     expect(isPrivateIpAddress("8.8.8.8")).toBe(false);
     expect(isPrivateIpAddress("1.1.1.1")).toBe(false);
+
+    expect(() => validateLineupSourceUrl("https://user:pass@example.com/lineup")).toThrow(
+      DomainError,
+    );
+    expect(() => validateLineupSourceUrl("https://example.com:8443/lineup")).toThrow(DomainError);
+    expect(() => validateLineupSourceUrl("https://localhost./lineup")).toThrow(DomainError);
+
+    type LookupFn = NonNullable<Parameters<typeof assertPublicHostnameResolvesSafely>[1]>;
+
+    await expect(
+      assertPublicHostnameResolvesSafely(
+        "rebind.example.com",
+        vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]) as unknown as LookupFn,
+      ),
+    ).rejects.toBeInstanceOf(DomainError);
+
+    await expect(
+      assertPublicHostnameResolvesSafely(
+        "broken.example.com",
+        vi.fn(async () => {
+          throw new Error("ENOTFOUND");
+        }) as unknown as LookupFn,
+      ),
+    ).rejects.toBeInstanceOf(DomainError);
+
+    await expect(
+      assertPublicHostnameResolvesSafely(
+        "public.example.com",
+        vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]) as unknown as LookupFn,
+      ),
+    ).resolves.toBeUndefined();
 
     const redirectFetch = vi.fn(
       async () =>
@@ -167,6 +209,15 @@ describe("unit: security hardening", () => {
       }),
     ).rejects.toBeInstanceOf(DomainError);
     expect(redirectFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sanitizes auth redirect paths against open redirects and control chars", () => {
+    expect(sanitizeNextPath("/festivals/rewire/2027?q=a")).toBe("/festivals/rewire/2027?q=a");
+    expect(sanitizeNextPath("//evil.com")).toBe("/");
+    expect(sanitizeNextPath("/\\evil.com")).toBe("/");
+    expect(sanitizeNextPath("https://evil.com")).toBe("/");
+    expect(sanitizeNextPath("/ok\r\nSet-Cookie:x")).toBe("/");
+    expect(sanitizeNextPath(null)).toBe("/");
   });
 
   it("strips accidental quotes from env strings and detects bootstrap admin config", () => {

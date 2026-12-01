@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { DomainError } from "@/domain/errors";
+import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
+import { cleanEnvString } from "@/server/env";
 
 export { toMediaApiUrl } from "@/domain/media-url";
 
@@ -31,7 +33,9 @@ const EXT_TO_MIME: Record<string, string> = {
 
 export function getMediaRootDir(overrideDir?: string): string {
   return path.resolve(
-    /* turbopackIgnore: true */ overrideDir ?? process.env.MEDIA_DIR ?? "./data/media",
+    /* turbopackIgnore: true */ overrideDir ??
+      cleanEnvString(process.env.MEDIA_DIR) ??
+      "./data/media",
   );
 }
 
@@ -39,11 +43,13 @@ export function isVercelBlobEnabled(overrideMediaDir?: string): boolean {
   if (overrideMediaDir?.trim()) {
     return false;
   }
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim());
+  return Boolean(
+    cleanEnvString(process.env.BLOB_READ_WRITE_TOKEN) || cleanEnvString(process.env.BLOB_STORE_ID),
+  );
 }
 
 export function getVercelBlobAccess(): "private" | "public" {
-  return process.env.BLOB_ACCESS?.trim().toLowerCase() === "public" ? "public" : "private";
+  return cleanEnvString(process.env.BLOB_ACCESS)?.toLowerCase() === "public" ? "public" : "private";
 }
 
 function toNormalizedMediaKey(safeAbsolutePath: string, overrideDir?: string): string {
@@ -212,22 +218,71 @@ export interface DownloadMediaOptions {
  * `immutable` HTTP cache of `/api/media` never serves a stale photo after a re-sync.
  * Returns the relative path (e.g. `artists/art_1-3f9a0c1b2d.jpg`) or `null` on failure.
  */
+async function readLimitedImageBuffer(response: Response): Promise<Buffer | null> {
+  if (!response.body) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return buffer.byteLength > 0 && buffer.byteLength <= MAX_IMAGE_BYTES ? buffer : null;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value) {
+        continue;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_IMAGE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return totalBytes > 0 ? Buffer.concat(chunks, totalBytes) : null;
+}
+
 export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promise<string | null> {
   const { url, bucket, baseName, mediaDir, timeoutMs = 10_000, fetchImpl = fetch } = options;
 
-  if (!URL.canParse(url) || !/^https?:\/\//i.test(url)) {
-    return null;
-  }
-
   try {
-    const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        Accept: "image/jpeg,image/png,image/webp,image/*",
-      },
-    });
+    let currentUrl = validateLineupSourceUrl(url).toString();
+    let response: Response | null = null;
+    const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
-    if (!response.ok) {
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const parsed = validateLineupSourceUrl(currentUrl);
+      const attempt = await fetchImpl(parsed.toString(), {
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
+        headers: {
+          Accept: "image/jpeg,image/png,image/webp,image/*",
+        },
+      });
+
+      if (redirectStatuses.has(attempt.status)) {
+        const location = attempt.headers.get("location");
+        if (!location || hop === 3) {
+          return null;
+        }
+        currentUrl = validateLineupSourceUrl(new URL(location, parsed).toString()).toString();
+        continue;
+      }
+
+      response = attempt;
+      break;
+    }
+
+    if (!response?.ok) {
       return null;
     }
 
@@ -243,8 +298,8 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
       return null;
     }
 
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_IMAGE_BYTES) {
+    const buffer = await readLimitedImageBuffer(response);
+    if (!buffer) {
       return null;
     }
 

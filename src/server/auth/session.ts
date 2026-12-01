@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { PrismaClient, UserRole } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
+import { cleanEnvString } from "@/server/env";
 
 export const SESSION_COOKIE_NAME = "kue_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -24,10 +25,11 @@ export function generateSessionToken(): string {
 }
 
 export function shouldUseSecureCookie(): boolean {
-  if (process.env.COOKIE_SECURE === "false") {
+  const raw = cleanEnvString(process.env.COOKIE_SECURE)?.toLowerCase();
+  if (raw === "false") {
     return false;
   }
-  if (process.env.COOKIE_SECURE === "true") {
+  if (raw === "true") {
     return true;
   }
   return process.env.NODE_ENV === "production";

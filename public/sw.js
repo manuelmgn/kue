@@ -37,14 +37,17 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Never cache authentication, admin, or private social/notification routes
+  // Never cache authentication, admin, settings, editing, or private social/notification routes
   if (
     url.pathname === "/login" ||
     url.pathname === "/register" ||
     url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/settings") ||
     url.pathname.startsWith("/social") ||
     url.pathname.startsWith("/notifications") ||
     url.pathname.startsWith("/u/") ||
+    url.pathname.endsWith("/editar") ||
+    url.pathname.endsWith("/comparativa") ||
     url.pathname.startsWith("/api/profile/") ||
     url.pathname.startsWith("/api/notifications")
   ) {

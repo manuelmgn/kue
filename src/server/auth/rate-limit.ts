@@ -60,6 +60,17 @@ export class SlidingWindowRateLimiter {
           this.buckets.delete(k);
         }
       }
+      if (this.buckets.size > 10_000) {
+        const overflow = this.buckets.size - 10_000;
+        let removed = 0;
+        for (const keyToEvict of this.buckets.keys()) {
+          this.buckets.delete(keyToEvict);
+          removed += 1;
+          if (removed >= overflow) {
+            break;
+          }
+        }
+      }
     }
   }
 
@@ -70,15 +81,22 @@ export class SlidingWindowRateLimiter {
 
 const globalForAuthLimiter = globalThis as typeof globalThis & {
   kueLoginLimiter?: SlidingWindowRateLimiter;
+  kueAccountLoginLimiter?: SlidingWindowRateLimiter;
   kueRegisterLimiter?: SlidingWindowRateLimiter;
   kueAvatarLimiter?: SlidingWindowRateLimiter;
   kueFriendActionLimiter?: SlidingWindowRateLimiter;
 };
 
 export function getLoginRateLimiter(): SlidingWindowRateLimiter {
-  // 8 failed attempts per 15 minutes
+  // 8 failed attempts per 15 minutes (per IP + account/IP)
   globalForAuthLimiter.kueLoginLimiter ??= new SlidingWindowRateLimiter(8, 15 * 60 * 1000);
   return globalForAuthLimiter.kueLoginLimiter;
+}
+
+export function getAccountLoginRateLimiter(): SlidingWindowRateLimiter {
+  // 20 failed attempts per 15 minutes per account regardless of IP
+  globalForAuthLimiter.kueAccountLoginLimiter ??= new SlidingWindowRateLimiter(20, 15 * 60 * 1000);
+  return globalForAuthLimiter.kueAccountLoginLimiter;
 }
 
 export function getRegisterRateLimiter(): SlidingWindowRateLimiter {
@@ -88,7 +106,7 @@ export function getRegisterRateLimiter(): SlidingWindowRateLimiter {
 }
 
 export function getAvatarUploadRateLimiter(): SlidingWindowRateLimiter {
-  // 6 avatar uploads per 15 minutes per user/IP
+  // 6 avatar uploads per 15 minutes per user
   globalForAuthLimiter.kueAvatarLimiter ??= new SlidingWindowRateLimiter(6, 15 * 60 * 1000);
   return globalForAuthLimiter.kueAvatarLimiter;
 }
@@ -99,13 +117,22 @@ export function getFriendActionRateLimiter(): SlidingWindowRateLimiter {
   return globalForAuthLimiter.kueFriendActionLimiter;
 }
 
-export function extractClientIp(headerStore: { get(name: string): string | null }): string {
-  const forwarded = headerStore.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) {
-      return first;
-    }
+function pickRightmostIp(headerValue: string | null): string | null {
+  if (!headerValue) {
+    return null;
   }
-  return headerStore.get("x-real-ip")?.trim() || "local";
+  const parts = headerValue
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.at(-1) ?? null;
+}
+
+export function extractClientIp(headerStore: { get(name: string): string | null }): string {
+  return (
+    pickRightmostIp(headerStore.get("x-vercel-forwarded-for")) ??
+    headerStore.get("x-real-ip")?.trim() ??
+    pickRightmostIp(headerStore.get("x-forwarded-for")) ??
+    "local"
+  );
 }
