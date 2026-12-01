@@ -16,10 +16,19 @@ import {
   adminUpdateEditionAction,
   adminUpdateFestivalAction,
 } from "@/actions/admin-actions";
+import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
+import {
+  type EditableSocialLinkRow,
+  FestivalSocialLinksField,
+  getSocialTypeLabel,
+  toEditableSocialLinkRows,
+  validateEditableSocialLinkRows,
+} from "@/components/features/FestivalSocialLinksField";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { CatalogEditionItemDTO, CatalogFestivalDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { festivalEditPath } from "@/domain/festival-routes";
+import { toMediaApiUrl } from "@/domain/media-url";
 import {
   INVITATION_DEFAULT_DURATION,
   INVITATION_DEFAULT_MAX_USES,
@@ -95,6 +104,9 @@ export function AdminDashboardView({
   const [festLocationQuery, setFestLocationQuery] = useState("");
   const [festSelectedPlace, setFestSelectedPlace] = useState<PlaceCandidate | null>(null);
   const [festLocationInvalid, setFestLocationInvalid] = useState(false);
+  const [festSocialRows, setFestSocialRows] = useState<EditableSocialLinkRow[]>([]);
+  const [festPendingLogoFile, setFestPendingLogoFile] = useState<File | null>(null);
+  const [festRemoveLogo, setFestRemoveLogo] = useState(false);
 
   const [editingEditionId, setEditingEditionId] = useState<string | null>(null);
   const [edYearDraft, setEdYearDraft] = useState("");
@@ -399,6 +411,9 @@ export function AdminDashboardView({
           }
         : null,
     );
+    setFestSocialRows(toEditableSocialLinkRows(festival.socialLinks));
+    setFestPendingLogoFile(null);
+    setFestRemoveLogo(false);
   };
 
   const handleUpdateFestival = async (
@@ -412,6 +427,12 @@ export function AdminDashboardView({
     if (festLocationQuery.trim().length > 0 && !festSelectedPlace) {
       setFestLocationInvalid(true);
       setError(dict.importer.locationInvalidError);
+      return;
+    }
+
+    const validatedSocial = validateEditableSocialLinkRows(festSocialRows);
+    if (!validatedSocial.ok) {
+      setError(dict.catalog.socialUrlInvalidError);
       return;
     }
 
@@ -436,11 +457,29 @@ export function AdminDashboardView({
             : hasLocation
               ? festival.locationPlaceId
               : null,
+        socialLinks: validatedSocial.links,
       });
 
       if (!res.ok) {
         setError(res.error);
         return;
+      }
+
+      let finalLogoPath = res.data.logoPath;
+      let logoWarning: string | null = null;
+      if (festPendingLogoFile || festRemoveLogo) {
+        const logoSync = await syncFestivalLogoUpload({
+          festivalId: festival.id,
+          pendingFile: festPendingLogoFile,
+          removeExisting: festRemoveLogo,
+          tooLargeMessage: dict.profile.avatarTooLargeError,
+          fallbackErrorMessage: dict.errors.updateFestival,
+        });
+        if (logoSync.ok) {
+          finalLogoPath = logoSync.logoPath;
+        } else {
+          logoWarning = dict.catalog.logoUploadWarning(logoSync.error);
+        }
       }
 
       setCatalog((prev) =>
@@ -458,13 +497,17 @@ export function AdminDashboardView({
                   locationLatitude: res.data.locationLatitude,
                   locationLongitude: res.data.locationLongitude,
                   locationPlaceId: res.data.locationPlaceId,
+                  logoPath: finalLogoPath,
+                  socialLinks: res.data.socialLinks,
                 }
               : f,
           )
           .sort((a, b) => a.name.localeCompare(b.name)),
       );
       setEditingFestivalId(null);
-      setNotice(dict.admin.festivalUpdated);
+      setFestPendingLogoFile(null);
+      setFestRemoveLogo(false);
+      setNotice(logoWarning ?? dict.admin.festivalUpdated);
       router.refresh();
     } catch {
       setError(dict.common.unexpectedError);
@@ -1268,15 +1311,42 @@ export function AdminDashboardView({
                     return (
                       <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
-                              {festival.name}
-                            </div>
-                            {festival.location ? (
-                              <div className="font-serif text-base italic text-ink-muted">
-                                {festival.location}
+                          <div className="flex items-center gap-3">
+                            {festival.logoPath ? (
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-surface p-1">
+                                {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                                <img
+                                  src={toMediaApiUrl(festival.logoPath) ?? undefined}
+                                  alt=""
+                                  className="max-h-full max-w-full object-contain"
+                                />
                               </div>
                             ) : null}
+                            <div>
+                              <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
+                                {festival.name}
+                              </div>
+                              {festival.location ? (
+                                <div className="font-serif text-base italic text-ink-muted">
+                                  {festival.location}
+                                </div>
+                              ) : null}
+                              {festival.socialLinks && festival.socialLinks.length > 0 ? (
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {festival.socialLinks.map((link) => (
+                                    <a
+                                      key={`${link.type}-${link.url}`}
+                                      href={link.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center border border-line bg-surface px-2 py-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
+                                    >
+                                      {getSocialTypeLabel(link.type, dict)} ↗
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <HairlineButton
@@ -1351,6 +1421,31 @@ export function AdminDashboardView({
                                     setFestSelectedPlace(place);
                                     setFestLocationInvalid(false);
                                   }}
+                                />
+                              </div>
+
+                              <div className="flex flex-col gap-4 sm:col-span-2">
+                                <FestivalLogoField
+                                  existingLogoPath={festival.logoPath ?? null}
+                                  pendingFile={festPendingLogoFile}
+                                  markedForRemoval={festRemoveLogo}
+                                  disabled={busyKey === `edit-fest-${festival.id}`}
+                                  onSelectFile={(file) => {
+                                    setFestPendingLogoFile(file);
+                                    setFestRemoveLogo(false);
+                                  }}
+                                  onClearLogo={() => {
+                                    if (festPendingLogoFile) {
+                                      setFestPendingLogoFile(null);
+                                    } else {
+                                      setFestRemoveLogo(true);
+                                    }
+                                  }}
+                                />
+
+                                <FestivalSocialLinksField
+                                  rows={festSocialRows}
+                                  onChange={setFestSocialRows}
                                 />
                               </div>
                             </div>

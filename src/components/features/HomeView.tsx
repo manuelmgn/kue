@@ -123,14 +123,26 @@ export function HomeView({
                     ) : null}
                   </div>
 
-                  <div
-                    className={`mt-2 font-display font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-ink ${
-                      isClosest
-                        ? "text-[clamp(1.75rem,3.6vw,2.75rem)]"
-                        : "text-[clamp(1.45rem,2.6vw,2rem)]"
-                    }`}
-                  >
-                    {fest.name} {fest.year}
+                  <div className="mt-2 flex items-center gap-3">
+                    {fest.logoPath ? (
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
+                        {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                        <img
+                          src={toMediaApiUrl(fest.logoPath) ?? undefined}
+                          alt=""
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+                    ) : null}
+                    <div
+                      className={`font-display font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-ink ${
+                        isClosest
+                          ? "text-[clamp(1.75rem,3.6vw,2.75rem)]"
+                          : "text-[clamp(1.45rem,2.6vw,2rem)]"
+                      }`}
+                    >
+                      {fest.name} {fest.year}
+                    </div>
                   </div>
 
                   <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">

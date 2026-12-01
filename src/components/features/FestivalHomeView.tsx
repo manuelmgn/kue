@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
+import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
 import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
@@ -134,12 +135,24 @@ export function FestivalHomeView({
           </div>
         </div>
 
-        <h1
-          data-festival-heading
-          className="mt-2 font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]"
-        >
-          {festival.name} {festival.year}
-        </h1>
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          {festival.logoPath ? (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-line bg-surface p-1.5 sm:h-18 sm:w-18">
+              {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+              <img
+                src={toMediaApiUrl(festival.logoPath) ?? undefined}
+                alt={festival.name}
+                className="max-h-full max-w-full object-contain"
+              />
+            </div>
+          ) : null}
+          <h1
+            data-festival-heading
+            className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]"
+          >
+            {festival.name} {festival.year}
+          </h1>
+        </div>
 
         {addError ? (
           <p
@@ -162,33 +175,49 @@ export function FestivalHomeView({
             </span>
           </div>
 
-          {/* Official Website & Social Links (prepared for automatic population) */}
-          <div className="grid w-full grid-cols-3 border border-line bg-surface font-mono text-[0.66rem] uppercase tracking-[0.04em] sm:inline-flex sm:w-auto sm:text-[0.68rem] sm:tracking-[0.06em]">
-            <a
-              href={externalLinks.officialWeb}
-              target="_blank"
-              rel="noreferrer"
-              className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-            >
-              {dict.festivalHome.officialWeb}
-            </a>
-            <a
-              href={externalLinks.instagram}
-              target="_blank"
-              rel="noreferrer"
-              className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-            >
-              {dict.festivalHome.instagram}
-            </a>
-            <a
-              href={externalLinks.youtube}
-              target="_blank"
-              rel="noreferrer"
-              className="flex min-w-0 items-center justify-center truncate px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-            >
-              {dict.festivalHome.youtube}
-            </a>
-          </div>
+          {/* Official Website & Social Links */}
+          {festival.socialLinks && festival.socialLinks.length > 0 ? (
+            <div className="flex flex-wrap border border-line bg-surface font-mono text-[0.66rem] uppercase tracking-[0.04em] sm:text-[0.68rem] sm:tracking-[0.06em]">
+              {festival.socialLinks.map((link) => (
+                <a
+                  key={`${link.type}-${link.url}`}
+                  href={link.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex min-w-0 items-center justify-center truncate border-r border-line px-2.5 py-2 text-ink transition-colors last:border-r-0 hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
+                >
+                  {getSocialTypeLabel(link.type, dict)} ↗
+                </a>
+              ))}
+            </div>
+          ) : (
+            <div className="grid w-full grid-cols-3 border border-line bg-surface font-mono text-[0.66rem] uppercase tracking-[0.04em] sm:inline-flex sm:w-auto sm:text-[0.68rem] sm:tracking-[0.06em]">
+              <a
+                href={externalLinks.officialWeb}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
+              >
+                {dict.festivalHome.officialWeb}
+              </a>
+              <a
+                href={externalLinks.instagram}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
+              >
+                {dict.festivalHome.instagram}
+              </a>
+              <a
+                href={externalLinks.youtube}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-w-0 items-center justify-center truncate px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
+              >
+                {dict.festivalHome.youtube}
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-2.5">

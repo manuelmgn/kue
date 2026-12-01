@@ -10,6 +10,14 @@ import {
   createFestivalEditionAction,
   removeEditionFromMyFestivalsAction,
 } from "@/actions/festival-actions";
+import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
+import {
+  type EditableSocialLinkRow,
+  FestivalSocialLinksField,
+  getSocialTypeLabel,
+  toEditableSocialLinkRows,
+  validateEditableSocialLinkRows,
+} from "@/components/features/FestivalSocialLinksField";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type {
   CatalogEditionItemDTO,
@@ -20,6 +28,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { festivalEditPath, festivalHomePath } from "@/domain/festival-routes";
+import { toMediaApiUrl } from "@/domain/media-url";
 import type { PlaceCandidate } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
@@ -88,6 +97,7 @@ interface GroupedFestival {
   festivalId: string;
   name: string;
   location: string | null;
+  logoPath?: string | null | undefined;
   editions: FestivalArchiveItemDTO[];
 }
 
@@ -102,6 +112,7 @@ function groupByFestival(items: FestivalArchiveItemDTO[]): GroupedFestival[] {
         festivalId: item.festivalId,
         name: item.name,
         location: item.location,
+        logoPath: item.logoPath,
         editions: [item],
       });
     }
@@ -148,6 +159,9 @@ export function FestivalsView({
   const [endDate, setEndDate] = useState("");
   const [lineupSourceUrl, setLineupSourceUrl] = useState("");
   const [syncSchedule, setSyncSchedule] = useState<"once" | "12" | "24" | "168">("24");
+  const [socialRows, setSocialRows] = useState<EditableSocialLinkRow[]>([]);
+  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [removeExistingLogo, setRemoveExistingLogo] = useState(false);
   const [creating, setCreating] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +177,9 @@ export function FestivalsView({
     setEndDate("");
     setLineupSourceUrl("");
     setSyncSchedule("24");
+    setSocialRows([]);
+    setPendingLogoFile(null);
+    setRemoveExistingLogo(false);
     setError(null);
   };
 
@@ -206,6 +223,7 @@ export function FestivalsView({
         longitude: brand.locationLongitude ?? 0,
       });
     }
+    setSocialRows(toEditableSocialLinkRows(brand.socialLinks));
     setPanelMode("edit-festival");
   };
 
@@ -256,6 +274,12 @@ export function FestivalsView({
     setSavingEdit(true);
     try {
       if (panelMode === "edit-festival") {
+        const validatedSocial = validateEditableSocialLinkRows(socialRows);
+        if (!validatedSocial.ok) {
+          setError(dict.catalog.socialUrlInvalidError);
+          return;
+        }
+
         const isSavedPlaceholder = selectedPlace?.placeId === `saved-brand-${targetBrand.id}`;
         const res = await adminUpdateFestivalAction({
           festivalId: targetBrand.id,
@@ -273,11 +297,30 @@ export function FestivalsView({
               : hasLocation
                 ? targetBrand.locationPlaceId
                 : null,
+          socialLinks: validatedSocial.links,
         });
         if (!res.ok) {
           setError(res.error);
           return;
         }
+
+        let finalLogoPath = res.data.logoPath;
+        let logoWarning: string | null = null;
+        if (pendingLogoFile || removeExistingLogo) {
+          const logoSync = await syncFestivalLogoUpload({
+            festivalId: targetBrand.id,
+            pendingFile: pendingLogoFile,
+            removeExisting: removeExistingLogo,
+            tooLargeMessage: dict.profile.avatarTooLargeError,
+            fallbackErrorMessage: dict.errors.updateFestival,
+          });
+          if (logoSync.ok) {
+            finalLogoPath = logoSync.logoPath;
+          } else {
+            logoWarning = dict.catalog.logoUploadWarning(logoSync.error);
+          }
+        }
+
         setCatalog((prev) =>
           prev
             .map((b) =>
@@ -293,6 +336,8 @@ export function FestivalsView({
                     locationLatitude: res.data.locationLatitude,
                     locationLongitude: res.data.locationLongitude,
                     locationPlaceId: res.data.locationPlaceId,
+                    logoPath: finalLogoPath,
+                    socialLinks: res.data.socialLinks,
                   }
                 : b,
             )
@@ -300,10 +345,17 @@ export function FestivalsView({
         );
         setFestivals((prev) =>
           prev.map((item) =>
-            item.festivalId === targetBrand.id ? { ...item, name: res.data.name } : item,
+            item.festivalId === targetBrand.id
+              ? {
+                  ...item,
+                  name: res.data.name,
+                  logoPath: finalLogoPath,
+                  socialLinks: res.data.socialLinks,
+                }
+              : item,
           ),
         );
-        setCreateNotice(dict.admin.festivalUpdated);
+        setCreateNotice(logoWarning ?? dict.admin.festivalUpdated);
       } else if (panelMode === "edit-edition" && targetEdition) {
         const isSavedPlaceholder = selectedPlace?.placeId === `saved-edition-${targetEdition.id}`;
         const res = await adminUpdateEditionAction({
@@ -482,6 +534,12 @@ export function FestivalsView({
         return;
       }
 
+      const validatedSocial = validateEditableSocialLinkRows(socialRows);
+      if (!validatedSocial.ok) {
+        setError(dict.catalog.socialUrlInvalidError);
+        return;
+      }
+
       setCreating(true);
       try {
         const hasLocation = locationQuery.trim().length > 0 && selectedPlace !== null;
@@ -495,6 +553,7 @@ export function FestivalsView({
           locationLatitude: hasLocation ? selectedPlace.latitude : null,
           locationLongitude: hasLocation ? selectedPlace.longitude : null,
           locationPlaceId: hasLocation ? selectedPlace.placeId : null,
+          ...(validatedSocial.links.length > 0 ? { socialLinks: validatedSocial.links } : {}),
         });
 
         if (!res.ok) {
@@ -502,22 +561,39 @@ export function FestivalsView({
           return;
         }
 
+        let createdBrand: CatalogFestivalDTO = res.data;
+        let logoWarning: string | null = null;
+        if (pendingLogoFile) {
+          const logoSync = await syncFestivalLogoUpload({
+            festivalId: res.data.id,
+            pendingFile: pendingLogoFile,
+            removeExisting: false,
+            tooLargeMessage: dict.profile.avatarTooLargeError,
+            fallbackErrorMessage: dict.errors.updateFestival,
+          });
+          if (logoSync.ok) {
+            createdBrand = { ...createdBrand, logoPath: logoSync.logoPath };
+          } else {
+            logoWarning = dict.catalog.logoUploadWarning(logoSync.error);
+          }
+        }
+
         setCatalog((prev) =>
-          [...prev.filter((b) => b.id !== res.data.id), res.data].sort((a, b) =>
+          [...prev.filter((b) => b.id !== createdBrand.id), createdBrand].sort((a, b) =>
             a.name.localeCompare(b.name),
           ),
         );
         const trimmedSearch = catalogQuery.trim().toLowerCase();
         if (
           trimmedSearch &&
-          !res.data.name.toLowerCase().includes(trimmedSearch) &&
-          !(res.data.location?.toLowerCase().includes(trimmedSearch) ?? false)
+          !createdBrand.name.toLowerCase().includes(trimmedSearch) &&
+          !(createdBrand.location?.toLowerCase().includes(trimmedSearch) ?? false)
         ) {
           setCatalogQuery("");
         }
         setPanelMode("catalog");
         resetForm();
-        setCreateNotice(dict.catalog.festivalCreatedNotice(res.data.name));
+        setCreateNotice(logoWarning ?? dict.catalog.festivalCreatedNotice(createdBrand.name));
         router.refresh();
       } catch {
         setError(dict.common.unexpectedError);
@@ -564,6 +640,8 @@ export function FestivalsView({
         startDate: startDate || null,
         endDate: endDate || null,
         entriesCount: res.data.initialEntriesCount,
+        logoPath: targetBrand.logoPath ?? null,
+        socialLinks: targetBrand.socialLinks ?? [],
       };
       setFestivals((prev) => [createdItem, ...prev]);
 
@@ -658,21 +736,33 @@ export function FestivalsView({
                 >
                   <Link
                     href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
-                    className="min-w-0 flex-1"
+                    className="flex min-w-0 flex-1 items-start gap-3"
                   >
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
-                      <span>{String(groupIndex + 1).padStart(2, "0")}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formattedDates}</span>
-                    </div>
-                    <div className="mt-1 font-display text-[1.28rem] font-extrabold uppercase leading-tight tracking-[-0.02em] text-ink">
-                      {fest.name} {fest.year}
-                    </div>
-                    {fest.location ? (
-                      <p className="mt-0.5 font-serif text-[1.02rem] italic text-ink-muted">
-                        {fest.location}
-                      </p>
+                    {fest.logoPath ? (
+                      <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
+                        {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                        <img
+                          src={toMediaApiUrl(fest.logoPath) ?? undefined}
+                          alt=""
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
                     ) : null}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
+                        <span>{String(groupIndex + 1).padStart(2, "0")}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formattedDates}</span>
+                      </div>
+                      <div className="mt-1 font-display text-[1.28rem] font-extrabold uppercase leading-tight tracking-[-0.02em] text-ink">
+                        {fest.name} {fest.year}
+                      </div>
+                      {fest.location ? (
+                        <p className="mt-0.5 font-serif text-[1.02rem] italic text-ink-muted">
+                          {fest.location}
+                        </p>
+                      ) : null}
+                    </div>
                   </Link>
 
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -710,20 +800,32 @@ export function FestivalsView({
               key={group.festivalId}
               className={`border-b border-line ${isPast ? "opacity-85" : ""}`}
             >
-              <div className="px-5 pt-4 pb-2 sm:px-6">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
-                  <span>{String(groupIndex + 1).padStart(2, "0")}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{dict.catalog.editionCount(group.editions.length)}</span>
-                </div>
-                <div className="mt-1 font-display text-[1.28rem] font-extrabold uppercase leading-tight tracking-[-0.02em] text-ink">
-                  {group.name}
-                </div>
-                {group.location ? (
-                  <p className="mt-0.5 font-serif text-[1.02rem] italic text-ink-muted">
-                    {group.location}
-                  </p>
+              <div className="flex items-start gap-3 px-5 pt-4 pb-2 sm:px-6">
+                {group.logoPath ? (
+                  <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
+                    {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                    <img
+                      src={toMediaApiUrl(group.logoPath) ?? undefined}
+                      alt=""
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
                 ) : null}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
+                    <span>{String(groupIndex + 1).padStart(2, "0")}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{dict.catalog.editionCount(group.editions.length)}</span>
+                  </div>
+                  <div className="mt-1 font-display text-[1.28rem] font-extrabold uppercase leading-tight tracking-[-0.02em] text-ink">
+                    {group.name}
+                  </div>
+                  {group.location ? (
+                    <p className="mt-0.5 font-serif text-[1.02rem] italic text-ink-muted">
+                      {group.location}
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               <ul className="border-t border-line bg-surface">
@@ -851,15 +953,27 @@ export function FestivalsView({
                   className="border-b border-line px-5 py-3.5 last:border-b-0 sm:px-6"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-display text-base font-extrabold uppercase tracking-[-0.02em] text-ink">
-                        {brand.name}
-                      </span>
-                      {brand.location ? (
-                        <span className="ml-2 font-serif text-[0.98rem] italic text-ink-muted">
-                          {brand.location}
-                        </span>
+                    <div className="flex items-center gap-2.5">
+                      {brand.logoPath ? (
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-line bg-bg p-0.5">
+                          {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                          <img
+                            src={toMediaApiUrl(brand.logoPath) ?? undefined}
+                            alt=""
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
                       ) : null}
+                      <div>
+                        <span className="font-display text-base font-extrabold uppercase tracking-[-0.02em] text-ink">
+                          {brand.name}
+                        </span>
+                        {brand.location ? (
+                          <span className="ml-2 font-serif text-[0.98rem] italic text-ink-muted">
+                            {brand.location}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                     {isAdmin ? (
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -880,6 +994,22 @@ export function FestivalsView({
                       </div>
                     ) : null}
                   </div>
+
+                  {brand.socialLinks && brand.socialLinks.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {brand.socialLinks.map((link) => (
+                        <a
+                          key={`${link.type}-${link.url}`}
+                          href={link.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center border border-line bg-bg px-2 py-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
+                        >
+                          {getSocialTypeLabel(link.type, dict)} ↗
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     {brand.editions.length === 0 ? (
@@ -978,49 +1108,66 @@ export function FestivalsView({
             </div>
 
             {panelMode === "create-festival" ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor={`${formId}-name`}
-                    className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                  >
-                    {dict.importer.nameLabel}
-                  </label>
-                  <input
-                    id={`${formId}-name`}
-                    name="name"
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder={dict.importer.namePlaceholder}
-                    className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
-                  />
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor={`${formId}-name`}
+                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                    >
+                      {dict.importer.nameLabel}
+                    </label>
+                    <input
+                      id={`${formId}-name`}
+                      name="name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder={dict.importer.namePlaceholder}
+                      className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor={`${formId}-location`}
+                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+                    >
+                      {dict.catalog.cityLabel}
+                    </label>
+                    <PlaceAutocomplete
+                      id={`${formId}-location`}
+                      value={locationQuery}
+                      selectedPlace={selectedPlace}
+                      invalid={locationInvalid}
+                      onInputChange={(nextValue) => {
+                        setLocationQuery(nextValue);
+                        setLocationInvalid(false);
+                      }}
+                      onSelectPlace={(place) => {
+                        setSelectedPlace(place);
+                        setLocationInvalid(false);
+                      }}
+                    />
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor={`${formId}-location`}
-                    className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                  >
-                    {dict.catalog.cityLabel}
-                  </label>
-                  <PlaceAutocomplete
-                    id={`${formId}-location`}
-                    value={locationQuery}
-                    selectedPlace={selectedPlace}
-                    invalid={locationInvalid}
-                    onInputChange={(nextValue) => {
-                      setLocationQuery(nextValue);
-                      setLocationInvalid(false);
-                    }}
-                    onSelectPlace={(place) => {
-                      setSelectedPlace(place);
-                      setLocationInvalid(false);
-                    }}
-                  />
-                </div>
+                <FestivalLogoField
+                  pendingFile={pendingLogoFile}
+                  disabled={creating}
+                  onSelectFile={(file) => {
+                    setPendingLogoFile(file);
+                    setRemoveExistingLogo(false);
+                  }}
+                  onClearLogo={() => {
+                    setPendingLogoFile(null);
+                    setRemoveExistingLogo(false);
+                  }}
+                />
+
+                <FestivalSocialLinksField rows={socialRows} onChange={setSocialRows} />
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1243,6 +1390,30 @@ export function FestivalsView({
                   }}
                 />
               </div>
+
+              {panelMode === "edit-festival" ? (
+                <div className="flex flex-col gap-4 sm:col-span-2">
+                  <FestivalLogoField
+                    existingLogoPath={targetBrand.logoPath ?? null}
+                    pendingFile={pendingLogoFile}
+                    markedForRemoval={removeExistingLogo}
+                    disabled={savingEdit}
+                    onSelectFile={(file) => {
+                      setPendingLogoFile(file);
+                      setRemoveExistingLogo(false);
+                    }}
+                    onClearLogo={() => {
+                      if (pendingLogoFile) {
+                        setPendingLogoFile(null);
+                      } else {
+                        setRemoveExistingLogo(true);
+                      }
+                    }}
+                  />
+
+                  <FestivalSocialLinksField rows={socialRows} onChange={setSocialRows} />
+                </div>
+              ) : null}
 
               {panelMode === "edit-edition" ? (
                 <>
