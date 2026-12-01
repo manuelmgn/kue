@@ -1,16 +1,63 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { DomainError, ForbiddenError, UnauthorizedError } from "@/domain/errors";
+import { getServerDictionary } from "@/i18n/server";
+
+export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+
+const BODY_TOO_LARGE_MESSAGE = "El cuerpo de la petición supera el tamaño máximo permitido";
+
+async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
+  const declaredLength = Number(request.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    throw new DomainError(BODY_TOO_LARGE_MESSAGE);
+  }
+
+  if (!request.body) {
+    const text = await request.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new DomainError(BODY_TOO_LARGE_MESSAGE);
+    }
+    return text;
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value) {
+        continue;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new DomainError(BODY_TOO_LARGE_MESSAGE);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
 
 /**
- * Safely parses a JSON object body from a Request.
+ * Safely parses a JSON object body from a Request, rejecting payloads over `maxBytes`
+ * (default 1 MB) both by declared Content-Length and by actual streamed bytes.
  * Throws `DomainError` (HTTP 400) on malformed JSON or non-object payloads (arrays, null, primitives).
  */
 export async function parseJsonObjectBody(
   request: Request,
-  options: { allowEmpty?: boolean } = {},
+  options: { allowEmpty?: boolean; maxBytes?: number } = {},
 ): Promise<Record<string, unknown>> {
-  const raw = await request.text();
+  const raw = await readBoundedText(request, options.maxBytes ?? DEFAULT_MAX_BODY_BYTES);
   if (!raw.trim()) {
     if (options.allowEmpty) {
       return {};
@@ -32,16 +79,28 @@ export async function parseJsonObjectBody(
   return parsed as Record<string, unknown>;
 }
 
-export function handleGroupPlanningApiError(error: unknown, contextLabel: string): NextResponse {
+export async function handleGroupPlanningApiError(
+  error: unknown,
+  contextLabel: string,
+): Promise<NextResponse> {
+  const { dict } = await getServerDictionary();
   if (error instanceof UnauthorizedError) {
-    return NextResponse.json({ error: error.message }, { status: 401 });
+    return NextResponse.json({ error: dict.errors.unauthorized }, { status: 401 });
   }
   if (error instanceof ForbiddenError) {
-    return NextResponse.json({ error: error.message }, { status: 403 });
+    return NextResponse.json(
+      {
+        error:
+          error.message === "No tienes permisos para realizar esta acción"
+            ? dict.errors.forbidden
+            : error.message,
+      },
+      { status: 403 },
+    );
   }
   if (error instanceof ZodError) {
     return NextResponse.json(
-      { error: error.issues[0]?.message ?? "Datos no válidos" },
+      { error: error.issues[0]?.message ?? dict.common.invalidData },
       { status: 400 },
     );
   }
@@ -49,5 +108,5 @@ export function handleGroupPlanningApiError(error: unknown, contextLabel: string
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
   console.error(`[KUE] ${contextLabel}:`, error);
-  return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
+  return NextResponse.json({ error: dict.common.unexpectedError }, { status: 500 });
 }
