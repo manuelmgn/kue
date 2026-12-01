@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { PrismaClient } from "@/generated/prisma/client";
 import { isRuntimeCacheEnabled, runtimeCacheGet } from "@/server/cache/runtime-cache";
 import { clearPlaceNameCache, getLocalizedPlaceName } from "@/server/clients/places";
+import { normalizePostgresConnectionString } from "@/server/db";
 import { listHomeArtistsForEditions } from "@/server/services/festivals";
 import { getIncomingFriendRequestsCount } from "@/server/services/friends";
 import { listCoincidingFriendsForEdition } from "@/server/services/group-planning";
@@ -145,5 +146,29 @@ describe("unit: performance optimizations and negative caches", () => {
     expect(hydrationCall).toHaveProperty("select");
     expect(hydrationCall).not.toHaveProperty("include");
     expect(hydrationCall.select).not.toHaveProperty("bio");
+  });
+
+  it("normalizes legacy pg sslmode=require/prefer/verify-ca to verify-full unless uselibpqcompat is set", () => {
+    expect(
+      normalizePostgresConnectionString(
+        "postgresql://user:pass@ep-cool.eu-central-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+      ),
+    ).toBe(
+      "postgresql://user:pass@ep-cool.eu-central-1.aws.neon.tech/neondb?sslmode=verify-full&channel_binding=require",
+    );
+
+    expect(normalizePostgresConnectionString("postgres://u:p@host:5432/db?sslmode=prefer")).toBe(
+      "postgres://u:p@host:5432/db?sslmode=verify-full",
+    );
+
+    expect(
+      normalizePostgresConnectionString(
+        "postgresql://u:p@host:5432/db?uselibpqcompat=true&sslmode=require",
+      ),
+    ).toBe("postgresql://u:p@host:5432/db?uselibpqcompat=true&sslmode=require");
+
+    expect(normalizePostgresConnectionString("postgresql://u:p@host:5432/db?sslmode=disable")).toBe(
+      "postgresql://u:p@host:5432/db?sslmode=disable",
+    );
   });
 });
