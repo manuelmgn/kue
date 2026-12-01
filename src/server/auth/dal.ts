@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { ForbiddenError, UnauthorizedError } from "@/domain/errors";
 import {
   type AuthSessionUser,
@@ -38,10 +39,8 @@ export const getCurrentUser = cache(async (): Promise<AuthSessionUser | null> =>
 export async function requirePageUser(nextPath?: string): Promise<AuthSessionUser> {
   const user = await getCurrentUser();
   if (!user) {
-    const target =
-      nextPath?.startsWith("/") && !nextPath.startsWith("//")
-        ? `/login?next=${encodeURIComponent(nextPath)}`
-        : "/login";
+    const safeNext = sanitizeNextPath(nextPath);
+    const target = safeNext !== "/" ? `/login?next=${encodeURIComponent(safeNext)}` : "/login";
     redirect(target);
   }
   return user;

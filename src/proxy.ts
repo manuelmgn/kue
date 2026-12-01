@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { SESSION_COOKIE_NAME } from "@/server/auth/session";
 
 const PUBLIC_AUTH_PATHS = new Set(["/login", "/register"]);
@@ -31,8 +32,8 @@ export function proxy(request: NextRequest): NextResponse {
 
   if (!isPublicPath(pathname) && !hasSessionCookie) {
     const loginUrl = new URL("/login", request.url);
-    const nextValue = `${pathname}${search}`;
-    if (nextValue.startsWith("/") && !nextValue.startsWith("//") && nextValue !== "/") {
+    const nextValue = sanitizeNextPath(`${pathname}${search}`);
+    if (nextValue !== "/") {
       loginUrl.searchParams.set("next", nextValue);
     }
     return NextResponse.redirect(loginUrl);
