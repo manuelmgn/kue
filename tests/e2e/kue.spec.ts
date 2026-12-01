@@ -62,14 +62,18 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
       .click();
 
     await page.getByLabel("Nome do festival").fill("Rewire");
-    await page.getByLabel("Localización do festival").fill("La Haya");
+    await page.getByLabel("Cidade").fill("La Haya");
     await page.getByRole("option", { name: /La Haya/i }).click();
+    await page.getByRole("button", { name: "Crear festival" }).click();
+
+    await expect(page.getByText("Rewire", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /\+ Nova edición/i }).click();
     await page.getByLabel("Data de inicio").fill("2027-04-08");
     await page.getByLabel("Data de fin").fill("2027-04-11");
     await expect(page.getByLabel("Ano do festival")).toHaveValue("2027");
-    await page.getByRole("button", { name: "Crear festival" }).click();
+    await page.getByRole("button", { name: "Crear edición" }).click();
 
-    await expect(page.getByRole("link", { name: /Rewire 2027/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Rewire 2027/i }).first()).toBeVisible();
 
     await page.goto("/festivals/rewire/2027/editar");
     await page.getByRole("tab", { name: "Importar" }).click();
@@ -327,5 +331,62 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     await page.getByRole("button", { name: /Galego/i }).click();
     await expect(page.getByRole("heading", { name: "Axustes" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "gl");
+  });
+
+  test("allows admins to edit festival brands and annual editions in /admin catalog with persistence", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Log in as the admin created in the first test
+    await page.goto("/login");
+    await page.getByLabel("Usuario ou correo").fill("admin@kue.test");
+    await page.getByLabel("Contrasinal").fill("AdminPass1234!");
+    await page.getByRole("button", { name: "Iniciar sesión" }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Open /admin -> Catálogo tab
+    await page.goto("/admin");
+    await expect(page.getByRole("heading", { name: "Administración" })).toBeVisible();
+    await page.getByRole("tab", { name: /Catálogo/i }).click();
+    await expect(page.getByText("Rewire", { exact: true })).toBeVisible();
+
+    // 1. Edit Festival brand name
+    await page.getByRole("button", { name: "Editar festival" }).first().click();
+    const nameInput = page.getByLabel("Nome do festival");
+    await expect(nameInput).toHaveValue("Rewire");
+    await nameInput.fill("Rewire Festival");
+    await page.getByRole("button", { name: "Gardar cambios" }).click();
+
+    await expect(page.getByText("Festival actualizado correctamente.")).toBeVisible();
+    await expect(page.getByText("Rewire Festival", { exact: true })).toBeVisible();
+
+    // 2. Edit the 2026 edition (dates -> year 2028 + lineup URL)
+    const editEditionButtons = page.getByRole("button", { name: "Editar edición" });
+    await expect(editEditionButtons).toHaveCount(2);
+    // Editions are ordered descending (2027 first, 2026 second)
+    await editEditionButtons.nth(1).click();
+
+    await page.getByLabel("Data de inicio").fill("2028-04-06");
+    await page.getByLabel("Data de fin").fill("2028-04-09");
+    await expect(page.getByLabel("Ano do festival")).toHaveValue("2028");
+    await page.getByLabel("URL do cartaz (opcional)").fill("https://www.rewirefestival.nl/2028");
+    await page.getByRole("button", { name: "Gardar cambios" }).click();
+
+    await expect(page.getByText("Edición actualizada correctamente.")).toBeVisible();
+    await expect(page.getByText("2028-04-06 – 2028-04-09")).toBeVisible();
+    await expect(page.locator('a[href="/festivals/rewire/2028/editar"]')).toBeVisible();
+
+    // 3. Reload /admin and confirm changes persisted in DB
+    await page.reload();
+    await page.getByRole("tab", { name: /Catálogo/i }).click();
+    await expect(page.getByText("Rewire Festival", { exact: true })).toBeVisible();
+    await expect(page.getByText("2028-04-06 – 2028-04-09")).toBeVisible();
+
+    // 4. Verify updated festival name & edition appear in /festivals catalog explorer
+    await page.goto("/festivals");
+    await page.getByRole("button", { name: /\+ Engadir festival/i }).click();
+    await expect(page.getByText("Rewire Festival").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Editar festival" }).first()).toBeVisible();
   });
 });
