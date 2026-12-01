@@ -3,7 +3,7 @@ import {
   openMeteoGeocodingResponseSchema,
   type PlaceCandidate,
 } from "@/domain/schemas";
-import { runtimeCacheGet, runtimeCacheSet } from "@/server/cache/runtime-cache";
+import { runtimeCacheGet, scheduleRuntimeCacheSet } from "@/server/cache/runtime-cache";
 import { ExternalApiError } from "@/server/clients/musicbrainz";
 
 const OPEN_METEO_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
@@ -85,7 +85,7 @@ export async function getLocalizedPlaceName(
       const recordResult = (value: string | null) => {
         const isHit = value !== null;
         setPlaceCacheEntry(cacheKey, value, isHit ? POSITIVE_CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS);
-        void runtimeCacheSet(runtimeKey, { value } satisfies RuntimePlaceCacheEntry, {
+        scheduleRuntimeCacheSet(runtimeKey, { value } satisfies RuntimePlaceCacheEntry, {
           ttl: isHit ? RUNTIME_POSITIVE_TTL_S : RUNTIME_NEGATIVE_TTL_S,
           tags: ["places"],
           name: isHit ? "open-meteo-place" : "open-meteo-place-miss",

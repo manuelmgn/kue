@@ -229,7 +229,7 @@ export async function importFestivalLineup(
   }
 
   if (txResult.createdEntriesCount > 0) {
-    void invalidateCatalogCache();
+    await invalidateCatalogCache();
   }
 
   if (!options.suppressNotifications && txResult.createdEntriesCount > 0) {

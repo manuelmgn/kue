@@ -10,6 +10,17 @@ function computeMediaEtag(relativePath: string): string {
   return `"${hash}"`;
 }
 
+function matchesIfNoneMatch(headerValue: string | null, etag: string): boolean {
+  if (!headerValue) {
+    return false;
+  }
+  const normalizedTarget = etag.replace(/^W\//, "");
+  return headerValue.split(",").some((part) => {
+    const token = part.trim();
+    return token === "*" || token.replace(/^W\//, "") === normalizedTarget;
+  });
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
@@ -36,8 +47,7 @@ export async function GET(
   }
 
   const etag = computeMediaEtag(relativePath);
-  const ifNoneMatch = request.headers.get("if-none-match");
-  if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}` || ifNoneMatch === "*")) {
+  if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
     return new NextResponse(null, {
       status: 304,
       headers: {

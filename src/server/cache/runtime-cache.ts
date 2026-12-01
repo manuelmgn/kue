@@ -1,4 +1,4 @@
-import { getCache, type RuntimeCache } from "@vercel/functions";
+import { getCache, type RuntimeCache, waitUntil } from "@vercel/functions";
 
 export const CATALOG_CACHE_TAG = "catalog";
 
@@ -52,6 +52,26 @@ export async function runtimeCacheSet(
     });
   } catch {
     // Fail-open: cache write errors must never break requests
+  }
+}
+
+/**
+ * Schedules a non-blocking Runtime Cache write via Vercel's `waitUntil` so the response
+ * is never delayed and the write still completes before Fluid Compute freezes the instance.
+ */
+export function scheduleRuntimeCacheSet(
+  key: string,
+  value: unknown,
+  options: { ttl: number; tags?: string[]; name?: string },
+): void {
+  if (!isRuntimeCacheEnabled()) {
+    return;
+  }
+  const writePromise = runtimeCacheSet(key, value, options);
+  try {
+    waitUntil(writePromise);
+  } catch {
+    void writePromise;
   }
 }
 

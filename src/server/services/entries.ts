@@ -204,6 +204,6 @@ export async function deleteFestivalEntry(rawInput: DeleteEntryInput, db: Prisma
   const deleted = await db.festivalEntry.delete({
     where: { id: input.entryId },
   });
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   return deleted;
 }

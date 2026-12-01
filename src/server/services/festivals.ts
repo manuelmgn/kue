@@ -31,7 +31,7 @@ import {
   invalidateCatalogCache,
   isRuntimeCacheEnabled,
   runtimeCacheGet,
-  runtimeCacheSet,
+  scheduleRuntimeCacheSet,
 } from "@/server/cache/runtime-cache";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { getDb } from "@/server/db";
@@ -201,7 +201,7 @@ async function getSharedCatalogFestivals(db: PrismaClient): Promise<SharedCatalo
 
   const festivals = await querySharedCatalogFestivals(db);
   if (canUseRuntimeCache) {
-    void runtimeCacheSet(SHARED_CATALOG_CACHE_KEY, festivals, {
+    scheduleRuntimeCacheSet(SHARED_CATALOG_CACHE_KEY, festivals, {
       ttl: CATALOG_CACHE_TTL_S,
       tags: [CATALOG_CACHE_TAG],
       name: "shared-festival-catalog",
@@ -275,7 +275,7 @@ export async function getEditionByBrandAndYear(
   });
 
   if (edition && canUseRuntimeCache) {
-    void runtimeCacheSet(cacheKey, edition, {
+    scheduleRuntimeCacheSet(cacheKey, edition, {
       ttl: CATALOG_CACHE_TTL_S,
       tags: [CATALOG_CACHE_TAG, editionCacheTag(brandSlug, year)],
       name: "edition-by-brand-year",
@@ -366,7 +366,7 @@ export async function addEditionToUserFestivals(
     await notifyFriendsJoinedFestival(userId, editionId, db);
   }
 
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   return edition;
 }
 
@@ -378,7 +378,7 @@ export async function removeEditionFromUserFestivals(
   await db.userFestivalEdition.deleteMany({
     where: { userId, editionId },
   });
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
 }
 
 async function generateUniqueBrandSlug(name: string, db: PrismaClient): Promise<string> {
@@ -459,7 +459,7 @@ export async function createFestivalBrand(
         },
       });
     });
-    void invalidateCatalogCache();
+    await invalidateCatalogCache();
     return created;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -558,7 +558,7 @@ export async function createFestival(
         },
       });
     });
-    void invalidateCatalogCache();
+    await invalidateCatalogCache();
     return createdEdition;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -648,7 +648,7 @@ export async function createFestivalEdition(
         },
       });
     });
-    void invalidateCatalogCache();
+    await invalidateCatalogCache();
     return createdEdition;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -742,7 +742,7 @@ export async function updateFestival(
     });
   }
 
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   return updated;
 }
 
@@ -791,7 +791,7 @@ export async function updateFestivalBrand(
           : {}),
       },
     });
-    void invalidateCatalogCache();
+    await invalidateCatalogCache();
     return updatedBrand;
   } catch (err: unknown) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -881,7 +881,7 @@ export async function updateFestivalEdition(
     });
   }
 
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   return updated;
 }
 
@@ -898,7 +898,7 @@ export async function deleteFestivalEdition(
   }
 
   await db.festivalEdition.delete({ where: { id: editionId } });
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
 }
 
 export async function deleteFestivalBrand(
@@ -914,7 +914,7 @@ export async function deleteFestivalBrand(
     throw new DomainError("Festival no encontrado");
   }
   await db.festival.delete({ where: { id: festivalId } });
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   if (existing.logoPath) {
     await deleteMediaFile(existing.logoPath, options.mediaDir);
   }
@@ -949,7 +949,7 @@ export async function uploadFestivalLogo(
     data: { logoPath: nextLogoPath },
   });
 
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   return { logoPath: nextLogoPath };
 }
 
@@ -974,7 +974,7 @@ export async function removeFestivalLogo(
     data: { logoPath: null },
   });
 
-  void invalidateCatalogCache();
+  await invalidateCatalogCache();
   if (existing.logoPath) {
     await deleteMediaFile(existing.logoPath, options.mediaDir);
   }
