@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, IBM_Plex_Mono, Instrument_Serif, Syne } from "next/font/google";
+import { headers } from "next/headers";
 import { type ReactNode, Suspense } from "react";
 import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppShell";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
@@ -97,7 +98,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: ReactNode;
 }>) {
-  const [{ locale }, currentUser] = await Promise.all([getServerDictionary(), getCurrentUser()]);
+  const [{ locale }, currentUser, nonce] = await Promise.all([
+    getServerDictionary(),
+    getCurrentUser(),
+    headers().then((h) => h.get("x-nonce") ?? undefined),
+  ]);
 
   let upcomingFestivals: ShellUpcomingFestival[] = [];
   let unreadNotificationsCount = 0;
@@ -152,7 +157,7 @@ export default async function RootLayout({
       <head>
         <meta name="color-scheme" content="light dark" />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Inline theme bootstrap prevents FOUC before hydration */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
         <I18nProvider initialLocale={locale}>

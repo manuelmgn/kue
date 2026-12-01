@@ -20,12 +20,48 @@ function isPublicPath(pathname: string): boolean {
   return false;
 }
 
+function generateNonce(): string {
+  return Buffer.from(crypto.randomUUID()).toString("base64");
+}
+
+function buildCspHeader(nonce: string): string {
+  const isDev = process.env.NODE_ENV === "development";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+function applyCsp(request: NextRequest): { requestHeaders: Headers; csp: string } {
+  const nonce = generateNonce();
+  const csp = buildCspHeader(nonce);
+  const requestHeaders = new Headers(request.headers);
+  // Next.js extracts the nonce from the request CSP header and applies it to
+  // framework and flight inline scripts automatically during dynamic rendering
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  return { requestHeaders, csp };
+}
+
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
+  const { requestHeaders, csp } = applyCsp(request);
 
   if (pathname.startsWith("/api/")) {
     // Route Handlers enforce full DB-backed session verification and return JSON 401/403
-    return NextResponse.next();
+    const response = NextResponse.next({ request: { headers: requestHeaders } });
+    response.headers.set("Content-Security-Policy", csp);
+    return response;
   }
 
   const hasSessionCookie = Boolean(request.cookies.get(SESSION_COOKIE_NAME)?.value);
@@ -36,10 +72,14 @@ export function proxy(request: NextRequest): NextResponse {
     if (nextValue !== "/") {
       loginUrl.searchParams.set("next", nextValue);
     }
-    return NextResponse.redirect(loginUrl);
+    const response = NextResponse.redirect(loginUrl);
+    response.headers.set("Content-Security-Policy", csp);
+    return response;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
 }
 
 export const config = {
