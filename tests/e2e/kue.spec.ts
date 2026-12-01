@@ -270,15 +270,18 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
       await dbSync.$disconnect();
     }
 
-    // Non-admin cannot see Auto-sync tab or trigger/force sync (UI + API)
+    // Non-admin visiting /editar is redirected out, and sync APIs return 403
     await secondPage.goto("/festivals/rewire/2027/editar");
-    await expect(secondPage.getByRole("tab", { name: /Auto-sync/i })).toBeHidden();
+    await expect(secondPage).toHaveURL(/\/festivals\/rewire\/2027$/);
 
     const nonAdminSyncRes = await secondPage.request.post(
       `/api/festivals/${rewireEditionId}/sync-lineup`,
       { data: { force: true } },
     );
     expect(nonAdminSyncRes.status()).toBe(403);
+
+    const nonAdminRetryRes = await secondPage.request.post("/api/sync");
+    expect(nonAdminRetryRes.status()).toBe(403);
     await secondContext.close();
 
     // Admin can see last sync timestamp and sync trigger buttons
@@ -299,9 +302,9 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
   test("allows switching between gl, pt-PT, and es-ES in Settings with persistence", async ({
     page,
   }) => {
-    // Log in with the admin user created in the first test
+    // Log in with the admin user (via email) created in the first test
     await page.goto("/login");
-    await page.getByLabel("Usuario").fill("admin_kue");
+    await page.getByLabel("Usuario ou correo").fill("admin@kue.test");
     await page.getByLabel("Contrasinal").fill("AdminPass1234!");
     await page.getByRole("button", { name: "Iniciar sesión" }).click();
     await expect(page).toHaveURL(/\/$/);
