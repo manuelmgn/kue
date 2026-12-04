@@ -225,32 +225,137 @@ export async function listUserEditionsWithCounts(
   }));
 }
 
+interface SharedCatalogEditionRow {
+  id: string;
+  festival_id: string;
+  slug: string;
+  year: number;
+  location: string | null;
+  location_province: string | null;
+  location_region: string | null;
+  location_country: string | null;
+  location_country_code: string | null;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  location_place_id: string | null;
+  start_date: Date | string | null;
+  end_date: Date | string | null;
+  lineup_source_url: string | null;
+  entries_count: number | bigint;
+  followers_count: number | bigint;
+}
+
 async function querySharedCatalogFestivals(db: PrismaClient) {
-  return db.festival.findMany({
-    orderBy: [{ name: "asc" }],
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      location: true,
-      locationProvince: true,
-      locationRegion: true,
-      locationCountry: true,
-      locationCountryCode: true,
-      locationLatitude: true,
-      locationLongitude: true,
-      locationPlaceId: true,
-      logoPath: true,
-      socialLinks: true,
-      editions: {
-        orderBy: [{ year: "desc" }, { createdAt: "desc" }],
-        select: {
-          ...editionSummarySelect,
-          _count: { select: { entries: true, followers: true } },
-        },
+  // Run festivals and aggregated editions in 1 parallel roundtrip instead of Prisma's
+  // sequential nested relations + per-row _count subqueries.
+  const [festivals, editionRows] = await Promise.all([
+    db.festival.findMany({
+      orderBy: [{ name: "asc" }],
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        location: true,
+        locationProvince: true,
+        locationRegion: true,
+        locationCountry: true,
+        locationCountryCode: true,
+        locationLatitude: true,
+        locationLongitude: true,
+        locationPlaceId: true,
+        logoPath: true,
+        socialLinks: true,
       },
-    },
-  });
+    }),
+    db.$queryRaw<SharedCatalogEditionRow[]>`
+      SELECT
+        ed."id" AS id,
+        ed."festivalId" AS festival_id,
+        ed."slug" AS slug,
+        ed."year" AS year,
+        ed."location" AS location,
+        ed."locationProvince" AS location_province,
+        ed."locationRegion" AS location_region,
+        ed."locationCountry" AS location_country,
+        ed."locationCountryCode" AS location_country_code,
+        ed."locationLatitude" AS location_latitude,
+        ed."locationLongitude" AS location_longitude,
+        ed."locationPlaceId" AS location_place_id,
+        ed."startDate" AS start_date,
+        ed."endDate" AS end_date,
+        ed."lineupSourceUrl" AS lineup_source_url,
+        COALESCE(ec.cnt, 0) AS entries_count,
+        COALESCE(fc.cnt, 0) AS followers_count
+      FROM "FestivalEdition" ed
+      LEFT JOIN (
+        SELECT "editionId", COUNT(*) AS cnt
+        FROM "FestivalEntry"
+        GROUP BY "editionId"
+      ) ec ON ec."editionId" = ed."id"
+      LEFT JOIN (
+        SELECT "editionId", COUNT(*) AS cnt
+        FROM "UserFestivalEdition"
+        GROUP BY "editionId"
+      ) fc ON fc."editionId" = ed."id"
+      ORDER BY ed."year" DESC, ed."createdAt" DESC
+    `,
+  ]);
+
+  const editionsByFestival = new Map<
+    string,
+    Array<{
+      id: string;
+      festivalId: string;
+      slug: string;
+      year: number;
+      location: string | null;
+      locationProvince: string | null;
+      locationRegion: string | null;
+      locationCountry: string | null;
+      locationCountryCode: string | null;
+      locationLatitude: number | null;
+      locationLongitude: number | null;
+      locationPlaceId: string | null;
+      startDate: Date | null;
+      endDate: Date | null;
+      lineupSourceUrl: string | null;
+      _count: { entries: number; followers: number };
+    }>
+  >();
+
+  for (const row of editionRows) {
+    let list = editionsByFestival.get(row.festival_id);
+    if (!list) {
+      list = [];
+      editionsByFestival.set(row.festival_id, list);
+    }
+    list.push({
+      id: row.id,
+      festivalId: row.festival_id,
+      slug: row.slug,
+      year: Number(row.year),
+      location: row.location,
+      locationProvince: row.location_province,
+      locationRegion: row.location_region,
+      locationCountry: row.location_country,
+      locationCountryCode: row.location_country_code,
+      locationLatitude: row.location_latitude !== null ? Number(row.location_latitude) : null,
+      locationLongitude: row.location_longitude !== null ? Number(row.location_longitude) : null,
+      locationPlaceId: row.location_place_id,
+      startDate: reviveDate(row.start_date),
+      endDate: reviveDate(row.end_date),
+      lineupSourceUrl: row.lineup_source_url,
+      _count: {
+        entries: Number(row.entries_count),
+        followers: Number(row.followers_count),
+      },
+    });
+  }
+
+  return festivals.map((fest) => ({
+    ...fest,
+    editions: editionsByFestival.get(fest.id) ?? [],
+  }));
 }
 
 type SharedCatalogFestival = Awaited<ReturnType<typeof querySharedCatalogFestivals>>[number];

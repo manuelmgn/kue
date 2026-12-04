@@ -668,6 +668,16 @@ export async function getUserProfileByUsername(
   };
 }
 
+interface AcceptedFriendProfileRow {
+  id: string;
+  username: string;
+  display_name: string | null;
+  avatar_path: string | null;
+  festivals_visibility: VisibilityScope;
+  ratings_visibility: VisibilityScope;
+  notes_visibility: VisibilityScope;
+}
+
 export async function listFriendsActivityFeed(
   viewerId: string,
   options: { limit?: number; db?: PrismaClient } = {},
@@ -675,23 +685,40 @@ export async function listFriendsActivityFeed(
   const db = options.db ?? getDb();
   const limit = Math.min(Math.max(options.limit ?? 40, 1), 100);
 
-  const friendIds = await getAcceptedFriendIds(viewerId, db);
-  if (friendIds.length === 0) {
+  // Single ANSI SQL JOIN fetches active accepted friends directly (saves 1 sequential roundtrip).
+  const friendRows = await db.$queryRaw<AcceptedFriendProfileRow[]>`
+    SELECT
+      u."id" AS id,
+      u."username" AS username,
+      u."displayName" AS display_name,
+      u."avatarPath" AS avatar_path,
+      u."festivalsVisibility" AS festivals_visibility,
+      u."ratingsVisibility" AS ratings_visibility,
+      u."notesVisibility" AS notes_visibility
+    FROM "Friendship" f
+    INNER JOIN "User" u
+      ON u."id" = CASE
+        WHEN f."requesterId" = ${viewerId} THEN f."addresseeId"
+        ELSE f."requesterId"
+      END
+    WHERE f."status" = 'ACCEPTED'
+      AND (f."requesterId" = ${viewerId} OR f."addresseeId" = ${viewerId})
+      AND u."isActive" = true
+  `;
+
+  if (friendRows.length === 0) {
     return [];
   }
 
-  const friends = await db.user.findMany({
-    where: { id: { in: friendIds }, isActive: true },
-    select: {
-      id: true,
-      username: true,
-      displayName: true,
-      avatarPath: true,
-      festivalsVisibility: true,
-      ratingsVisibility: true,
-      notesVisibility: true,
-    },
-  });
+  const friends: TargetAuthorMeta[] = friendRows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    avatarPath: row.avatar_path,
+    festivalsVisibility: row.festivals_visibility,
+    ratingsVisibility: row.ratings_visibility,
+    notesVisibility: row.notes_visibility,
+  }));
 
   return collectPostsForAuthors(friends, { viewerId, limit, db });
 }
@@ -707,9 +734,16 @@ export async function getSocialInsights(
   const [myMemberships, friendIds] = await Promise.all([
     db.userFestivalEdition.findMany({
       where: { userId: viewerId },
-      include: {
+      select: {
+        editionId: true,
         edition: {
-          include: {
+          select: {
+            id: true,
+            slug: true,
+            year: true,
+            location: true,
+            startDate: true,
+            endDate: true,
             festival: { select: { slug: true, name: true } },
           },
         },

@@ -324,6 +324,19 @@ async function resolveBatchVisibleMembers<
   return resolved;
 }
 
+interface FlatComparisonEntryRow {
+  entry_id: string;
+  billing_name: string;
+  subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  set_time: string | null;
+  sort_order: number;
+  artist_id: string | null;
+  artist_name: string | null;
+  artist_image_path: string | null;
+}
+
 async function hydrateComparisonTable(params: {
   viewer: ParticipantUserRecord;
   edition: EditionWithBrandRecord;
@@ -335,49 +348,56 @@ async function hydrateComparisonTable(params: {
 }): Promise<FestivalComparisonTableDTO> {
   const { viewer, edition, participantUsers, db } = params;
 
-  const entries = await db.festivalEntry.findMany({
-    where: { editionId: edition.id },
-    orderBy: [{ sortOrder: "asc" }, { billingName: "asc" }],
-    include: {
-      artists: {
-        orderBy: { position: "asc" },
-        include: {
-          artist: {
-            select: {
-              id: true,
-              name: true,
-              imagePath: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  // Single ANSI SQL JOIN replaces Prisma's 3 sequential relation roundtrips
+  // (FestivalEntry -> FestivalEntryArtist -> Artist).
+  const rows = await db.$queryRaw<FlatComparisonEntryRow[]>`
+    SELECT
+      e."id" AS entry_id,
+      e."billingName" AS billing_name,
+      e."subtitle" AS subtitle,
+      e."day" AS day,
+      e."stage" AS stage,
+      e."setTime" AS set_time,
+      e."sortOrder" AS sort_order,
+      a."id" AS artist_id,
+      a."name" AS artist_name,
+      a."imagePath" AS artist_image_path
+    FROM "FestivalEntry" e
+    LEFT JOIN "FestivalEntryArtist" fea ON fea."entryId" = e."id"
+    LEFT JOIN "Artist" a ON a."id" = fea."artistId"
+    WHERE e."editionId" = ${edition.id}
+    ORDER BY e."sortOrder" ASC, e."billingName" ASC, fea."position" ASC
+  `;
 
   const artistIdSet = new Set<string>();
-  const entryIds: string[] = [];
-  const rawEntries: RawComparisonEntryInput[] = entries.map((entry) => {
-    entryIds.push(entry.id);
-    const linkedArtists = entry.artists.map((link) => {
-      artistIdSet.add(link.artist.id);
-      return {
-        id: link.artist.id,
-        name: link.artist.name,
-        imagePath: link.artist.imagePath,
+  const entryMap = new Map<string, RawComparisonEntryInput>();
+  for (const row of rows) {
+    let entry = entryMap.get(row.entry_id);
+    if (!entry) {
+      entry = {
+        id: row.entry_id,
+        billingName: row.billing_name,
+        subtitle: row.subtitle,
+        day: row.day,
+        stage: row.stage,
+        setTime: row.set_time,
+        sortOrder: Number(row.sort_order),
+        artists: [],
       };
-    });
+      entryMap.set(row.entry_id, entry);
+    }
+    if (row.artist_id && row.artist_name) {
+      artistIdSet.add(row.artist_id);
+      entry.artists.push({
+        id: row.artist_id,
+        name: row.artist_name,
+        imagePath: row.artist_image_path,
+      });
+    }
+  }
 
-    return {
-      id: entry.id,
-      billingName: entry.billingName,
-      subtitle: entry.subtitle,
-      day: entry.day,
-      stage: entry.stage,
-      setTime: entry.setTime,
-      sortOrder: entry.sortOrder,
-      artists: linkedArtists,
-    };
-  });
+  const rawEntries = Array.from(entryMap.values());
+  const entryIds = rawEntries.map((e) => e.id);
 
   const ratingVisibleUserIds = participantUsers
     .filter((u) => u.id === viewer.id || u.ratingsVisibility === "FRIENDS")

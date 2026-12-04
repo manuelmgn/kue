@@ -48,7 +48,7 @@ export async function getLocalizedPlaceName(
   placeId: string | null | undefined,
   language: PlacesLanguage,
   fallbackName: string | null,
-  timeoutMs = 800,
+  timeoutMs = 250,
 ): Promise<string | null> {
   if (!placeId || !/^\d+$/.test(placeId)) {
     return fallbackName;
