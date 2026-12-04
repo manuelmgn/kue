@@ -7,8 +7,18 @@ import {
   updateEntryScheduleSchema,
 } from "@/domain/schemas";
 import type { ArtistStatus, PrismaClient, SyncStatus } from "@/generated/prisma/client";
-import { invalidateCatalogCache } from "@/server/cache/runtime-cache";
+import {
+  CATALOG_CACHE_TAG,
+  invalidateCatalogCache,
+  invalidateUserLineupCache,
+  isRuntimeCacheEnabled,
+  runtimeCacheGet,
+  scheduleRuntimeCacheSet,
+  userLineupCacheTag,
+} from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
+
+const LINEUP_RUNTIME_CACHE_TTL_S = 120;
 
 interface FlatLineupRow {
   entry_id: string;
@@ -37,41 +47,6 @@ export async function listFestivalEntries(
   filters: EntryFilterCriteria = {},
   db: PrismaClient = getDb(),
 ) {
-  // Single ANSI SQL JOIN works identically on PostgreSQL and SQLite, collapsing
-  // Prisma's 4 sequential relation roundtrips into 1 network roundtrip.
-  const rows = await db.$queryRaw<FlatLineupRow[]>`
-    SELECT
-      e."id" AS entry_id,
-      e."editionId" AS edition_id,
-      e."billingName" AS billing_name,
-      e."subtitle" AS subtitle,
-      e."day" AS day,
-      e."stage" AS stage,
-      e."setTime" AS set_time,
-      ues."liveRating" AS live_rating,
-      ues."liveNotes" AS live_notes,
-      fea."position" AS artist_position,
-      a."id" AS artist_id,
-      a."name" AS artist_name,
-      a."country" AS artist_country,
-      a."imagePath" AS artist_image_path,
-      a."syncStatus" AS artist_sync_status,
-      uas."rating" AS artist_rating,
-      uas."status" AS artist_status,
-      uas."notes" AS artist_notes
-    FROM "FestivalEntry" e
-    LEFT JOIN "UserEntryState" ues
-      ON ues."entryId" = e."id" AND ues."userId" = ${userId}
-    LEFT JOIN "FestivalEntryArtist" fea
-      ON fea."entryId" = e."id"
-    LEFT JOIN "Artist" a
-      ON a."id" = fea."artistId"
-    LEFT JOIN "UserArtistState" uas
-      ON uas."artistId" = a."id" AND uas."userId" = ${userId}
-    WHERE e."editionId" = ${editionId}
-    ORDER BY e."sortOrder" ASC, e."billingName" ASC, fea."position" ASC
-  `;
-
   type HydratedEntry = {
     id: string;
     editionId: string;
@@ -97,43 +72,93 @@ export async function listFestivalEntries(
     }>;
   };
 
-  const entryMap = new Map<string, HydratedEntry>();
-  for (const row of rows) {
-    let entry = entryMap.get(row.entry_id);
-    if (!entry) {
-      entry = {
-        id: row.entry_id,
-        editionId: row.edition_id,
-        billingName: row.billing_name,
-        subtitle: row.subtitle,
-        day: row.day,
-        stage: row.stage,
-        setTime: row.set_time,
-        liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
-        liveNotes: row.live_notes ?? "",
-        artists: [],
-      };
-      entryMap.set(row.entry_id, entry);
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const cacheKey = `user:${userId}:lineup:${editionId}:v1`;
+  let hydrated: HydratedEntry[] | null = canUseRuntimeCache
+    ? await runtimeCacheGet<HydratedEntry[]>(cacheKey)
+    : null;
+
+  if (!hydrated) {
+    // Single ANSI SQL JOIN works identically on PostgreSQL and SQLite, collapsing
+    // Prisma's 4 sequential relation roundtrips into 1 network roundtrip.
+    const rows = await db.$queryRaw<FlatLineupRow[]>`
+      SELECT
+        e."id" AS entry_id,
+        e."editionId" AS edition_id,
+        e."billingName" AS billing_name,
+        e."subtitle" AS subtitle,
+        e."day" AS day,
+        e."stage" AS stage,
+        e."setTime" AS set_time,
+        ues."liveRating" AS live_rating,
+        ues."liveNotes" AS live_notes,
+        fea."position" AS artist_position,
+        a."id" AS artist_id,
+        a."name" AS artist_name,
+        a."country" AS artist_country,
+        a."imagePath" AS artist_image_path,
+        a."syncStatus" AS artist_sync_status,
+        uas."rating" AS artist_rating,
+        uas."status" AS artist_status,
+        uas."notes" AS artist_notes
+      FROM "FestivalEntry" e
+      LEFT JOIN "UserEntryState" ues
+        ON ues."entryId" = e."id" AND ues."userId" = ${userId}
+      LEFT JOIN "FestivalEntryArtist" fea
+        ON fea."entryId" = e."id"
+      LEFT JOIN "Artist" a
+        ON a."id" = fea."artistId"
+      LEFT JOIN "UserArtistState" uas
+        ON uas."artistId" = a."id" AND uas."userId" = ${userId}
+      WHERE e."editionId" = ${editionId}
+      ORDER BY e."sortOrder" ASC, e."billingName" ASC, fea."position" ASC
+    `;
+
+    const entryMap = new Map<string, HydratedEntry>();
+    for (const row of rows) {
+      let entry = entryMap.get(row.entry_id);
+      if (!entry) {
+        entry = {
+          id: row.entry_id,
+          editionId: row.edition_id,
+          billingName: row.billing_name,
+          subtitle: row.subtitle,
+          day: row.day,
+          stage: row.stage,
+          setTime: row.set_time,
+          liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+          liveNotes: row.live_notes ?? "",
+          artists: [],
+        };
+        entryMap.set(row.entry_id, entry);
+      }
+
+      if (row.artist_id && row.artist_name && row.artist_sync_status) {
+        entry.artists.push({
+          position: row.artist_position !== null ? Number(row.artist_position) : 0,
+          artist: {
+            id: row.artist_id,
+            name: row.artist_name,
+            country: row.artist_country,
+            imagePath: row.artist_image_path,
+            rating: row.artist_rating !== null ? Number(row.artist_rating) : null,
+            status: row.artist_status ?? "PENDING",
+            notes: row.artist_notes ?? "",
+            syncStatus: row.artist_sync_status,
+          },
+        });
+      }
     }
 
-    if (row.artist_id && row.artist_name && row.artist_sync_status) {
-      entry.artists.push({
-        position: row.artist_position !== null ? Number(row.artist_position) : 0,
-        artist: {
-          id: row.artist_id,
-          name: row.artist_name,
-          country: row.artist_country,
-          imagePath: row.artist_image_path,
-          rating: row.artist_rating !== null ? Number(row.artist_rating) : null,
-          status: row.artist_status ?? "PENDING",
-          notes: row.artist_notes ?? "",
-          syncStatus: row.artist_sync_status,
-        },
+    hydrated = Array.from(entryMap.values());
+    if (canUseRuntimeCache) {
+      scheduleRuntimeCacheSet(cacheKey, hydrated, {
+        ttl: LINEUP_RUNTIME_CACHE_TTL_S,
+        tags: [CATALOG_CACHE_TAG, userLineupCacheTag(userId)],
+        name: "user-festival-lineup",
       });
     }
   }
-
-  const hydrated = Array.from(entryMap.values());
 
   return hydrated.filter((entry) =>
     matchesEntryFilters(
@@ -236,6 +261,12 @@ export async function updateEntrySchedule(
       liveRating: current?.liveRating ?? null,
       liveNotes: current?.liveNotes ?? "",
     };
+  }
+
+  if (Object.keys(sharedData).length > 0) {
+    await invalidateCatalogCache();
+  } else if (hasPersonalUpdate) {
+    await invalidateUserLineupCache(userId);
   }
 
   return {

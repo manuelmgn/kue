@@ -101,6 +101,8 @@ export interface Dictionary {
       intervalWeek: string;
       creatingAndImporting: string;
       initialImportWarning: (error: string) => string;
+      initialImportFailed: (error: string) => string;
+      initialImportSuccess: (entriesCount: number, newArtistsCount: number) => string;
       saveConfig: string;
       configSaved: string;
       checkNow: string;
@@ -319,6 +321,12 @@ export interface Dictionary {
     showAllSets: string;
     backToLineup: string;
     listAria: string;
+    editButton: string;
+    dayPlaceholder: string;
+    stagePlaceholder: string;
+    timePlaceholder: string;
+    savePass: string;
+    passSaved: string;
   };
   settings: {
     title: string;

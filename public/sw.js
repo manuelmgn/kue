@@ -1,4 +1,5 @@
-const CACHE_NAME = "kue-shell-v8";
+const CACHE_NAME = "kue-shell-v9";
+const MEDIA_CACHE_NAME = "kue-media-v1";
 const STATIC_SHELL_URLS = [
   "/manifest.webmanifest",
   "/favicon.ico",
@@ -24,7 +25,11 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME && key !== MEDIA_CACHE_NAME)
+            .map((key) => caches.delete(key)),
+        ),
       ),
   );
   self.clients.claim();
@@ -83,6 +88,30 @@ self.addEventListener("fetch", (event) => {
             })
           );
         }),
+    );
+    return;
+  }
+
+  // Cache-first for immutable content-hashed media images (/api/media/*)
+  if (url.pathname.startsWith("/api/media/")) {
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) {
+          return cached;
+        }
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic") {
+          const copy = response.clone();
+          void cache.put(request, copy).then(async () => {
+            const keys = await cache.keys();
+            if (keys.length > 300) {
+              await cache.delete(keys[0]);
+            }
+          });
+        }
+        return response;
+      }),
     );
     return;
   }

@@ -104,6 +104,10 @@ export const ptPT: Dictionary = {
       creatingAndImporting: "A criar e importar cartaz...",
       initialImportWarning: (error: string) =>
         `Edição criada, mas a importação inicial do cartaz falhou: ${error}`,
+      initialImportFailed: (error: string) =>
+        `Edição criada, mas a importação inicial do cartaz falhou: ${error}`,
+      initialImportSuccess: (entriesCount: number, newArtistsCount: number) =>
+        `Edição criada com ${entriesCount} entradas (${newArtistsCount} novos artistas em fila).`,
       saveConfig: "Guardar configuração",
       configSaved: "Configuração guardada.",
       checkNow: "Verificar agora",
@@ -334,6 +338,12 @@ export const ptPT: Dictionary = {
     showAllSets: "Ver todas as atuações",
     backToLineup: "Voltar ao cartaz",
     listAria: "Lista de atuações na agenda",
+    editButton: "Editar horário",
+    dayPlaceholder: "Ex. Sexta-feira",
+    stagePlaceholder: "Ex. Palco Principal",
+    timePlaceholder: "Ex. 22:30",
+    savePass: "Guardar horário",
+    passSaved: "Horário guardado.",
   },
   settings: {
     title: "Definições",

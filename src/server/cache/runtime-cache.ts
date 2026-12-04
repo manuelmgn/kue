@@ -6,6 +6,26 @@ export function editionCacheTag(brandSlug: string, year: number): string {
   return `edition:${brandSlug}:${year}`;
 }
 
+export function userSessionsCacheTag(userId: string): string {
+  return `user:${userId}:sessions`;
+}
+
+export function userEditionsCacheTag(userId: string): string {
+  return `user:${userId}:editions`;
+}
+
+export function userLineupCacheTag(userId: string): string {
+  return `user:${userId}:lineup`;
+}
+
+export function userBadgesCacheTag(userId: string): string {
+  return `user:${userId}:badges`;
+}
+
+export function artistCacheTag(artistId: string): string {
+  return `artist:${artistId}`;
+}
+
 export function isRuntimeCacheEnabled(): boolean {
   return Boolean(process.env.VERCEL) && process.env.NODE_ENV !== "test";
 }
@@ -90,4 +110,26 @@ export async function runtimeCacheExpireTag(tags: string | string[]): Promise<vo
 export async function invalidateCatalogCache(extraTags: string[] = []): Promise<void> {
   const tags = extraTags.length > 0 ? [CATALOG_CACHE_TAG, ...extraTags] : CATALOG_CACHE_TAG;
   await runtimeCacheExpireTag(tags);
+}
+
+export async function invalidateUserLineupCache(
+  userId: string,
+  extraTags: string[] = [],
+): Promise<void> {
+  const tags = [userLineupCacheTag(userId), ...extraTags];
+  await runtimeCacheExpireTag(tags);
+}
+
+export async function invalidateUserEditionsCache(userId: string): Promise<void> {
+  await runtimeCacheExpireTag([userEditionsCacheTag(userId), CATALOG_CACHE_TAG]);
+}
+
+export async function invalidateUserBadgesCache(userIds: string | string[]): Promise<void> {
+  const list = Array.isArray(userIds) ? userIds : [userIds];
+  if (list.length === 0) return;
+  await runtimeCacheExpireTag(list.map(userBadgesCacheTag));
+}
+
+export async function invalidateUserSessionsCache(userId: string): Promise<void> {
+  await runtimeCacheExpireTag(userSessionsCacheTag(userId));
 }

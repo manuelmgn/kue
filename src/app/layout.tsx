@@ -9,10 +9,9 @@ import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
 import { getCurrentUser } from "@/server/auth/dal";
 import {
-  getCachedUnreadNotificationCount,
+  getCachedShellBadgeCounts,
   getCachedUserEditionsWithCounts,
 } from "@/server/services/cached-queries";
-import { getIncomingFriendRequestsCount } from "@/server/services/friends";
 import "./globals.css";
 
 const syne = Syne({
@@ -121,14 +120,16 @@ export default async function RootLayout({
   let incomingRequestsCount = 0;
 
   if (currentUser) {
-    const [editions, unread, incomingCount] = await Promise.all([
+    const [editions, badges] = await Promise.all([
       getCachedUserEditionsWithCounts(currentUser.id).catch(() => []),
-      getCachedUnreadNotificationCount(currentUser.id).catch(() => 0),
-      getIncomingFriendRequestsCount(currentUser.id).catch(() => 0),
+      getCachedShellBadgeCounts(currentUser.id).catch(() => ({
+        unreadNotifications: 0,
+        incomingRequests: 0,
+      })),
     ]);
 
-    unreadNotificationsCount = unread;
-    incomingRequestsCount = incomingCount;
+    unreadNotificationsCount = badges.unreadNotifications;
+    incomingRequestsCount = badges.incomingRequests;
 
     const todayIso = new Date().toISOString().slice(0, 10);
     upcomingFestivals = editions

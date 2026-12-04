@@ -346,7 +346,6 @@ export function LineupWorkspace({
         year={festival.year}
         location={festival.location}
         activeTab="cartel"
-        isAdmin={isAdmin}
         rightSlot={
           !inMyFestivals ? (
             <HairlineButton

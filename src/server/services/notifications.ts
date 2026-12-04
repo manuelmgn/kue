@@ -8,7 +8,16 @@ import {
   notificationPayloadSchema,
 } from "@/domain/schemas";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import {
+  invalidateUserBadgesCache,
+  isRuntimeCacheEnabled,
+  runtimeCacheGet,
+  scheduleRuntimeCacheSet,
+  userBadgesCacheTag,
+} from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
+
+const SHELL_BADGES_CACHE_TTL_S = 30;
 
 type DbOrTx = PrismaClient | Prisma.TransactionClient;
 
@@ -53,6 +62,7 @@ export async function createNotification(
       payload: serializeNotificationPayload(params.payload ?? {}),
     },
   });
+  void invalidateUserBadgesCache(params.userId);
 }
 
 /**
@@ -368,6 +378,59 @@ export async function getUnreadNotificationCount(
   });
 }
 
+interface ShellBadgeRow {
+  unread_notifications: number | bigint;
+  incoming_requests: number | bigint;
+}
+
+/**
+ * Fetches both navigation shell badge counts in 1 single SQL roundtrip,
+ * backed by a 30s per-user Vercel Runtime Cache invalidated on mutations.
+ */
+export async function getShellBadgeCounts(
+  userId: string,
+  db: PrismaClient = getDb(),
+): Promise<{ unreadNotifications: number; incomingRequests: number }> {
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const cacheKey = `user:${userId}:badges:v1`;
+  if (canUseRuntimeCache) {
+    const cached = await runtimeCacheGet<{
+      unreadNotifications: number;
+      incomingRequests: number;
+    }>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+  }
+
+  const rows = await db.$queryRaw<ShellBadgeRow[]>`
+    SELECT
+      (SELECT COUNT(*) FROM "Notification" WHERE "userId" = ${userId} AND "readAt" IS NULL) AS unread_notifications,
+      (
+        SELECT COUNT(*)
+        FROM "Friendship" f
+        INNER JOIN "User" u ON u."id" = f."requesterId"
+        WHERE f."addresseeId" = ${userId} AND f."status" = 'PENDING' AND u."isActive" = true
+      ) AS incoming_requests
+  `;
+
+  const row = rows[0];
+  const result = {
+    unreadNotifications: row ? Number(row.unread_notifications) : 0,
+    incomingRequests: row ? Number(row.incoming_requests) : 0,
+  };
+
+  if (canUseRuntimeCache) {
+    scheduleRuntimeCacheSet(cacheKey, result, {
+      ttl: SHELL_BADGES_CACHE_TTL_S,
+      tags: [userBadgesCacheTag(userId)],
+      name: "user-shell-badges",
+    });
+  }
+
+  return result;
+}
+
 export async function listUserNotifications(
   userId: string,
   options: { limit?: number; db?: PrismaClient } = {},
@@ -442,6 +505,7 @@ export async function markNotificationRead(
       where: { id: existing.id },
       data: { readAt: new Date() },
     });
+    await invalidateUserBadgesCache(userId);
   }
 }
 
@@ -453,5 +517,6 @@ export async function markAllNotificationsRead(
     where: { userId, readAt: null },
     data: { readAt: new Date() },
   });
+  await invalidateUserBadgesCache(userId);
   return res.count;
 }

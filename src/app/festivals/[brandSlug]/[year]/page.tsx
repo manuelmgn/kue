@@ -7,8 +7,11 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
-import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
-import { isEditionInUserFestivals, listEditionHomeArtists } from "@/server/services/festivals";
+import {
+  getCachedEditionByBrandAndYear,
+  getCachedUserEditionsWithCounts,
+} from "@/server/services/cached-queries";
+import { listEditionHomeArtists } from "@/server/services/festivals";
 
 export const dynamic = "force-dynamic";
 
@@ -29,11 +32,12 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
     notFound();
   }
 
-  const [localizedLocation, inMyFestivals, editionArtists] = await Promise.all([
+  const [localizedLocation, myEditions, editionArtists] = await Promise.all([
     getLocalizedPlaceName(edition.locationPlaceId, getPlacesApiLanguage(locale), edition.location),
-    isEditionInUserFestivals(user.id, edition.id),
+    getCachedUserEditionsWithCounts(user.id),
     listEditionHomeArtists(user.id, edition.id, undefined, { includeEdition: false }),
   ]);
+  const inMyFestivals = myEditions.some((ed) => ed.id === edition.id);
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const startDate = edition.startDate ? edition.startDate.toISOString().slice(0, 10) : null;
@@ -78,7 +82,6 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
       daysUntil={computeDaysUntil(startDate, todayIso)}
       upNextArtists={editionArtists.queue.map(mapArtist)}
       recentlyRatedArtists={editionArtists.recentlyRated.map(mapArtist)}
-      isAdmin={user.role === "ADMIN"}
     />
   );
 }

@@ -2,8 +2,10 @@ import { notFound } from "next/navigation";
 import { FestivalGroupPlanningView } from "@/components/features/FestivalGroupPlanningView";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
-import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
-import { isEditionInUserFestivals } from "@/server/services/festivals";
+import {
+  getCachedEditionByBrandAndYear,
+  getCachedUserEditionsWithCounts,
+} from "@/server/services/cached-queries";
 import {
   getFestivalComparison,
   getJointAgenda,
@@ -38,15 +40,14 @@ export default async function FestivalComparisonPage({
     notFound();
   }
 
-  const [festival, inMyFestivals, coincidingFriends, savedComparisons, agendas] = await Promise.all(
-    [
-      toLocalizedFestivalSummary(edition, locale),
-      isEditionInUserFestivals(user.id, edition.id),
-      listCoincidingFriendsForEdition(user.id, edition.id).catch(() => []),
-      listSavedFestivalComparisons(user.id, { editionId: edition.id }).catch(() => []),
-      listJointAgendas(user.id, { editionId: edition.id }).catch(() => []),
-    ],
-  );
+  const [festival, myEditions, coincidingFriends, savedComparisons, agendas] = await Promise.all([
+    toLocalizedFestivalSummary(edition, locale),
+    getCachedUserEditionsWithCounts(user.id),
+    listCoincidingFriendsForEdition(user.id, edition.id).catch(() => []),
+    listSavedFestivalComparisons(user.id, { editionId: edition.id }).catch(() => []),
+    listJointAgendas(user.id, { editionId: edition.id }).catch(() => []),
+  ]);
+  const inMyFestivals = myEditions.some((ed) => ed.id === edition.id);
 
   const targetAgendaId =
     (query.agenda && agendas.some((a) => a.id === query.agenda) ? query.agenda : null) ??
@@ -75,7 +76,6 @@ export default async function FestivalComparisonPage({
       initialAgendas={agendas}
       initialAgendaDetail={initialAgendaDetail}
       initialTab={query.tab === "agenda" ? "agenda" : "comparison"}
-      isAdmin={user.role === "ADMIN"}
     />
   );
 }

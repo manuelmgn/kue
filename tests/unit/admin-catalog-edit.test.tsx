@@ -11,6 +11,9 @@ const mockRefresh = vi.fn();
 const mockReplace = vi.fn();
 const mockAdminUpdateFestivalAction = vi.fn();
 const mockAdminUpdateEditionAction = vi.fn();
+const mockCreateFestivalAction = vi.fn();
+const mockCreateFestivalEditionAction = vi.fn();
+const mockUpdateEntryScheduleAction = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -37,6 +40,7 @@ vi.mock("@/actions/admin-actions", () => ({
 
 vi.mock("@/actions/entry-actions", () => ({
   deleteEntryAction: vi.fn(),
+  updateEntryScheduleAction: (...args: unknown[]) => mockUpdateEntryScheduleAction(...args),
 }));
 
 vi.mock("@/actions/import-actions", () => ({
@@ -46,6 +50,8 @@ vi.mock("@/actions/import-actions", () => ({
 vi.mock("@/actions/festival-actions", () => ({
   applyPendingLineupDiffAction: vi.fn(),
   checkFestivalLineupAction: vi.fn(),
+  createFestivalAction: (...args: unknown[]) => mockCreateFestivalAction(...args),
+  createFestivalEditionAction: (...args: unknown[]) => mockCreateFestivalEditionAction(...args),
   dismissPendingLineupDiffAction: vi.fn(),
   updateFestivalSyncConfigAction: vi.fn(),
 }));
@@ -289,5 +295,164 @@ describe("Unified Admin festival and edition editing", () => {
 
     expect(screen.getByRole("tab", { name: /Catálogo/i })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByLabelText("Nombre del festival")).toHaveValue("Rewire");
+  });
+
+  it("allows admins to create a festival (general data) and a new edition directly from Admin Catalog", async () => {
+    mockCreateFestivalAction.mockResolvedValue({
+      ok: true,
+      data: {
+        id: "fest_primavera",
+        slug: "primavera-sound",
+        name: "Primavera Sound",
+        location: null,
+        locationProvince: null,
+        locationRegion: null,
+        locationCountry: null,
+        locationCountryCode: null,
+        locationLatitude: null,
+        locationLongitude: null,
+        locationPlaceId: null,
+        logoPath: null,
+        socialLinks: [],
+        editions: [],
+      },
+    });
+
+    mockCreateFestivalEditionAction.mockResolvedValue({
+      ok: true,
+      data: {
+        id: "ed_ps_2027",
+        festivalId: "fest_primavera",
+        brandSlug: "primavera-sound",
+        slug: "primavera-sound-2027",
+        name: "Primavera Sound",
+        year: 2027,
+        location: null,
+        initialEntriesCount: 0,
+        initialNewArtistsCount: 0,
+        initialSyncError: null,
+      },
+    });
+
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <AdminDashboardView
+          currentUserId="admin_1"
+          initialStats={{
+            totalUsers: 1,
+            activeUsers: 1,
+            adminUsers: 1,
+            activeSessions: 1,
+            totalFestivals: 0,
+            totalEditions: 0,
+            totalArtists: 0,
+            activeInvitations: 0,
+          }}
+          initialUsers={[]}
+          initialInvitations={[]}
+          initialCatalog={[]}
+          initialTab="catalog"
+        />
+      </I18nProvider>,
+    );
+
+    // Create festival (general fields only)
+    fireEvent.click(screen.getByRole("button", { name: /\+ Crear nuevo festival/i }));
+    expect(screen.getByLabelText("Nombre del festival")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Año del festival")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Nombre del festival"), {
+      target: { value: "Primavera Sound" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crear festival" }));
+
+    await waitFor(() => {
+      expect(mockCreateFestivalAction).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Primavera Sound", socialLinks: [] }),
+      );
+    });
+    expect(await screen.findByText("Primavera Sound")).toBeInTheDocument();
+
+    // Create edition under the newly created festival
+    fireEvent.click(screen.getByRole("button", { name: /\+ Nueva edición/i }));
+    fireEvent.change(screen.getByLabelText("Fecha de inicio"), {
+      target: { value: "2027-06-03" },
+    });
+    fireEvent.change(screen.getByLabelText("Fecha de fin"), {
+      target: { value: "2027-06-05" },
+    });
+    fireEvent.change(screen.getByLabelText("URL del cartel (opcional)"), {
+      target: { value: "https://www.primaverasound.com/lineup" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crear edición" }));
+
+    await waitFor(() => {
+      expect(mockCreateFestivalEditionAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          festivalId: "fest_primavera",
+          year: 2027,
+          lineupSourceUrl: "https://www.primaverasound.com/lineup",
+          autoSyncEnabled: true,
+        }),
+      );
+    });
+    expect(await screen.findByRole("link", { name: /Editar edición/i })).toHaveAttribute(
+      "href",
+      "/admin/festivals/primavera-sound/2027",
+    );
+  });
+
+  it("allows admins to edit an artist entry schedule inline in AdminEditionEditorView", async () => {
+    mockUpdateEntryScheduleAction.mockResolvedValue({
+      ok: true,
+      data: {
+        id: "entry_1",
+        day: "Sábado 10",
+        stage: "Korzo",
+        setTime: "21:30",
+        liveRating: null,
+        liveNotes: "",
+      },
+    });
+
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <AdminEditionEditorView
+          edition={sampleEdition}
+          initialEntries={[
+            {
+              id: "entry_1",
+              festivalId: "ed_2027",
+              billingName: "Mabe Fratti",
+              subtitle: null,
+              day: null,
+              stage: null,
+              setTime: null,
+              liveRating: null,
+              liveNotes: "",
+              artists: [],
+            },
+          ]}
+          hasGeminiApiKey
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Artistas \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Día"), { target: { value: "Sábado 10" } });
+    fireEvent.change(screen.getByLabelText("Escenario"), { target: { value: "Korzo" } });
+    fireEvent.change(screen.getByLabelText("Hora"), { target: { value: "21:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar pase" }));
+
+    await waitFor(() => {
+      expect(mockUpdateEntryScheduleAction).toHaveBeenCalledWith({
+        entryId: "entry_1",
+        day: "Sábado 10",
+        stage: "Korzo",
+        setTime: "21:30",
+      });
+    });
+    expect(await screen.findByText(/Sábado 10 · Korzo · 21:30/i)).toBeInTheDocument();
   });
 });

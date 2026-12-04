@@ -103,6 +103,10 @@ export const gl: Dictionary = {
       creatingAndImporting: "Creando e importando cartaz...",
       initialImportWarning: (error: string) =>
         `Edición creada, pero fallou a importación inicial do cartaz: ${error}`,
+      initialImportFailed: (error: string) =>
+        `Edición creada, pero fallou a importación inicial do cartaz: ${error}`,
+      initialImportSuccess: (entriesCount: number, newArtistsCount: number) =>
+        `Edición creada con ${entriesCount} entradas (${newArtistsCount} artistas novos en cola).`,
       saveConfig: "Gardar configuración",
       configSaved: "Configuración gardada.",
       checkNow: "Comprobar agora",
@@ -333,6 +337,12 @@ export const gl: Dictionary = {
     showAllSets: "Ver todas as actuacións",
     backToLineup: "Volver ao cartaz",
     listAria: "Lista de actuacións na axenda",
+    editButton: "Editar horario",
+    dayPlaceholder: "Ex. Venres",
+    stagePlaceholder: "Ex. Escenario Principal",
+    timePlaceholder: "Ex. 22:30",
+    savePass: "Gardar horario",
+    passSaved: "Horario gardado.",
   },
   settings: {
     title: "Axustes",

@@ -4,9 +4,11 @@ import { LineupWorkspace } from "@/components/features/LineupWorkspace";
 import { ratingFilterSchema, statusFilterSchema, viewModeSchema } from "@/domain/schemas";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
-import { getCachedEditionByBrandAndYear } from "@/server/services/cached-queries";
+import {
+  getCachedEditionByBrandAndYear,
+  getCachedUserEditionsWithCounts,
+} from "@/server/services/cached-queries";
 import { listFestivalEntries } from "@/server/services/entries";
-import { isEditionInUserFestivals } from "@/server/services/festivals";
 import { toLineupEntryDTO, toLocalizedFestivalSummary } from "@/server/services/mappers";
 
 export const dynamic = "force-dynamic";
@@ -39,11 +41,12 @@ export default async function FestivalCartelPage({
     notFound();
   }
 
-  const [festival, isInMyFestivals, rawEntries] = await Promise.all([
+  const [festival, myEditions, rawEntries] = await Promise.all([
     toLocalizedFestivalSummary(edition, locale),
-    isEditionInUserFestivals(user.id, edition.id),
+    getCachedUserEditionsWithCounts(user.id),
     listFestivalEntries(user.id, edition.id),
   ]);
+  const isInMyFestivals = myEditions.some((ed) => ed.id === edition.id);
 
   const initialQuery = queryParams.q ?? "";
   const parsedStatus = statusFilterSchema.safeParse(queryParams.status);

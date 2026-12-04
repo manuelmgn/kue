@@ -20,7 +20,6 @@ interface FestivalHeaderNavProps {
   activeTab: FestivalSectionTab;
   /** When true, only renders the sticky Level 2 tab bar (used on Festival Home which renders its own Hero above) */
   tabsOnly?: boolean;
-  isAdmin?: boolean;
   rightSlot?: React.ReactNode;
 }
 

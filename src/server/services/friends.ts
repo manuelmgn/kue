@@ -16,6 +16,7 @@ import {
   getFriendActionRateLimiter,
   type SlidingWindowRateLimiter,
 } from "@/server/auth/rate-limit";
+import { invalidateUserBadgesCache } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 import { createNotification } from "@/server/services/notifications";
 
@@ -215,6 +216,7 @@ export async function sendFriendRequest(
   }
 
   limiter.record(`friend:${actor.id}`);
+  await invalidateUserBadgesCache([actor.id, target.id]);
   return result;
 }
 
@@ -231,7 +233,7 @@ export async function acceptFriendRequest(
   const pairKey = buildFriendshipPairKey(actorId, input.targetUserId);
   const now = new Date();
 
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const [friendship, actor] = await Promise.all([
       tx.friendship.findUnique({ where: { pairKey } }),
       tx.user.findUnique({
@@ -282,6 +284,8 @@ export async function acceptFriendRequest(
 
     return { friendshipId: friendship.id };
   });
+  await invalidateUserBadgesCache([actorId, input.targetUserId]);
+  return result;
 }
 
 export async function removeOrRejectFriendship(
@@ -319,6 +323,7 @@ export async function removeOrRejectFriendship(
       },
     });
   });
+  await invalidateUserBadgesCache([actorId, input.targetUserId]);
 }
 
 export async function listFriendsOverview(

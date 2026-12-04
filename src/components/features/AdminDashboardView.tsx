@@ -15,6 +15,7 @@ import {
   adminSetUserRoleAction,
   adminUpdateFestivalAction,
 } from "@/actions/admin-actions";
+import { createFestivalAction, createFestivalEditionAction } from "@/actions/festival-actions";
 import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
 import {
   type EditableSocialLinkRow,
@@ -122,8 +123,23 @@ export function AdminDashboardView({
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPasswordDraft, setResetPasswordDraft] = useState("");
 
-  // Catalog search + inline general festival edit form (brand-level fields only)
+  // Catalog search + create/edit general festival & create annual edition
   const [catalogQuery, setCatalogQuery] = useState("");
+  const [showCreateFestival, setShowCreateFestival] = useState(false);
+  const [newFestName, setNewFestName] = useState("");
+  const [newFestLocationQuery, setNewFestLocationQuery] = useState("");
+  const [newFestSelectedPlace, setNewFestSelectedPlace] = useState<PlaceCandidate | null>(null);
+  const [newFestLocationInvalid, setNewFestLocationInvalid] = useState(false);
+  const [newFestSocialRows, setNewFestSocialRows] = useState<EditableSocialLinkRow[]>([]);
+  const [newFestPendingLogoFile, setNewFestPendingLogoFile] = useState<File | null>(null);
+
+  const [creatingEditionForId, setCreatingEditionForId] = useState<string | null>(null);
+  const [newEdYear, setNewEdYear] = useState(String(new Date().getUTCFullYear()));
+  const [newEdStartDate, setNewEdStartDate] = useState("");
+  const [newEdEndDate, setNewEdEndDate] = useState("");
+  const [newEdLineupUrl, setNewEdLineupUrl] = useState("");
+  const [newEdSyncSchedule, setNewEdSyncSchedule] = useState<"once" | "12" | "24" | "168">("24");
+
   const [editingFestivalId, setEditingFestivalId] = useState<string | null>(
     initialEditFestival?.id ?? null,
   );
@@ -407,9 +423,218 @@ export function AdminDashboardView({
     }
   };
 
+  const openCreateFestival = () => {
+    setError(null);
+    setNotice(null);
+    setEditingFestivalId(null);
+    setCreatingEditionForId(null);
+    if (showCreateFestival) {
+      setShowCreateFestival(false);
+      return;
+    }
+    setNewFestName(catalogQuery.trim());
+    setNewFestLocationQuery("");
+    setNewFestSelectedPlace(null);
+    setNewFestLocationInvalid(false);
+    setNewFestSocialRows([]);
+    setNewFestPendingLogoFile(null);
+    setShowCreateFestival(true);
+  };
+
+  const handleCreateFestival = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    if (newFestLocationQuery.trim().length > 0 && !newFestSelectedPlace) {
+      setNewFestLocationInvalid(true);
+      setError(dict.importer.locationInvalidError);
+      return;
+    }
+
+    const validatedSocial = validateEditableSocialLinkRows(newFestSocialRows);
+    if (!validatedSocial.ok) {
+      setError(dict.catalog.socialUrlInvalidError);
+      return;
+    }
+
+    const hasLocation = newFestLocationQuery.trim().length > 0 && newFestSelectedPlace !== null;
+    setBusyKey("create-fest");
+    try {
+      const res = await createFestivalAction({
+        name: newFestName,
+        location: hasLocation ? newFestSelectedPlace.name : null,
+        locationProvince: hasLocation ? newFestSelectedPlace.province : null,
+        locationRegion: hasLocation ? newFestSelectedPlace.region : null,
+        locationCountry: hasLocation ? newFestSelectedPlace.country : null,
+        locationCountryCode: hasLocation ? newFestSelectedPlace.countryCode : null,
+        locationLatitude: hasLocation ? newFestSelectedPlace.latitude : null,
+        locationLongitude: hasLocation ? newFestSelectedPlace.longitude : null,
+        locationPlaceId: hasLocation ? newFestSelectedPlace.placeId : null,
+        socialLinks: validatedSocial.links,
+      });
+
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      let createdBrand = res.data;
+      let logoWarning: string | null = null;
+      if (newFestPendingLogoFile) {
+        const logoSync = await syncFestivalLogoUpload({
+          festivalId: createdBrand.id,
+          pendingFile: newFestPendingLogoFile,
+          removeExisting: false,
+          tooLargeMessage: dict.profile.avatarTooLargeError,
+          fallbackErrorMessage: dict.errors.updateFestival,
+        });
+        if (logoSync.ok) {
+          createdBrand = { ...createdBrand, logoPath: logoSync.logoPath };
+        } else {
+          logoWarning = dict.catalog.logoUploadWarning(logoSync.error);
+        }
+      }
+
+      setCatalog((prev) => {
+        const exists = prev.some((f) => f.id === createdBrand.id);
+        const next = exists
+          ? prev.map((f) => (f.id === createdBrand.id ? createdBrand : f))
+          : [...prev, createdBrand];
+        return next.sort((a, b) => a.name.localeCompare(b.name));
+      });
+      setStats((prev) => ({ ...prev, totalFestivals: prev.totalFestivals + 1 }));
+      setShowCreateFestival(false);
+      setNewFestName("");
+      setNewFestLocationQuery("");
+      setNewFestSelectedPlace(null);
+      setNewFestSocialRows([]);
+      setNewFestPendingLogoFile(null);
+      setNotice(logoWarning ?? dict.catalog.festivalCreatedNotice(createdBrand.name));
+      router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openCreateEdition = (festival: CatalogFestivalDTO) => {
+    setError(null);
+    setNotice(null);
+    setShowCreateFestival(false);
+    setEditingFestivalId(null);
+    if (creatingEditionForId === festival.id) {
+      setCreatingEditionForId(null);
+      return;
+    }
+    const highestYear = festival.editions[0]?.year;
+    setNewEdYear(highestYear ? String(highestYear + 1) : String(new Date().getUTCFullYear()));
+    setNewEdStartDate("");
+    setNewEdEndDate("");
+    setNewEdLineupUrl("");
+    setNewEdSyncSchedule("24");
+    setCreatingEditionForId(festival.id);
+  };
+
+  const handleNewEdStartDateChange = (nextStart: string) => {
+    setNewEdStartDate(nextStart);
+    const yearMatch = nextStart.match(/^(\d{4})-/);
+    if (yearMatch?.[1]) {
+      setNewEdYear(yearMatch[1]);
+    }
+    if (newEdEndDate && nextStart && newEdEndDate < nextStart) {
+      setNewEdEndDate("");
+    }
+  };
+
+  const handleCreateEdition = async (
+    event: React.FormEvent<HTMLFormElement>,
+    festival: CatalogFestivalDTO,
+  ) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    if (newEdStartDate && newEdEndDate && newEdEndDate < newEdStartDate) {
+      setError(dict.importer.dateOrderError);
+      return;
+    }
+
+    const trimmedUrl = newEdLineupUrl.trim();
+    const autoSyncEnabled = trimmedUrl.length > 0 && newEdSyncSchedule !== "once";
+    const syncIntervalHours = newEdSyncSchedule === "once" ? 24 : Number(newEdSyncSchedule);
+
+    setBusyKey(`create-ed-${festival.id}`);
+    try {
+      const res = await createFestivalEditionAction({
+        festivalId: festival.id,
+        year: Number(newEdYear),
+        startDate: newEdStartDate ? new Date(`${newEdStartDate}T00:00:00.000Z`) : null,
+        endDate: newEdEndDate ? new Date(`${newEdEndDate}T00:00:00.000Z`) : null,
+        lineupSourceUrl: trimmedUrl.length > 0 ? trimmedUrl : null,
+        autoSyncEnabled,
+        syncIntervalHours,
+      });
+
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+
+      const created = res.data;
+      setCatalog((prev) =>
+        prev.map((f) =>
+          f.id === festival.id
+            ? {
+                ...f,
+                editions: [
+                  ...f.editions,
+                  {
+                    id: created.id,
+                    festivalId: festival.id,
+                    slug: created.slug,
+                    year: created.year,
+                    location: created.location,
+                    startDate: newEdStartDate || null,
+                    endDate: newEdEndDate || null,
+                    lineupSourceUrl: trimmedUrl || null,
+                    entriesCount: created.initialEntriesCount,
+                    followersCount: 1,
+                    isAdded: true,
+                  },
+                ].sort((a, b) => b.year - a.year),
+              }
+            : f,
+        ),
+      );
+      setStats((prev) => ({ ...prev, totalEditions: prev.totalEditions + 1 }));
+      setCreatingEditionForId(null);
+      if (created.initialSyncError) {
+        setNotice(dict.manage.autoSync.initialImportFailed(created.initialSyncError));
+      } else if (created.initialEntriesCount > 0) {
+        setNotice(
+          dict.manage.autoSync.initialImportSuccess(
+            created.initialEntriesCount,
+            created.initialNewArtistsCount,
+          ),
+        );
+      } else {
+        setNotice(dict.admin.editionUpdated);
+      }
+      router.refresh();
+    } catch {
+      setError(dict.common.unexpectedError);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const openEditFestival = (festival: CatalogFestivalDTO) => {
     setError(null);
     setNotice(null);
+    setShowCreateFestival(false);
+    setCreatingEditionForId(null);
     if (editingFestivalId === festival.id) {
       setEditingFestivalId(null);
       return;
@@ -1151,289 +1376,551 @@ export function AdminDashboardView({
       {/* TAB 3: Global Catalog Moderation */}
       {activeTab === "catalog" ? (
         <section>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 sm:px-6">
+            <search className="min-w-[200px] flex-1">
+              <input
+                type="search"
+                name="catalogQuery"
+                aria-label={dict.admin.filterCatalogPlaceholder}
+                value={catalogQuery}
+                onChange={(event) => setCatalogQuery(event.target.value)}
+                placeholder={dict.admin.filterCatalogPlaceholder}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="w-full bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none"
+              />
+            </search>
+            <HairlineButton
+              variant={showCreateFestival ? "inverted" : "acid"}
+              size="sm"
+              onClick={openCreateFestival}
+            >
+              {showCreateFestival ? dict.admin.cancelEdit : dict.catalog.createNewFestivalButton}
+            </HairlineButton>
+          </div>
+
+          {showCreateFestival ? (
+            <form
+              aria-labelledby={`${formId}-create-fest-heading`}
+              onSubmit={(event) => void handleCreateFestival(event)}
+              className="border-b border-line-strong bg-surface px-5 py-5 sm:px-6"
+            >
+              <h2
+                id={`${formId}-create-fest-heading`}
+                className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-ink"
+              >
+                {dict.festivals.createSubmit}
+              </h2>
+              <p className="mt-1 font-serif text-[0.95rem] italic text-ink-muted">
+                {dict.admin.editFestivalDescription}
+              </p>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor={`${formId}-new-fest-name`}
+                    className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                  >
+                    {dict.importer.nameLabel}
+                  </label>
+                  <input
+                    id={`${formId}-new-fest-name`}
+                    name="name"
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={newFestName}
+                    onChange={(event) => setNewFestName(event.target.value)}
+                    placeholder={dict.importer.namePlaceholder}
+                    className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink focus-visible:border-acid focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor={`${formId}-new-fest-loc`}
+                    className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                  >
+                    {dict.catalog.cityLabel}
+                  </label>
+                  <PlaceAutocomplete
+                    id={`${formId}-new-fest-loc`}
+                    value={newFestLocationQuery}
+                    selectedPlace={newFestSelectedPlace}
+                    invalid={newFestLocationInvalid}
+                    onInputChange={(nextValue) => {
+                      setNewFestLocationQuery(nextValue);
+                      setNewFestLocationInvalid(false);
+                    }}
+                    onSelectPlace={(place) => {
+                      setNewFestSelectedPlace(place);
+                      setNewFestLocationInvalid(false);
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-4 sm:col-span-2">
+                  <FestivalLogoField
+                    pendingFile={newFestPendingLogoFile}
+                    disabled={busyKey === "create-fest"}
+                    onSelectFile={(file) => setNewFestPendingLogoFile(file)}
+                    onClearLogo={() => setNewFestPendingLogoFile(null)}
+                  />
+
+                  <FestivalSocialLinksField
+                    rows={newFestSocialRows}
+                    onChange={setNewFestSocialRows}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <HairlineButton
+                  type="button"
+                  size="sm"
+                  onClick={() => setShowCreateFestival(false)}
+                >
+                  {dict.admin.cancelEdit}
+                </HairlineButton>
+                <HairlineButton
+                  type="submit"
+                  variant="acid"
+                  size="sm"
+                  disabled={busyKey === "create-fest" || newFestName.trim().length === 0}
+                >
+                  {busyKey === "create-fest" ? dict.importer.creating : dict.festivals.createSubmit}
+                </HairlineButton>
+              </div>
+            </form>
+          ) : null}
+
           {catalog.length === 0 ? (
             <p className="px-5 py-8 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
               {dict.admin.catalogEmpty}
             </p>
+          ) : filteredCatalog.length === 0 ? (
+            <p className="px-5 py-8 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
+              {dict.manage.noFilterMatches}
+            </p>
           ) : (
-            <>
-              <search className="border-b border-line px-5 py-3 sm:px-6">
-                <input
-                  type="search"
-                  name="catalogQuery"
-                  aria-label={dict.admin.filterCatalogPlaceholder}
-                  value={catalogQuery}
-                  onChange={(event) => setCatalogQuery(event.target.value)}
-                  placeholder={dict.admin.filterCatalogPlaceholder}
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="w-full bg-transparent font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none"
-                />
-              </search>
-
-              {filteredCatalog.length === 0 ? (
-                <p className="px-5 py-8 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
-                  {dict.manage.noFilterMatches}
-                </p>
-              ) : (
-                <ul>
-                  {filteredCatalog.map((festival) => {
-                    const isEditingFest = editingFestivalId === festival.id;
-                    const festHeadingId = `${formId}-edit-fest-heading-${festival.id}`;
-                    return (
-                      <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-3">
-                            {festival.logoPath ? (
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-surface p-1">
-                                {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                                <img
-                                  src={toMediaApiUrl(festival.logoPath) ?? undefined}
-                                  alt=""
-                                  className="max-h-full max-w-full object-contain"
-                                />
-                              </div>
-                            ) : null}
-                            <div>
-                              <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
-                                {festival.name}
-                              </div>
-                              {festival.location ? (
-                                <div className="font-serif text-base italic text-ink-muted">
-                                  {festival.location}
-                                </div>
-                              ) : null}
-                              {festival.socialLinks && festival.socialLinks.length > 0 ? (
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                  {festival.socialLinks.map((link) => (
-                                    <a
-                                      key={`${link.type}-${link.url}`}
-                                      href={link.url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="inline-flex items-center border border-line bg-surface px-2 py-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
-                                    >
-                                      {getSocialTypeLabel(link.type, dict)} ↗
-                                    </a>
-                                  ))}
-                                </div>
-                              ) : null}
-                            </div>
+            <ul>
+              {filteredCatalog.map((festival) => {
+                const isEditingFest = editingFestivalId === festival.id;
+                const festHeadingId = `${formId}-edit-fest-heading-${festival.id}`;
+                return (
+                  <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        {festival.logoPath ? (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-surface p-1">
+                            {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
+                            <img
+                              src={toMediaApiUrl(festival.logoPath) ?? undefined}
+                              alt=""
+                              className="max-h-full max-w-full object-contain"
+                            />
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <HairlineButton
-                              size="sm"
-                              variant={isEditingFest ? "inverted" : "default"}
-                              aria-expanded={isEditingFest}
-                              onClick={() => openEditFestival(festival)}
+                        ) : null}
+                        <div>
+                          <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
+                            {festival.name}
+                          </div>
+                          {festival.location ? (
+                            <div className="font-serif text-base italic text-ink-muted">
+                              {festival.location}
+                            </div>
+                          ) : null}
+                          {festival.socialLinks && festival.socialLinks.length > 0 ? (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {festival.socialLinks.map((link) => (
+                                <a
+                                  key={`${link.type}-${link.url}`}
+                                  href={link.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center border border-line bg-surface px-2 py-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
+                                >
+                                  {getSocialTypeLabel(link.type, dict)} ↗
+                                </a>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <HairlineButton
+                          size="sm"
+                          variant={creatingEditionForId === festival.id ? "inverted" : "default"}
+                          aria-expanded={creatingEditionForId === festival.id}
+                          onClick={() => openCreateEdition(festival)}
+                        >
+                          {dict.catalog.newEditionButton}
+                        </HairlineButton>
+                        <HairlineButton
+                          size="sm"
+                          variant={isEditingFest ? "inverted" : "default"}
+                          aria-expanded={isEditingFest}
+                          onClick={() => openEditFestival(festival)}
+                        >
+                          {dict.admin.editFestival}
+                        </HairlineButton>
+                        <HairlineButton
+                          size="sm"
+                          disabled={busyKey === `del-fest-${festival.id}`}
+                          onClick={() => void handleDeleteFestival(festival)}
+                        >
+                          {dict.admin.deleteFestival}
+                        </HairlineButton>
+                      </div>
+                    </div>
+
+                    {isEditingFest ? (
+                      <form
+                        aria-labelledby={festHeadingId}
+                        onSubmit={(event) => void handleUpdateFestival(event, festival)}
+                        className="mt-3 border border-line-strong bg-surface p-4"
+                      >
+                        <h3
+                          id={festHeadingId}
+                          className="font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-ink"
+                        >
+                          {dict.admin.editFestivalTitle(festival.name)}
+                        </h3>
+                        <p className="mt-1 font-serif text-[0.95rem] italic text-ink-muted">
+                          {dict.admin.editFestivalDescription}
+                        </p>
+
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-fest-name-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
                             >
-                              {dict.admin.editFestival}
-                            </HairlineButton>
-                            <HairlineButton
-                              size="sm"
-                              disabled={busyKey === `del-fest-${festival.id}`}
-                              onClick={() => void handleDeleteFestival(festival)}
+                              {dict.importer.nameLabel}
+                            </label>
+                            <input
+                              id={`${formId}-fest-name-${festival.id}`}
+                              name="name"
+                              type="text"
+                              required
+                              maxLength={120}
+                              value={festNameDraft}
+                              onChange={(event) => setFestNameDraft(event.target.value)}
+                              placeholder={dict.importer.namePlaceholder}
+                              className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink focus-visible:border-acid focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-fest-loc-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
                             >
-                              {dict.admin.deleteFestival}
-                            </HairlineButton>
+                              {dict.importer.locationLabel}
+                            </label>
+                            <PlaceAutocomplete
+                              id={`${formId}-fest-loc-${festival.id}`}
+                              value={festLocationQuery}
+                              selectedPlace={festSelectedPlace}
+                              invalid={festLocationInvalid}
+                              onInputChange={(nextValue) => {
+                                setFestLocationQuery(nextValue);
+                                setFestLocationInvalid(false);
+                              }}
+                              onSelectPlace={(place) => {
+                                setFestSelectedPlace(place);
+                                setFestLocationInvalid(false);
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-4 sm:col-span-2">
+                            <FestivalLogoField
+                              existingLogoPath={festival.logoPath ?? null}
+                              pendingFile={festPendingLogoFile}
+                              markedForRemoval={festRemoveLogo}
+                              disabled={busyKey === `edit-fest-${festival.id}`}
+                              onSelectFile={(file) => {
+                                setFestPendingLogoFile(file);
+                                setFestRemoveLogo(false);
+                              }}
+                              onClearLogo={() => {
+                                if (festPendingLogoFile) {
+                                  setFestPendingLogoFile(null);
+                                } else {
+                                  setFestRemoveLogo(true);
+                                }
+                              }}
+                            />
+
+                            <FestivalSocialLinksField
+                              rows={festSocialRows}
+                              onChange={setFestSocialRows}
+                            />
                           </div>
                         </div>
 
-                        {isEditingFest ? (
-                          <form
-                            aria-labelledby={festHeadingId}
-                            onSubmit={(event) => void handleUpdateFestival(event, festival)}
-                            className="mt-3 border border-line-strong bg-surface p-4"
+                        <div className="mt-4 flex flex-wrap justify-end gap-2">
+                          <HairlineButton
+                            type="button"
+                            size="sm"
+                            onClick={() => setEditingFestivalId(null)}
                           >
-                            <h3
-                              id={festHeadingId}
-                              className="font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-ink"
+                            {dict.admin.cancelEdit}
+                          </HairlineButton>
+                          <HairlineButton
+                            type="submit"
+                            variant="acid"
+                            size="sm"
+                            disabled={
+                              busyKey === `edit-fest-${festival.id}` ||
+                              festNameDraft.trim().length === 0
+                            }
+                          >
+                            {busyKey === `edit-fest-${festival.id}`
+                              ? dict.common.saving
+                              : dict.manage.saveDetails}
+                          </HairlineButton>
+                        </div>
+                      </form>
+                    ) : null}
+
+                    {creatingEditionForId === festival.id ? (
+                      <form
+                        aria-labelledby={`${formId}-create-ed-heading-${festival.id}`}
+                        onSubmit={(event) => void handleCreateEdition(event, festival)}
+                        className="mt-3 border border-line-strong bg-surface p-4"
+                      >
+                        <h3
+                          id={`${formId}-create-ed-heading-${festival.id}`}
+                          className="font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-ink"
+                        >
+                          {dict.catalog.createEditionTitle(festival.name)}
+                        </h3>
+                        <p className="mt-1 font-serif text-[0.95rem] italic text-ink-muted">
+                          {dict.admin.editionDetailsDescription}
+                        </p>
+
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-new-ed-start-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
                             >
-                              {dict.admin.editFestivalTitle(festival.name)}
-                            </h3>
-                            <p className="mt-1 font-serif text-[0.95rem] italic text-ink-muted">
-                              {dict.admin.editFestivalDescription}
-                            </p>
-
-                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <div className="flex flex-col gap-1">
-                                <label
-                                  htmlFor={`${formId}-fest-name-${festival.id}`}
-                                  className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
-                                >
-                                  {dict.importer.nameLabel}
-                                </label>
-                                <input
-                                  id={`${formId}-fest-name-${festival.id}`}
-                                  name="name"
-                                  type="text"
-                                  required
-                                  maxLength={120}
-                                  value={festNameDraft}
-                                  onChange={(event) => setFestNameDraft(event.target.value)}
-                                  placeholder={dict.importer.namePlaceholder}
-                                  className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink focus-visible:border-acid focus:outline-none"
-                                />
-                              </div>
-
-                              <div className="flex flex-col gap-1">
-                                <label
-                                  htmlFor={`${formId}-fest-loc-${festival.id}`}
-                                  className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
-                                >
-                                  {dict.importer.locationLabel}
-                                </label>
-                                <PlaceAutocomplete
-                                  id={`${formId}-fest-loc-${festival.id}`}
-                                  value={festLocationQuery}
-                                  selectedPlace={festSelectedPlace}
-                                  invalid={festLocationInvalid}
-                                  onInputChange={(nextValue) => {
-                                    setFestLocationQuery(nextValue);
-                                    setFestLocationInvalid(false);
-                                  }}
-                                  onSelectPlace={(place) => {
-                                    setFestSelectedPlace(place);
-                                    setFestLocationInvalid(false);
-                                  }}
-                                />
-                              </div>
-
-                              <div className="flex flex-col gap-4 sm:col-span-2">
-                                <FestivalLogoField
-                                  existingLogoPath={festival.logoPath ?? null}
-                                  pendingFile={festPendingLogoFile}
-                                  markedForRemoval={festRemoveLogo}
-                                  disabled={busyKey === `edit-fest-${festival.id}`}
-                                  onSelectFile={(file) => {
-                                    setFestPendingLogoFile(file);
-                                    setFestRemoveLogo(false);
-                                  }}
-                                  onClearLogo={() => {
-                                    if (festPendingLogoFile) {
-                                      setFestPendingLogoFile(null);
-                                    } else {
-                                      setFestRemoveLogo(true);
-                                    }
-                                  }}
-                                />
-
-                                <FestivalSocialLinksField
-                                  rows={festSocialRows}
-                                  onChange={setFestSocialRows}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="mt-4 flex flex-wrap justify-end gap-2">
-                              <HairlineButton
-                                type="button"
-                                size="sm"
-                                onClick={() => setEditingFestivalId(null)}
-                              >
-                                {dict.admin.cancelEdit}
-                              </HairlineButton>
-                              <HairlineButton
-                                type="submit"
-                                variant="acid"
-                                size="sm"
-                                disabled={
-                                  busyKey === `edit-fest-${festival.id}` ||
-                                  festNameDraft.trim().length === 0
-                                }
-                              >
-                                {busyKey === `edit-fest-${festival.id}`
-                                  ? dict.common.saving
-                                  : dict.manage.saveDetails}
-                              </HairlineButton>
-                            </div>
-                          </form>
-                        ) : null}
-
-                        {festival.editions.length > 0 ? (
-                          <div className="mt-3 flex flex-col border-t border-line">
-                            {festival.editions.map((ed) => {
-                              const dateRangeLabel =
-                                ed.startDate && ed.endDate && ed.startDate !== ed.endDate
-                                  ? `${ed.startDate} – ${ed.endDate}`
-                                  : (ed.startDate ?? ed.endDate);
-
-                              return (
-                                <div
-                                  key={ed.id}
-                                  className="border-b border-line py-2.5 last:border-b-0"
-                                >
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-                                      <span className="font-semibold text-ink">{ed.year}</span>
-                                      {ed.location ? (
-                                        <>
-                                          <span aria-hidden="true" className="text-ink-muted">
-                                            ·
-                                          </span>
-                                          <span className="text-ink-muted">{ed.location}</span>
-                                        </>
-                                      ) : null}
-                                      {dateRangeLabel ? (
-                                        <>
-                                          <span aria-hidden="true" className="text-ink-muted">
-                                            ·
-                                          </span>
-                                          <span className="text-ink-muted">{dateRangeLabel}</span>
-                                        </>
-                                      ) : null}
-                                      <span aria-hidden="true" className="text-ink-muted">
-                                        ·
-                                      </span>
-                                      <span className="text-ink-muted">
-                                        {dict.workspace.artistsBadgeShort(ed.entriesCount)}
-                                      </span>
-                                      <span aria-hidden="true" className="text-ink-muted">
-                                        ·
-                                      </span>
-                                      <span className="text-ink-muted">
-                                        {dict.admin.followersCount(ed.followersCount)}
-                                      </span>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <Link
-                                        href={adminEditionEditPath({
-                                          brandSlug: festival.slug,
-                                          year: ed.year,
-                                        })}
-                                        className="inline-flex items-center justify-center border border-line bg-bg px-2.5 py-1 font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
-                                      >
-                                        {dict.admin.openEditionEditor}
-                                      </Link>
-                                      <HairlineButton
-                                        size="sm"
-                                        disabled={busyKey === `del-ed-${ed.id}`}
-                                        onClick={() =>
-                                          void handleDeleteEdition(
-                                            festival.id,
-                                            festival.name,
-                                            ed.id,
-                                            ed.year,
-                                          )
-                                        }
-                                      >
-                                        {dict.admin.deleteEdition}
-                                      </HairlineButton>
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                              {dict.importer.startDateLabel}
+                            </label>
+                            <input
+                              id={`${formId}-new-ed-start-${festival.id}`}
+                              name="startDate"
+                              type="date"
+                              value={newEdStartDate}
+                              onChange={(event) => handleNewEdStartDateChange(event.target.value)}
+                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                            />
                           </div>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-new-ed-end-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.importer.endDateLabel}
+                            </label>
+                            <input
+                              id={`${formId}-new-ed-end-${festival.id}`}
+                              name="endDate"
+                              type="date"
+                              min={newEdStartDate || undefined}
+                              value={newEdEndDate}
+                              onChange={(event) => setNewEdEndDate(event.target.value)}
+                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-new-ed-year-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.importer.yearLabel}
+                            </label>
+                            <input
+                              id={`${formId}-new-ed-year-${festival.id}`}
+                              name="year"
+                              type="number"
+                              required
+                              min={1950}
+                              max={2100}
+                              value={newEdYear}
+                              onChange={(event) => setNewEdYear(event.target.value)}
+                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1 sm:col-span-2">
+                            <label
+                              htmlFor={`${formId}-new-ed-url-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.manage.autoSync.sourceUrlOptionalLabel}
+                            </label>
+                            <input
+                              id={`${formId}-new-ed-url-${festival.id}`}
+                              name="lineupSourceUrl"
+                              type="url"
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              value={newEdLineupUrl}
+                              onChange={(event) => setNewEdLineupUrl(event.target.value)}
+                              placeholder={dict.manage.autoSync.sourceUrlPlaceholder}
+                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-new-ed-sync-${festival.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.manage.autoSync.intervalLabel}
+                            </label>
+                            <select
+                              id={`${formId}-new-ed-sync-${festival.id}`}
+                              name="syncSchedule"
+                              value={newEdSyncSchedule}
+                              disabled={newEdLineupUrl.trim().length === 0}
+                              onChange={(event) =>
+                                setNewEdSyncSchedule(
+                                  event.target.value as "once" | "12" | "24" | "168",
+                                )
+                              }
+                              className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none disabled:opacity-50"
+                            >
+                              <option value="once">{dict.manage.autoSync.intervalOnce}</option>
+                              <option value="12">{dict.manage.autoSync.intervalHours(12)}</option>
+                              <option value="24">{dict.manage.autoSync.intervalDays(1)}</option>
+                              <option value="168">{dict.manage.autoSync.intervalWeek}</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap justify-end gap-2">
+                          <HairlineButton
+                            type="button"
+                            size="sm"
+                            onClick={() => setCreatingEditionForId(null)}
+                          >
+                            {dict.admin.cancelEdit}
+                          </HairlineButton>
+                          <HairlineButton
+                            type="submit"
+                            variant="acid"
+                            size="sm"
+                            disabled={busyKey === `create-ed-${festival.id}`}
+                          >
+                            {busyKey === `create-ed-${festival.id}`
+                              ? newEdLineupUrl.trim().length > 0
+                                ? dict.manage.autoSync.creatingAndImporting
+                                : dict.importer.creating
+                              : dict.catalog.createEditionSubmit}
+                          </HairlineButton>
+                        </div>
+                      </form>
+                    ) : null}
+
+                    {festival.editions.length > 0 ? (
+                      <div className="mt-3 flex flex-col border-t border-line">
+                        {festival.editions.map((ed) => {
+                          const dateRangeLabel =
+                            ed.startDate && ed.endDate && ed.startDate !== ed.endDate
+                              ? `${ed.startDate} – ${ed.endDate}`
+                              : (ed.startDate ?? ed.endDate);
+
+                          return (
+                            <div
+                              key={ed.id}
+                              className="border-b border-line py-2.5 last:border-b-0"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+                                  <span className="font-semibold text-ink">{ed.year}</span>
+                                  {ed.location ? (
+                                    <>
+                                      <span aria-hidden="true" className="text-ink-muted">
+                                        ·
+                                      </span>
+                                      <span className="text-ink-muted">{ed.location}</span>
+                                    </>
+                                  ) : null}
+                                  {dateRangeLabel ? (
+                                    <>
+                                      <span aria-hidden="true" className="text-ink-muted">
+                                        ·
+                                      </span>
+                                      <span className="text-ink-muted">{dateRangeLabel}</span>
+                                    </>
+                                  ) : null}
+                                  <span aria-hidden="true" className="text-ink-muted">
+                                    ·
+                                  </span>
+                                  <span className="text-ink-muted">
+                                    {dict.workspace.artistsBadgeShort(ed.entriesCount)}
+                                  </span>
+                                  <span aria-hidden="true" className="text-ink-muted">
+                                    ·
+                                  </span>
+                                  <span className="text-ink-muted">
+                                    {dict.admin.followersCount(ed.followersCount)}
+                                  </span>
+                                  {ed.lineupSourceUrl ? (
+                                    <a
+                                      href={ed.lineupSourceUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="border border-line bg-surface px-1.5 py-0.5 font-mono text-[0.62rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
+                                    >
+                                      URL ↗
+                                    </a>
+                                  ) : null}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Link
+                                    href={adminEditionEditPath({
+                                      brandSlug: festival.slug,
+                                      year: ed.year,
+                                    })}
+                                    className="inline-flex items-center justify-center border border-line bg-bg px-2.5 py-1 font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
+                                  >
+                                    {dict.admin.openEditionEditor}
+                                  </Link>
+                                  <HairlineButton
+                                    size="sm"
+                                    disabled={busyKey === `del-ed-${ed.id}`}
+                                    onClick={() =>
+                                      void handleDeleteEdition(
+                                        festival.id,
+                                        festival.name,
+                                        ed.id,
+                                        ed.year,
+                                      )
+                                    }
+                                  >
+                                    {dict.admin.deleteEdition}
+                                  </HairlineButton>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
       ) : null}

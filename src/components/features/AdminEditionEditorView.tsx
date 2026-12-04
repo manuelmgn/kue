@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { adminUpdateEditionAction } from "@/actions/admin-actions";
-import { deleteEntryAction } from "@/actions/entry-actions";
+import { deleteEntryAction, updateEntryScheduleAction } from "@/actions/entry-actions";
 import { importLineupAction } from "@/actions/import-actions";
 import { FestivalAutoSyncPanel } from "@/components/features/FestivalAutoSyncPanel";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
@@ -80,11 +80,17 @@ export function AdminEditionEditorView({
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
-  // 2. Artists removal state
+  // 2. Artists management state (inline schedule edit + removal)
   const [entries, setEntries] = useState<LineupEntryDTO[]>(initialEntries);
   const [artistQuery, setArtistQuery] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [entryDayDraft, setEntryDayDraft] = useState("");
+  const [entryStageDraft, setEntryStageDraft] = useState("");
+  const [entrySetTimeDraft, setEntrySetTimeDraft] = useState("");
+  const [savingEntryId, setSavingEntryId] = useState<string | null>(null);
+  const [scheduleSavedNotice, setScheduleSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setEntries(initialEntries);
@@ -181,6 +187,7 @@ export function AdminEditionEditorView({
 
   const handleRemoveEntry = async (entryId: string) => {
     setRemoveError(null);
+    setScheduleSavedNotice(null);
     setRemovingId(entryId);
     try {
       const res = await deleteEntryAction({ entryId });
@@ -189,11 +196,66 @@ export function AdminEditionEditorView({
         return;
       }
       setEntries((prev) => prev.filter((item) => item.id !== entryId));
+      setEditingEntryId((prev) => (prev === entryId ? null : prev));
       router.refresh();
     } catch {
       setRemoveError(dict.common.unexpectedError);
     } finally {
       setRemovingId(null);
+    }
+  };
+
+  const openEditEntrySchedule = (entry: LineupEntryDTO) => {
+    setRemoveError(null);
+    setScheduleSavedNotice(null);
+    if (editingEntryId === entry.id) {
+      setEditingEntryId(null);
+      return;
+    }
+    setEditingEntryId(entry.id);
+    setEntryDayDraft(entry.day ?? "");
+    setEntryStageDraft(entry.stage ?? "");
+    setEntrySetTimeDraft(entry.setTime ?? "");
+  };
+
+  const handleSaveEntrySchedule = async (
+    event: React.FormEvent<HTMLFormElement>,
+    entry: LineupEntryDTO,
+  ) => {
+    event.preventDefault();
+    setRemoveError(null);
+    setScheduleSavedNotice(null);
+    setSavingEntryId(entry.id);
+    try {
+      const res = await updateEntryScheduleAction({
+        entryId: entry.id,
+        day: entryDayDraft.trim() || null,
+        stage: entryStageDraft.trim() || null,
+        setTime: entrySetTimeDraft.trim() || null,
+      });
+      if (!res.ok) {
+        setRemoveError(res.error);
+        return;
+      }
+      setEntries((prev) =>
+        prev.map((item) =>
+          item.id === entry.id
+            ? {
+                ...item,
+                day: res.data.day,
+                stage: res.data.stage,
+                setTime: res.data.setTime,
+              }
+            : item,
+        ),
+      );
+      setEditingEntryId(null);
+      setScheduleSavedNotice(dict.drawer.setSaved);
+      router.refresh();
+    } catch {
+      setRemoveError(dict.errors.saveSchedule);
+    } finally {
+      setSavingEntryId(null);
     }
   };
 
@@ -579,6 +641,15 @@ export function AdminEditionEditorView({
                 {removeError}
               </p>
             ) : null}
+
+            {scheduleSavedNotice ? (
+              <p
+                role="status"
+                className="mt-3 border border-acid bg-surface px-3.5 py-2 font-mono text-xs text-ink"
+              >
+                {scheduleSavedNotice}
+              </p>
+            ) : null}
           </div>
 
           {entries.length === 0 ? (
@@ -593,35 +664,127 @@ export function AdminEditionEditorView({
             <ul>
               {filteredEntries.map((entry, idx) => {
                 const isRemoving = removingId === entry.id;
+                const isEditingSchedule = editingEntryId === entry.id;
+                const isSavingSchedule = savingEntryId === entry.id;
                 const meta = [entry.day, entry.stage, entry.setTime].filter(Boolean).join(" · ");
                 return (
-                  <li
-                    key={entry.id}
-                    className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5 sm:px-6"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
-                        {String(idx + 1).padStart(2, "0")}
-                        {meta ? ` · ${meta}` : ""}
-                      </div>
-                      <div className="mt-0.5 truncate font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
-                        {entry.billingName}
-                      </div>
-                      {entry.subtitle ? (
-                        <div className="truncate font-serif text-[0.95rem] italic text-ink-muted">
-                          {entry.subtitle}
+                  <li key={entry.id} className="border-b border-line px-5 py-3.5 sm:px-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
+                          {String(idx + 1).padStart(2, "0")}
+                          {meta ? ` · ${meta}` : ""}
                         </div>
-                      ) : null}
+                        <div className="mt-0.5 truncate font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
+                          {entry.billingName}
+                        </div>
+                        {entry.subtitle ? (
+                          <div className="truncate font-serif text-[0.95rem] italic text-ink-muted">
+                            {entry.subtitle}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <HairlineButton
+                          variant={isEditingSchedule ? "inverted" : "default"}
+                          size="sm"
+                          aria-expanded={isEditingSchedule}
+                          onClick={() => openEditEntrySchedule(entry)}
+                        >
+                          {dict.nav.manage}
+                        </HairlineButton>
+                        <HairlineButton
+                          variant="default"
+                          size="sm"
+                          disabled={isRemoving}
+                          onClick={() => void handleRemoveEntry(entry.id)}
+                        >
+                          {isRemoving ? dict.manage.removingArtist : dict.manage.removeArtist}
+                        </HairlineButton>
+                      </div>
                     </div>
 
-                    <HairlineButton
-                      variant="default"
-                      size="sm"
-                      disabled={isRemoving}
-                      onClick={() => void handleRemoveEntry(entry.id)}
-                    >
-                      {isRemoving ? dict.manage.removingArtist : dict.manage.removeArtist}
-                    </HairlineButton>
+                    {isEditingSchedule ? (
+                      <form
+                        onSubmit={(event) => void handleSaveEntrySchedule(event, entry)}
+                        className="mt-3 border border-line-strong bg-surface p-3.5"
+                      >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-entry-day-${entry.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.importer.colDay}
+                            </label>
+                            <input
+                              id={`${formId}-entry-day-${entry.id}`}
+                              type="text"
+                              maxLength={60}
+                              value={entryDayDraft}
+                              onChange={(event) => setEntryDayDraft(event.target.value)}
+                              placeholder={dict.drawer.dayPlaceholder}
+                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-entry-stage-${entry.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.importer.colStage}
+                            </label>
+                            <input
+                              id={`${formId}-entry-stage-${entry.id}`}
+                              type="text"
+                              maxLength={80}
+                              value={entryStageDraft}
+                              onChange={(event) => setEntryStageDraft(event.target.value)}
+                              placeholder={dict.drawer.stagePlaceholder}
+                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-entry-time-${entry.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.importer.colTime}
+                            </label>
+                            <input
+                              id={`${formId}-entry-time-${entry.id}`}
+                              type="text"
+                              maxLength={32}
+                              value={entrySetTimeDraft}
+                              onChange={(event) => setEntrySetTimeDraft(event.target.value)}
+                              placeholder={dict.drawer.timePlaceholder}
+                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap justify-end gap-2">
+                          <HairlineButton
+                            type="button"
+                            size="sm"
+                            onClick={() => setEditingEntryId(null)}
+                          >
+                            {dict.admin.cancelEdit}
+                          </HairlineButton>
+                          <HairlineButton
+                            type="submit"
+                            variant="acid"
+                            size="sm"
+                            disabled={isSavingSchedule}
+                          >
+                            {isSavingSchedule ? dict.common.saving : dict.drawer.saveSet}
+                          </HairlineButton>
+                        </div>
+                      </form>
+                    ) : null}
                   </li>
                 );
               })}

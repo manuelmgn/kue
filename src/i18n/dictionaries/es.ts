@@ -104,6 +104,10 @@ export const es: Dictionary = {
       creatingAndImporting: "Creando e importando cartel...",
       initialImportWarning: (error: string) =>
         `Edición creada, pero falló la importación inicial del cartel: ${error}`,
+      initialImportFailed: (error: string) =>
+        `Edición creada, pero falló la importación inicial del cartel: ${error}`,
+      initialImportSuccess: (entriesCount: number, newArtistsCount: number) =>
+        `Edición creada con ${entriesCount} entradas (${newArtistsCount} artistas nuevos en cola).`,
       saveConfig: "Guardar configuración",
       configSaved: "Configuración guardada.",
       checkNow: "Comprobar ahora",
@@ -334,6 +338,12 @@ export const es: Dictionary = {
     showAllSets: "Ver todos los pases",
     backToLineup: "Volver al cartel",
     listAria: "Lista de pases en la agenda",
+    editButton: "Editar horario",
+    dayPlaceholder: "Ej. Viernes",
+    stagePlaceholder: "Ej. Escenario Principal",
+    timePlaceholder: "Ej. 22:30",
+    savePass: "Guardar horario",
+    passSaved: "Horario guardado.",
   },
   settings: {
     title: "Ajustes",

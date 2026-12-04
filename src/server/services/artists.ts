@@ -16,11 +16,28 @@ import {
   updateArtistRatingSchema,
   updateArtistStatusSchema,
 } from "@/domain/schemas";
-import type { PrismaClient, ReleaseType } from "@/generated/prisma/client";
+import type {
+  ArtistStatus,
+  PrismaClient,
+  ReleaseType,
+  SyncStatus,
+} from "@/generated/prisma/client";
+import {
+  artistCacheTag,
+  CATALOG_CACHE_TAG,
+  invalidateCatalogCache,
+  invalidateUserLineupCache,
+  isRuntimeCacheEnabled,
+  runtimeCacheGet,
+  scheduleRuntimeCacheSet,
+  userLineupCacheTag,
+} from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 import { deleteMediaFile } from "@/server/media-storage";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
+
+const ARTIST_DETAIL_CACHE_TTL_S = 60;
 
 interface ArtistDetailAlbumRow {
   id: string;
@@ -49,11 +66,60 @@ interface ArtistDetailEntryRow {
   in_my_festivals: string | null;
 }
 
+export interface ArtistDetailResult {
+  id: string;
+  name: string;
+  mbid: string | null;
+  country: string | null;
+  bio: string | null;
+  imagePath: string | null;
+  rating: number | null;
+  status: ArtistStatus;
+  notes: string;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  albums: Array<{
+    id: string;
+    title: string;
+    releaseYear: number | null;
+    releaseType: ReleaseType;
+    coverPath: string | null;
+    isPinned: boolean;
+    customUrl: string | null;
+  }>;
+  festivals: Array<{
+    entryId: string;
+    festivalId: string;
+    festivalSlug: string;
+    festivalBrandSlug: string;
+    festivalName: string;
+    festivalYear: number;
+    billingName: string;
+    subtitle: string | null;
+    day: string | null;
+    stage: string | null;
+    setTime: string | null;
+    liveRating: number | null;
+    liveNotes: string;
+    isInMyFestivals: boolean;
+  }>;
+  friendReviews: FriendArtistReviewDTO[];
+}
+
 export async function getArtistDetail(
   userId: string,
   artistId: string,
   db: PrismaClient = getDb(),
-) {
+): Promise<ArtistDetailResult | null> {
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const cacheKey = `user:${userId}:artist:${artistId}:v1`;
+  if (canUseRuntimeCache) {
+    const cached = await runtimeCacheGet<ArtistDetailResult>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+  }
+
   // Collapse 9 sequential Prisma relation roundtrips into 1 parallel roundtrip (+1 if user has friends).
   const [artist, state, albumRows, entryRows, friendIds] = await Promise.all([
     db.artist.findUnique({
@@ -228,7 +294,7 @@ export async function getArtistDetail(
     );
   }
 
-  return {
+  const detail = {
     id: artist.id,
     name: artist.name,
     mbid: artist.mbid,
@@ -266,6 +332,16 @@ export async function getArtistDetail(
       }),
     friendReviews,
   };
+
+  if (canUseRuntimeCache) {
+    scheduleRuntimeCacheSet(cacheKey, detail, {
+      ttl: ARTIST_DETAIL_CACHE_TTL_S,
+      tags: [CATALOG_CACHE_TAG, userLineupCacheTag(userId), artistCacheTag(artistId)],
+      name: "user-artist-detail",
+    });
+  }
+
+  return detail;
 }
 
 export async function searchCatalogArtists(
@@ -433,6 +509,7 @@ export async function updateArtistRating(
     },
   });
 
+  await invalidateUserLineupCache(userId);
   return { id: input.artistId, rating: updated.rating, status: updated.status };
 }
 
@@ -460,6 +537,7 @@ export async function updateArtistStatus(
     update: { status: input.status },
   });
 
+  await invalidateUserLineupCache(userId);
   return { id: input.artistId, status: updated.status };
 }
 
@@ -504,6 +582,7 @@ export async function updateArtistNotes(
     },
   });
 
+  await invalidateUserLineupCache(userId);
   return { id: input.artistId, notes: updated.notes };
 }
 
@@ -531,6 +610,7 @@ export async function updateAlbumPin(
     update: { isPinned: input.isPinned },
   });
 
+  await invalidateUserLineupCache(userId);
   return { id: input.albumId, isPinned: updated.isPinned };
 }
 
@@ -559,6 +639,7 @@ export async function updateAlbumCustomUrl(
     update: { customUrl: cleaned },
   });
 
+  await invalidateUserLineupCache(userId);
   return { id: input.albumId, customUrl: updated.customUrl };
 }
 
@@ -641,5 +722,6 @@ export async function disambiguateArtist(
     queue.enqueue(updated.id, { rerunIfActive: true });
   }
 
+  await invalidateCatalogCache([artistCacheTag(input.artistId)]);
   return updated;
 }

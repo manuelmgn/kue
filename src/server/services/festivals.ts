@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   normalizeFestivalName,
   slugifyFestival,
@@ -29,9 +30,12 @@ import {
   CATALOG_CACHE_TAG,
   editionCacheTag,
   invalidateCatalogCache,
+  invalidateUserEditionsCache,
   isRuntimeCacheEnabled,
   runtimeCacheGet,
   scheduleRuntimeCacheSet,
+  userEditionsCacheTag,
+  userLineupCacheTag,
 } from "@/server/cache/runtime-cache";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { getDb } from "@/server/db";
@@ -163,6 +167,19 @@ export async function listUserEditionsWithCounts(
   userId: string,
   db: PrismaClient = getDb(),
 ): Promise<EditionSummaryWithFestivalAndCount[]> {
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const cacheKey = `user:${userId}:editions:v1`;
+  if (canUseRuntimeCache) {
+    const cached = await runtimeCacheGet<EditionSummaryWithFestivalAndCount[]>(cacheKey);
+    if (cached) {
+      return cached.map((ed) => ({
+        ...ed,
+        startDate: reviveDate(ed.startDate),
+        endDate: reviveDate(ed.endDate),
+      }));
+    }
+  }
+
   // Single ANSI SQL query collapses Prisma's nested festival + _count.entries roundtrips into 1.
   const rows = await db.$queryRaw<UserEditionWithCountRow[]>`
     SELECT
@@ -198,7 +215,7 @@ export async function listUserEditionsWithCounts(
     ORDER BY ed."year" DESC, ed."createdAt" DESC, f."name" ASC
   `;
 
-  return rows.map((row) => ({
+  const result = rows.map((row) => ({
     id: row.id,
     festivalId: row.festival_id,
     slug: row.slug,
@@ -223,6 +240,15 @@ export async function listUserEditionsWithCounts(
     },
     _count: { entries: Number(row.entries_count) },
   }));
+
+  if (canUseRuntimeCache) {
+    scheduleRuntimeCacheSet(cacheKey, result, {
+      ttl: CATALOG_CACHE_TTL_S,
+      tags: [CATALOG_CACHE_TAG, userEditionsCacheTag(userId)],
+      name: "user-editions-with-counts",
+    });
+  }
+  return result;
 }
 
 interface SharedCatalogEditionRow {
@@ -543,7 +569,7 @@ export async function addEditionToUserFestivals(
     await notifyFriendsJoinedFestival(userId, editionId, db);
   }
 
-  await invalidateCatalogCache();
+  await invalidateUserEditionsCache(userId);
   return edition;
 }
 
@@ -555,7 +581,7 @@ export async function removeEditionFromUserFestivals(
   await db.userFestivalEdition.deleteMany({
     where: { userId, editionId },
   });
-  await invalidateCatalogCache();
+  await invalidateUserEditionsCache(userId);
 }
 
 async function generateUniqueBrandSlug(name: string, db: PrismaClient): Promise<string> {
@@ -1193,6 +1219,47 @@ export async function listHomeArtistsForEditions(
     return { queue: [], recentlyRated: [] };
   }
 
+  const includeEdition = options.includeEdition !== false;
+  const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
+  const scopeHash = createHash("sha256")
+    .update(`${[...editionIds].sort().join(",")}|${includeEdition ? "1" : "0"}`)
+    .digest("hex")
+    .slice(0, 12);
+  const cacheKey = `user:${userId}:home-artists:${scopeHash}:v1`;
+
+  if (canUseRuntimeCache) {
+    type CachedHomeArtist = {
+      id: string;
+      name: string;
+      imagePath: string | null;
+      rating: number | null;
+      status: "PENDING" | "LISTENING" | "RATED" | "DISCARDED";
+      notes: string;
+      stateUpdatedAt: Date | string;
+      edition: {
+        id: string;
+        slug: string;
+        year: number;
+        festival: { slug: string; name: string };
+      } | null;
+    };
+    const cached = await runtimeCacheGet<{
+      queue: CachedHomeArtist[];
+      recentlyRated: CachedHomeArtist[];
+    }>(cacheKey);
+    if (cached) {
+      const reviveItem = (item: CachedHomeArtist) => ({
+        ...item,
+        stateUpdatedAt:
+          item.stateUpdatedAt instanceof Date ? item.stateUpdatedAt : new Date(item.stateUpdatedAt),
+      });
+      return {
+        queue: cached.queue.map(reviveItem),
+        recentlyRated: cached.recentlyRated.map(reviveItem),
+      };
+    }
+  }
+
   const artistInEditions = {
     entries: { some: { entry: { editionId: { in: [...editionIds] } } } },
   };
@@ -1253,7 +1320,6 @@ export async function listHomeArtistsForEditions(
     return { queue: [], recentlyRated: [] };
   }
 
-  const includeEdition = options.includeEdition !== false;
   const [artists, editionRows] = await Promise.all([
     db.artist.findMany({
       where: { id: { in: winnerIds } },
@@ -1316,10 +1382,20 @@ export async function listHomeArtistsForEditions(
     };
   };
 
-  return {
+  const result = {
     queue: queueIds.map(hydrate).filter((a) => a !== null),
     recentlyRated: ratedIds.map(hydrate).filter((a) => a !== null),
   };
+
+  if (canUseRuntimeCache) {
+    scheduleRuntimeCacheSet(cacheKey, result, {
+      ttl: CATALOG_CACHE_TTL_S,
+      tags: [CATALOG_CACHE_TAG, userEditionsCacheTag(userId), userLineupCacheTag(userId)],
+      name: "user-home-artists",
+    });
+  }
+
+  return result;
 }
 
 export async function listHomeArtists(userId: string, db: PrismaClient = getDb()) {

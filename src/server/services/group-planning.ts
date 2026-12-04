@@ -370,7 +370,19 @@ async function hydrateComparisonTable(params: {
   `;
 
   const artistIdSet = new Set<string>();
-  const entryMap = new Map<string, RawComparisonEntryInput>();
+  const entryMap = new Map<
+    string,
+    {
+      id: string;
+      billingName: string;
+      subtitle: string | null;
+      day: string | null;
+      stage: string | null;
+      setTime: string | null;
+      sortOrder: number;
+      artists: Array<{ id: string; name: string; imagePath: string | null }>;
+    }
+  >();
   for (const row of rows) {
     let entry = entryMap.get(row.entry_id);
     if (!entry) {
@@ -396,7 +408,7 @@ async function hydrateComparisonTable(params: {
     }
   }
 
-  const rawEntries = Array.from(entryMap.values());
+  const rawEntries: RawComparisonEntryInput[] = Array.from(entryMap.values());
   const entryIds = rawEntries.map((e) => e.id);
 
   const ratingVisibleUserIds = participantUsers

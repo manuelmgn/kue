@@ -1,13 +1,21 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { PrismaClient, UserRole } from "@/generated/prisma/client";
+import {
+  invalidateUserSessionsCache,
+  isRuntimeCacheEnabled,
+  runtimeCacheGet,
+  scheduleRuntimeCacheSet,
+  userSessionsCacheTag,
+} from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 import { cleanEnvString } from "@/server/env";
 
 export const SESSION_COOKIE_NAME = "kue_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const SESSION_RENEW_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000; // Renew when <15 days remain
-const SESSION_CACHE_TTL_MS = 30_000; // Coalesce concurrent media/RSC session lookups across navigations
+const SESSION_CACHE_TTL_MS = 60_000; // Coalesce concurrent media/RSC session lookups across navigations
+const SESSION_RUNTIME_CACHE_TTL_S = 60;
 const MAX_SESSION_CACHE_ENTRIES = 500;
 
 interface CachedSessionEntry {
@@ -28,6 +36,7 @@ export function evictCachedSessionsForUser(userId: string): void {
       sessionValidationCache.delete(tokenHash);
     }
   }
+  void invalidateUserSessionsCache(userId);
 }
 
 export function clearSessionValidationCache(): void {
@@ -141,6 +150,22 @@ export async function validateSessionToken(
     user: AuthSessionUser;
     renewedExpiresAt: Date | null;
   } | null> => {
+    const canUseRuntimeCache = useMemoryCache && isRuntimeCacheEnabled();
+    const runtimeKey = `session:${tokenHash}`;
+    if (canUseRuntimeCache) {
+      const runtimeCached = await runtimeCacheGet<{ user: AuthSessionUser; expiresAtMs: number }>(
+        runtimeKey,
+      );
+      if (runtimeCached && runtimeCached.expiresAtMs > Date.now()) {
+        sessionValidationCache.set(tokenHash, {
+          user: runtimeCached.user,
+          expiresAtMs: runtimeCached.expiresAtMs,
+          cachedUntilMs: Date.now() + SESSION_CACHE_TTL_MS,
+        });
+        return { user: runtimeCached.user, renewedExpiresAt: null };
+      }
+    }
+
     const session = await db.session.findUnique({
       where: { tokenHash },
       include: {
@@ -195,11 +220,23 @@ export async function validateSessionToken(
           sessionValidationCache.delete(oldestKey);
         }
       }
+      const expiresAtMs = (renewedExpiresAt ?? session.expiresAt).getTime();
       sessionValidationCache.set(tokenHash, {
         user,
-        expiresAtMs: (renewedExpiresAt ?? session.expiresAt).getTime(),
+        expiresAtMs,
         cachedUntilMs: now + SESSION_CACHE_TTL_MS,
       });
+      if (canUseRuntimeCache) {
+        scheduleRuntimeCacheSet(
+          runtimeKey,
+          { user, expiresAtMs },
+          {
+            ttl: SESSION_RUNTIME_CACHE_TTL_S,
+            tags: [userSessionsCacheTag(user.id)],
+            name: "session-validation",
+          },
+        );
+      }
     }
 
     return { user, renewedExpiresAt };
@@ -221,9 +258,18 @@ export async function invalidateCurrentSession(db: PrismaClient = getDb()): Prom
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (rawToken) {
     const tokenHash = hashSessionToken(rawToken);
+    const cachedUserId = sessionValidationCache.get(tokenHash)?.user.id;
     sessionValidationCache.delete(tokenHash);
     inFlightSessionValidations.delete(tokenHash);
+    const existing = await db.session.findUnique({
+      where: { tokenHash },
+      select: { userId: true },
+    });
     await db.session.deleteMany({ where: { tokenHash } }).catch(() => undefined);
+    const targetUserId = existing?.userId ?? cachedUserId;
+    if (targetUserId) {
+      await invalidateUserSessionsCache(targetUserId);
+    }
   }
   await clearSessionCookie();
 }
@@ -234,6 +280,7 @@ export async function invalidateAllUserSessions(
 ): Promise<void> {
   const db = options.db ?? getDb();
   evictCachedSessionsForUser(userId);
+  await invalidateUserSessionsCache(userId);
   await db.session.deleteMany({
     where: {
       userId,

@@ -65,4 +65,3 @@ export function buildManifest(): MetadataRoute.Manifest {
     ],
   };
 }
-
