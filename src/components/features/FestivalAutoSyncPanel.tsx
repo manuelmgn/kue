@@ -61,6 +61,10 @@ export function FestivalAutoSyncPanel({
   );
 
   useEffect(() => {
+    setSourceUrl(festival.lineupSourceUrl ?? "");
+    setAutoSyncEnabled(festival.autoSyncEnabled);
+    setAutoSyncMode(festival.autoSyncMode);
+    setSyncIntervalHours(festival.syncIntervalHours);
     setPendingDiff(festival.pendingLineupDiff);
     setLastCheckAt(festival.lastLineupSyncAt);
     setLastError(festival.lastLineupSyncError);
@@ -68,7 +72,15 @@ export function FestivalAutoSyncPanel({
     setSelectedUpdated(
       new Set((festival.pendingLineupDiff?.updated ?? []).map((item) => item.entryId)),
     );
-  }, [festival.pendingLineupDiff, festival.lastLineupSyncAt, festival.lastLineupSyncError]);
+  }, [
+    festival.lineupSourceUrl,
+    festival.autoSyncEnabled,
+    festival.autoSyncMode,
+    festival.syncIntervalHours,
+    festival.pendingLineupDiff,
+    festival.lastLineupSyncAt,
+    festival.lastLineupSyncError,
+  ]);
 
   const handleSaveConfig = async () => {
     setErrorMessage(null);

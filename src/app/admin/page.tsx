@@ -11,14 +11,27 @@ import { getAdminDashboardData } from "@/server/services/users";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+interface AdminPageProps {
+  searchParams: Promise<{ tab?: string; editFestival?: string }>;
+}
+
+export default async function AdminPage({ searchParams }: AdminPageProps) {
   const admin = await requirePageAdmin();
-  const [{ locale }, dashboard, invitations, rawCatalog] = await Promise.all([
+  const [params, { locale }, dashboard, invitations, rawCatalog] = await Promise.all([
+    searchParams,
     getServerDictionary(),
     getAdminDashboardData(),
     listInvitationLinks(),
     listAllCatalogFestivals(admin.id),
   ]);
+
+  const initialEditFestivalId = params.editFestival?.trim() || undefined;
+  const initialTab: "users" | "invitations" | "catalog" =
+    initialEditFestivalId || params.tab === "catalog"
+      ? "catalog"
+      : params.tab === "invitations"
+        ? "invitations"
+        : "users";
 
   const placesLang = getPlacesApiLanguage(locale);
   const uniquePlaceIds = new Set<string>();
@@ -83,6 +96,8 @@ export default async function AdminPage() {
       initialUsers={dashboard.users}
       initialInvitations={invitations}
       initialCatalog={catalog}
+      initialTab={initialTab}
+      initialEditFestivalId={initialEditFestivalId}
     />
   );
 }

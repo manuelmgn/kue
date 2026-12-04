@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
-import { adminUpdateEditionAction, adminUpdateFestivalAction } from "@/actions/admin-actions";
 import {
   addEditionToMyFestivalsAction,
   createFestivalAction,
@@ -15,7 +14,6 @@ import {
   type EditableSocialLinkRow,
   FestivalSocialLinksField,
   getSocialTypeLabel,
-  toEditableSocialLinkRows,
   validateEditableSocialLinkRows,
 } from "@/components/features/FestivalSocialLinksField";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
@@ -27,7 +25,7 @@ import type {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
-import { festivalEditPath, festivalHomePath } from "@/domain/festival-routes";
+import { adminCatalogPath, festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import type { PlaceCandidate } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -40,13 +38,7 @@ interface FestivalsViewProps {
   isAdmin?: boolean;
 }
 
-type PanelMode =
-  | "closed"
-  | "catalog"
-  | "create-festival"
-  | "create-edition"
-  | "edit-festival"
-  | "edit-edition";
+type PanelMode = "closed" | "catalog" | "create-festival" | "create-edition";
 
 function isPastFestival(festival: FestivalArchiveItemDTO, todayIso: string): boolean {
   if (festival.endDate) {
@@ -146,10 +138,9 @@ export function FestivalsView({
   );
   const [catalogQuery, setCatalogQuery] = useState("");
   const [targetBrand, setTargetBrand] = useState<CatalogFestivalDTO | null>(null);
-  const [targetEdition, setTargetEdition] = useState<CatalogEditionItemDTO | null>(null);
   const [togglingEditionId, setTogglingEditionId] = useState<string | null>(null);
 
-  // Create/edit form state (shared across catalog panel modes)
+  // Create form state (shared across create-festival and create-edition modes)
   const [name, setName] = useState("");
   const [year, setYear] = useState(todayIso.slice(0, 4));
   const [locationQuery, setLocationQuery] = useState("");
@@ -161,9 +152,7 @@ export function FestivalsView({
   const [syncSchedule, setSyncSchedule] = useState<"once" | "12" | "24" | "168">("24");
   const [socialRows, setSocialRows] = useState<EditableSocialLinkRow[]>([]);
   const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
-  const [removeExistingLogo, setRemoveExistingLogo] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createNotice, setCreateNotice] = useState<string | null>(null);
 
@@ -179,7 +168,6 @@ export function FestivalsView({
     setSyncSchedule("24");
     setSocialRows([]);
     setPendingLogoFile(null);
-    setRemoveExistingLogo(false);
     setError(null);
   };
 
@@ -197,247 +185,10 @@ export function FestivalsView({
     if (!isAdmin) return;
     resetForm();
     setTargetBrand(null);
-    setTargetEdition(null);
     if (catalogQuery.trim()) {
       setName(catalogQuery.trim());
     }
     setPanelMode("create-festival");
-  };
-
-  const openEditFestivalForm = (brand: CatalogFestivalDTO) => {
-    if (!isAdmin) return;
-    resetForm();
-    setTargetBrand(brand);
-    setTargetEdition(null);
-    setName(brand.name);
-    if (brand.location) {
-      setLocationQuery(brand.location);
-      setSelectedPlace({
-        placeId: brand.locationPlaceId ?? `saved-brand-${brand.id}`,
-        name: brand.location,
-        province: brand.locationProvince,
-        region: brand.locationRegion,
-        country: brand.locationCountry,
-        countryCode: brand.locationCountryCode,
-        latitude: brand.locationLatitude ?? 0,
-        longitude: brand.locationLongitude ?? 0,
-      });
-    }
-    setSocialRows(toEditableSocialLinkRows(brand.socialLinks));
-    setPanelMode("edit-festival");
-  };
-
-  const openEditEditionForm = (brand: CatalogFestivalDTO, edition: CatalogEditionItemDTO) => {
-    if (!isAdmin) return;
-    resetForm();
-    setTargetBrand(brand);
-    setTargetEdition(edition);
-    setYear(String(edition.year));
-    if (edition.location) {
-      setLocationQuery(edition.location);
-      setSelectedPlace({
-        placeId: edition.locationPlaceId ?? `saved-edition-${edition.id}`,
-        name: edition.location,
-        province: edition.locationProvince ?? null,
-        region: edition.locationRegion ?? null,
-        country: edition.locationCountry ?? null,
-        countryCode: edition.locationCountryCode ?? null,
-        latitude: edition.locationLatitude ?? 0,
-        longitude: edition.locationLongitude ?? 0,
-      });
-    }
-    setStartDate(edition.startDate ?? "");
-    setEndDate(edition.endDate ?? "");
-    setLineupSourceUrl(edition.lineupSourceUrl ?? "");
-    setPanelMode("edit-edition");
-  };
-
-  const handleEditSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!isAdmin || !targetBrand) return;
-    setError(null);
-    setCreateNotice(null);
-
-    if (locationQuery.trim().length > 0 && !selectedPlace) {
-      setLocationInvalid(true);
-      setError(dict.importer.locationInvalidError);
-      return;
-    }
-
-    if (panelMode === "edit-edition" && startDate && endDate && endDate < startDate) {
-      setError(dict.importer.dateOrderError);
-      return;
-    }
-
-    const hasLocation = locationQuery.trim().length > 0 && selectedPlace !== null;
-
-    setSavingEdit(true);
-    try {
-      if (panelMode === "edit-festival") {
-        const validatedSocial = validateEditableSocialLinkRows(socialRows);
-        if (!validatedSocial.ok) {
-          setError(dict.catalog.socialUrlInvalidError);
-          return;
-        }
-
-        const isSavedPlaceholder = selectedPlace?.placeId === `saved-brand-${targetBrand.id}`;
-        const res = await adminUpdateFestivalAction({
-          festivalId: targetBrand.id,
-          name,
-          location: hasLocation ? selectedPlace.name : null,
-          locationProvince: hasLocation ? selectedPlace.province : null,
-          locationRegion: hasLocation ? selectedPlace.region : null,
-          locationCountry: hasLocation ? selectedPlace.country : null,
-          locationCountryCode: hasLocation ? selectedPlace.countryCode : null,
-          locationLatitude: hasLocation ? selectedPlace.latitude : null,
-          locationLongitude: hasLocation ? selectedPlace.longitude : null,
-          locationPlaceId:
-            hasLocation && !isSavedPlaceholder
-              ? selectedPlace.placeId
-              : hasLocation
-                ? targetBrand.locationPlaceId
-                : null,
-          socialLinks: validatedSocial.links,
-        });
-        if (!res.ok) {
-          setError(res.error);
-          return;
-        }
-
-        let finalLogoPath = res.data.logoPath;
-        let logoWarning: string | null = null;
-        if (pendingLogoFile || removeExistingLogo) {
-          const logoSync = await syncFestivalLogoUpload({
-            festivalId: targetBrand.id,
-            pendingFile: pendingLogoFile,
-            removeExisting: removeExistingLogo,
-            tooLargeMessage: dict.profile.avatarTooLargeError,
-            fallbackErrorMessage: dict.errors.updateFestival,
-          });
-          if (logoSync.ok) {
-            finalLogoPath = logoSync.logoPath;
-          } else {
-            logoWarning = dict.catalog.logoUploadWarning(logoSync.error);
-          }
-        }
-
-        setCatalog((prev) =>
-          prev
-            .map((b) =>
-              b.id === targetBrand.id
-                ? {
-                    ...b,
-                    name: res.data.name,
-                    location: res.data.location,
-                    locationProvince: res.data.locationProvince,
-                    locationRegion: res.data.locationRegion,
-                    locationCountry: res.data.locationCountry,
-                    locationCountryCode: res.data.locationCountryCode,
-                    locationLatitude: res.data.locationLatitude,
-                    locationLongitude: res.data.locationLongitude,
-                    locationPlaceId: res.data.locationPlaceId,
-                    logoPath: finalLogoPath,
-                    socialLinks: res.data.socialLinks,
-                  }
-                : b,
-            )
-            .sort((a, b) => a.name.localeCompare(b.name)),
-        );
-        setFestivals((prev) =>
-          prev.map((item) =>
-            item.festivalId === targetBrand.id
-              ? {
-                  ...item,
-                  name: res.data.name,
-                  logoPath: finalLogoPath,
-                  socialLinks: res.data.socialLinks,
-                }
-              : item,
-          ),
-        );
-        setCreateNotice(logoWarning ?? dict.admin.festivalUpdated);
-      } else if (panelMode === "edit-edition" && targetEdition) {
-        const isSavedPlaceholder = selectedPlace?.placeId === `saved-edition-${targetEdition.id}`;
-        const res = await adminUpdateEditionAction({
-          editionId: targetEdition.id,
-          year: Number(year),
-          location: hasLocation ? selectedPlace.name : null,
-          locationProvince: hasLocation ? selectedPlace.province : null,
-          locationRegion: hasLocation ? selectedPlace.region : null,
-          locationCountry: hasLocation ? selectedPlace.country : null,
-          locationCountryCode: hasLocation ? selectedPlace.countryCode : null,
-          locationLatitude: hasLocation ? selectedPlace.latitude : null,
-          locationLongitude: hasLocation ? selectedPlace.longitude : null,
-          locationPlaceId:
-            hasLocation && !isSavedPlaceholder
-              ? selectedPlace.placeId
-              : hasLocation
-                ? (targetEdition.locationPlaceId ?? null)
-                : null,
-          startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`) : null,
-          endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : null,
-          lineupSourceUrl: lineupSourceUrl.trim() || null,
-        });
-        if (!res.ok) {
-          setError(res.error);
-          return;
-        }
-        setCatalog((prev) =>
-          prev.map((b) =>
-            b.id === targetBrand.id
-              ? {
-                  ...b,
-                  editions: b.editions
-                    .map((ed) =>
-                      ed.id === targetEdition.id
-                        ? {
-                            ...ed,
-                            year: res.data.year,
-                            location: res.data.location,
-                            locationProvince: res.data.locationProvince,
-                            locationRegion: res.data.locationRegion,
-                            locationCountry: res.data.locationCountry,
-                            locationCountryCode: res.data.locationCountryCode,
-                            locationLatitude: res.data.locationLatitude,
-                            locationLongitude: res.data.locationLongitude,
-                            locationPlaceId: res.data.locationPlaceId,
-                            startDate: res.data.startDate,
-                            endDate: res.data.endDate,
-                            lineupSourceUrl: res.data.lineupSourceUrl,
-                          }
-                        : ed,
-                    )
-                    .sort((a, bEd) => bEd.year - a.year),
-                }
-              : b,
-          ),
-        );
-        setFestivals((prev) =>
-          prev.map((item) =>
-            item.id === targetEdition.id
-              ? {
-                  ...item,
-                  year: res.data.year,
-                  location: res.data.location,
-                  startDate: res.data.startDate,
-                  endDate: res.data.endDate,
-                }
-              : item,
-          ),
-        );
-        setCreateNotice(dict.admin.editionUpdated);
-      }
-
-      setPanelMode("catalog");
-      resetForm();
-      setTargetBrand(null);
-      setTargetEdition(null);
-      router.refresh();
-    } catch {
-      setError(dict.common.unexpectedError);
-    } finally {
-      setSavingEdit(false);
-    }
   };
 
   const handleStartDateChange = (nextStart: string) => {
@@ -929,9 +680,17 @@ export function FestivalsView({
                 </p>
               </div>
               {isAdmin ? (
-                <HairlineButton variant="acid" size="sm" onClick={openNewFestivalForm}>
-                  {dict.catalog.createNewFestivalButton}
-                </HairlineButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  <IntentLink
+                    href={adminCatalogPath()}
+                    className="border border-line bg-bg px-2.5 py-1.5 font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
+                  >
+                    {dict.admin.manageInAdminLink}
+                  </IntentLink>
+                  <HairlineButton variant="acid" size="sm" onClick={openNewFestivalForm}>
+                    {dict.catalog.createNewFestivalButton}
+                  </HairlineButton>
+                </div>
               ) : null}
             </div>
 
@@ -977,13 +736,6 @@ export function FestivalsView({
                     </div>
                     {isAdmin ? (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditFestivalForm(brand)}
-                          className="cursor-pointer border border-line bg-bg px-2.5 py-1 font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
-                        >
-                          {dict.catalog.editFestivalButton}
-                        </button>
                         <button
                           type="button"
                           onClick={() => openNewEditionForm(brand)}
@@ -1040,16 +792,6 @@ export function FestivalsView({
                               <span>{dict.catalog.addEditionAction}</span>
                             </button>
                           )}
-                          {isAdmin ? (
-                            <button
-                              type="button"
-                              title={dict.catalog.editEditionTitle(brand.name, ed.year)}
-                              onClick={() => openEditEditionForm(brand, ed)}
-                              className="cursor-pointer border border-l-0 border-line bg-bg px-2 py-1 font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
-                            >
-                              {dict.catalog.editEditionButton}
-                            </button>
-                          ) : null}
                         </div>
                       );
                     })}
@@ -1063,9 +805,17 @@ export function FestivalsView({
                 {isAdmin ? dict.catalog.notFoundPrompt : dict.catalog.notFoundUserPrompt}
               </p>
               {isAdmin ? (
-                <HairlineButton variant="acid" size="sm" onClick={openNewFestivalForm}>
-                  {dict.catalog.createNewFestivalButton}
-                </HairlineButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  <IntentLink
+                    href={adminCatalogPath()}
+                    className="border border-line bg-bg px-2.5 py-1.5 font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
+                  >
+                    {dict.admin.manageInAdminLink}
+                  </IntentLink>
+                  <HairlineButton variant="acid" size="sm" onClick={openNewFestivalForm}>
+                    {dict.catalog.createNewFestivalButton}
+                  </HairlineButton>
+                </div>
               ) : null}
             </div>
           )}
@@ -1159,11 +909,9 @@ export function FestivalsView({
                   disabled={creating}
                   onSelectFile={(file) => {
                     setPendingLogoFile(file);
-                    setRemoveExistingLogo(false);
                   }}
                   onClearLogo={() => {
                     setPendingLogoFile(null);
-                    setRemoveExistingLogo(false);
                   }}
                 />
 
@@ -1298,233 +1046,6 @@ export function FestivalsView({
                   : panelMode === "create-edition"
                     ? dict.catalog.createEditionSubmit
                     : dict.festivals.createSubmit}
-              </HairlineButton>
-            </div>
-          </form>
-        </section>
-      ) : null}
-
-      {/* PANEL 3: Edit Festival Brand or Annual Edition (Admin only) */}
-      {isAdmin && targetBrand && (panelMode === "edit-festival" || panelMode === "edit-edition") ? (
-        <section className="border-b border-line-strong bg-surface px-5 py-5 sm:px-6">
-          <form
-            aria-labelledby={`${formId}-edit-panel-heading`}
-            onSubmit={(event) => void handleEditSubmit(event)}
-          >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2
-                id={`${formId}-edit-panel-heading`}
-                className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-ink"
-              >
-                {panelMode === "edit-edition" && targetEdition
-                  ? dict.catalog.editEditionTitle(targetBrand.name, targetEdition.year)
-                  : dict.catalog.editFestivalTitle(targetBrand.name)}
-              </h2>
-              <div className="flex flex-wrap items-center gap-3">
-                {panelMode === "edit-edition" && targetEdition ? (
-                  <IntentLink
-                    href={festivalEditPath({
-                      brandSlug: targetBrand.slug,
-                      year: targetEdition.year,
-                    })}
-                    className="border border-line bg-bg px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
-                  >
-                    {dict.catalog.openLineupEditor}
-                  </IntentLink>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setPanelMode("catalog");
-                  }}
-                  className="cursor-pointer font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted underline underline-offset-4 hover:text-ink"
-                >
-                  {dict.catalog.backToCatalog}
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {panelMode === "edit-festival" ? (
-                <div className="flex flex-col gap-1">
-                  <label
-                    htmlFor={`${formId}-edit-name`}
-                    className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                  >
-                    {dict.importer.nameLabel}
-                  </label>
-                  <input
-                    id={`${formId}-edit-name`}
-                    name="name"
-                    type="text"
-                    required
-                    maxLength={120}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder={dict.importer.namePlaceholder}
-                    className="border border-line bg-bg px-3 py-2 font-sans text-sm text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
-                  />
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor={`${formId}-edit-location`}
-                  className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                >
-                  {dict.importer.locationLabel}
-                </label>
-                <PlaceAutocomplete
-                  id={`${formId}-edit-location`}
-                  value={locationQuery}
-                  selectedPlace={selectedPlace}
-                  invalid={locationInvalid}
-                  onInputChange={(nextValue) => {
-                    setLocationQuery(nextValue);
-                    setLocationInvalid(false);
-                  }}
-                  onSelectPlace={(place) => {
-                    setSelectedPlace(place);
-                    setLocationInvalid(false);
-                  }}
-                />
-              </div>
-
-              {panelMode === "edit-festival" ? (
-                <div className="flex flex-col gap-4 sm:col-span-2">
-                  <FestivalLogoField
-                    existingLogoPath={targetBrand.logoPath ?? null}
-                    pendingFile={pendingLogoFile}
-                    markedForRemoval={removeExistingLogo}
-                    disabled={savingEdit}
-                    onSelectFile={(file) => {
-                      setPendingLogoFile(file);
-                      setRemoveExistingLogo(false);
-                    }}
-                    onClearLogo={() => {
-                      if (pendingLogoFile) {
-                        setPendingLogoFile(null);
-                      } else {
-                        setRemoveExistingLogo(true);
-                      }
-                    }}
-                  />
-
-                  <FestivalSocialLinksField rows={socialRows} onChange={setSocialRows} />
-                </div>
-              ) : null}
-
-              {panelMode === "edit-edition" ? (
-                <>
-                  <div className="flex flex-col gap-1">
-                    <label
-                      htmlFor={`${formId}-edit-lineup-url`}
-                      className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                    >
-                      {dict.manage.autoSync.sourceUrlOptionalLabel}
-                    </label>
-                    <input
-                      id={`${formId}-edit-lineup-url`}
-                      name="lineupSourceUrl"
-                      type="url"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      value={lineupSourceUrl}
-                      onChange={(event) => setLineupSourceUrl(event.target.value)}
-                      placeholder={dict.manage.autoSync.sourceUrlPlaceholder}
-                      className="border border-line bg-bg px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus-visible:border-acid focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <label
-                        htmlFor={`${formId}-edit-start`}
-                        className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                      >
-                        {dict.importer.startDateLabel}
-                      </label>
-                      <input
-                        id={`${formId}-edit-start`}
-                        name="startDate"
-                        type="date"
-                        value={startDate}
-                        onChange={(event) => handleStartDateChange(event.target.value)}
-                        className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <label
-                        htmlFor={`${formId}-edit-end`}
-                        className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                      >
-                        {dict.importer.endDateLabel}
-                      </label>
-                      <input
-                        id={`${formId}-edit-end`}
-                        name="endDate"
-                        type="date"
-                        min={startDate || undefined}
-                        value={endDate}
-                        onChange={(event) => setEndDate(event.target.value)}
-                        className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <label
-                        htmlFor={`${formId}-edit-year`}
-                        className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-                      >
-                        {dict.importer.yearLabel}
-                      </label>
-                      <input
-                        id={`${formId}-edit-year`}
-                        name="year"
-                        type="number"
-                        required
-                        min={1950}
-                        max={2100}
-                        value={year}
-                        onChange={(event) => setYear(event.target.value)}
-                        className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink focus-visible:border-acid focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : null}
-            </div>
-
-            {error ? (
-              <p
-                role="alert"
-                className="mt-3 border border-line-strong bg-bg px-3 py-2 font-mono text-xs text-ink"
-              >
-                {error}
-              </p>
-            ) : null}
-
-            <div className="mt-4 flex justify-end gap-2">
-              <HairlineButton
-                type="button"
-                size="md"
-                onClick={() => {
-                  setError(null);
-                  setPanelMode("catalog");
-                }}
-              >
-                {dict.admin.cancelEdit}
-              </HairlineButton>
-              <HairlineButton
-                type="submit"
-                variant="acid"
-                size="md"
-                disabled={savingEdit || (panelMode === "edit-festival" && name.trim().length === 0)}
-              >
-                {savingEdit ? dict.common.saving : dict.manage.saveDetails}
               </HairlineButton>
             </div>
           </form>

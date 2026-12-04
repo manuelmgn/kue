@@ -13,7 +13,7 @@ import { LineupIndex } from "@/components/features/LineupIndex";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
-import { festivalCartelPath, festivalEditPath } from "@/domain/festival-routes";
+import { adminEditionEditPath, festivalCartelPath } from "@/domain/festival-routes";
 import { matchesEntryFilters, resolveStatusOnRating } from "@/domain/rating";
 import type { ArtistStatus, RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -423,7 +423,7 @@ export function LineupWorkspace({
               action={
                 baseEntries.length === 0 && isAdmin ? (
                   <Link
-                    href={festivalEditPath(festival)}
+                    href={adminEditionEditPath(festival)}
                     className="inline-flex border border-acid bg-acid px-5 py-3 font-mono text-[0.78rem] font-semibold uppercase tracking-[0.08em] text-acid-ink"
                   >
                     {dict.workspace.emptyLineupAction}

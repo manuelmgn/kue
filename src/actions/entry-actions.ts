@@ -27,6 +27,7 @@ export async function updateEntryScheduleAction(input: UpdateEntryScheduleInput)
     revalidatePath("/festivals", "layout");
     revalidatePath("/lineup");
     revalidatePath("/festival-mode");
+    revalidatePath("/admin", "layout");
     revalidatePath("/manage");
     revalidatePath("/social");
     return updated;
@@ -46,6 +47,7 @@ export async function deleteEntryAction(
     revalidatePath("/lineup");
     revalidatePath("/festivals");
     revalidatePath("/festival-mode");
+    revalidatePath("/admin", "layout");
     revalidatePath("/manage");
     return { id: deleted.id };
   }, dict.errors.deleteEntry);

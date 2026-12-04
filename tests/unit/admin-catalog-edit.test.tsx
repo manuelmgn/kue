@@ -3,10 +3,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminDashboardView } from "@/components/features/AdminDashboardView";
-import type { CatalogFestivalDTO } from "@/components/features/types";
+import { AdminEditionEditorView } from "@/components/features/AdminEditionEditorView";
+import type { CatalogFestivalDTO, FestivalEditDTO } from "@/components/features/types";
 import { I18nProvider } from "@/i18n/context";
 
 const mockRefresh = vi.fn();
+const mockReplace = vi.fn();
 const mockAdminUpdateFestivalAction = vi.fn();
 const mockAdminUpdateEditionAction = vi.fn();
 
@@ -14,7 +16,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh: mockRefresh,
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: mockReplace,
     prefetch: vi.fn(),
   }),
 }));
@@ -33,6 +35,21 @@ vi.mock("@/actions/admin-actions", () => ({
   adminUpdateEditionAction: (...args: unknown[]) => mockAdminUpdateEditionAction(...args),
 }));
 
+vi.mock("@/actions/entry-actions", () => ({
+  deleteEntryAction: vi.fn(),
+}));
+
+vi.mock("@/actions/import-actions", () => ({
+  importLineupAction: vi.fn(),
+}));
+
+vi.mock("@/actions/festival-actions", () => ({
+  applyPendingLineupDiffAction: vi.fn(),
+  checkFestivalLineupAction: vi.fn(),
+  dismissPendingLineupDiffAction: vi.fn(),
+  updateFestivalSyncConfigAction: vi.fn(),
+}));
+
 const sampleCatalog: CatalogFestivalDTO[] = [
   {
     id: "fest_1",
@@ -46,6 +63,7 @@ const sampleCatalog: CatalogFestivalDTO[] = [
     locationLatitude: 52.07667,
     locationLongitude: 4.29861,
     locationPlaceId: "2747373",
+    socialLinks: [{ type: "WEBSITE", url: "https://www.rewirefestival.nl" }],
     editions: [
       {
         id: "ed_2027",
@@ -71,12 +89,39 @@ const sampleCatalog: CatalogFestivalDTO[] = [
   },
 ];
 
-describe("AdminDashboardView catalog festival and edition editing", () => {
+const sampleEdition: FestivalEditDTO = {
+  id: "ed_2027",
+  festivalId: "fest_1",
+  brandSlug: "rewire",
+  slug: "rewire-2027",
+  name: "Rewire",
+  year: 2027,
+  location: "La Haya",
+  locationProvince: "Gemeente Den Haag",
+  locationRegion: "Holanda Meridional",
+  locationCountry: "Países Bajos",
+  locationCountryCode: "NL",
+  locationLatitude: 52.07667,
+  locationLongitude: 4.29861,
+  locationPlaceId: "2747373",
+  startDate: "2027-04-08",
+  endDate: "2027-04-11",
+  lineupSourceUrl: "https://www.rewirefestival.nl/lineup",
+  autoSyncEnabled: false,
+  autoSyncMode: "REVIEW",
+  syncIntervalHours: 24,
+  lastLineupSyncAt: null,
+  lastLineupSyncError: null,
+  pendingLineupDiff: null,
+  existingYears: [2027, 2026],
+};
+
+describe("Unified Admin festival and edition editing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("allows admins to edit a festival brand and an annual edition from the Catalog tab", async () => {
+  it("separates general festival editing in Admin Catalog from unified edition editing links", async () => {
     mockAdminUpdateFestivalAction.mockResolvedValue({
       ok: true,
       data: {
@@ -91,28 +136,8 @@ describe("AdminDashboardView catalog festival and edition editing", () => {
         locationLatitude: 52.07667,
         locationLongitude: 4.29861,
         locationPlaceId: "2747373",
-      },
-    });
-
-    mockAdminUpdateEditionAction.mockResolvedValue({
-      ok: true,
-      data: {
-        id: "ed_2027",
-        festivalId: "fest_1",
-        brandSlug: "rewire",
-        slug: "rewire-2027",
-        year: 2028,
-        location: "La Haya",
-        locationProvince: "Gemeente Den Haag",
-        locationRegion: "Holanda Meridional",
-        locationCountry: "Países Bajos",
-        locationCountryCode: "NL",
-        locationLatitude: 52.07667,
-        locationLongitude: 4.29861,
-        locationPlaceId: "2747373",
-        startDate: "2028-04-06",
-        endDate: "2028-04-09",
-        lineupSourceUrl: "https://www.rewirefestival.nl/2028",
+        logoPath: null,
+        socialLinks: [{ type: "WEBSITE", url: "https://www.rewirefestival.nl" }],
       },
     });
 
@@ -139,13 +164,17 @@ describe("AdminDashboardView catalog festival and edition editing", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Catálogo/i }));
 
-    // Verify link to full edition lineup editor is rendered alongside edit and delete buttons
-    const lineupEditorLink = screen.getByRole("link", { name: /Editar cartel/i });
-    expect(lineupEditorLink).toHaveAttribute("href", "/festivals/rewire/2027/editar");
+    // Each edition has a single unified link to the Admin Edition Editor (no duplicate inline button)
+    const editionEditorLink = screen.getByRole("link", { name: /Editar edición/i });
+    expect(editionEditorLink).toHaveAttribute("href", "/admin/festivals/rewire/2027");
+    expect(screen.queryByRole("button", { name: "Editar edición" })).not.toBeInTheDocument();
 
-    // 1. Edit Festival brand inline
+    // Edit general festival data inline (name, location, logo, web & social links only)
     fireEvent.click(screen.getByRole("button", { name: "Editar festival" }));
     const festNameInput = screen.getByLabelText("Nombre del festival");
+    expect(screen.queryByLabelText("Fecha de inicio")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Año del festival")).not.toBeInTheDocument();
+
     fireEvent.change(festNameInput, { target: { value: "Rewire Festival" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
@@ -156,20 +185,65 @@ describe("AdminDashboardView catalog festival and edition editing", () => {
           name: "Rewire Festival",
           location: "La Haya",
           locationPlaceId: "2747373",
+          socialLinks: [{ type: "WEBSITE", url: "https://www.rewirefestival.nl" }],
         }),
       );
     });
     expect(await screen.findByText("Rewire Festival")).toBeInTheDocument();
     expect(screen.getByText("Festival actualizado correctamente.")).toBeInTheDocument();
+  });
 
-    // 2. Edit Annual Edition inline
-    fireEvent.click(screen.getByRole("button", { name: "Editar edición" }));
+  it("edits only edition-specific fields in AdminEditionEditorView and links back to general festival data", async () => {
+    mockAdminUpdateEditionAction.mockResolvedValue({
+      ok: true,
+      data: {
+        id: "ed_2027",
+        festivalId: "fest_1",
+        brandSlug: "rewire",
+        slug: "rewire-2027",
+        year: 2028,
+        location: "La Haya",
+        locationProvince: "Gemeente Den Haag",
+        locationRegion: "Holanda Meridional",
+        locationCountry: "Países Bajos",
+        locationCountryCode: "NL",
+        locationLatitude: 52.07667,
+        locationLongitude: 4.29861,
+        locationPlaceId: "2747373",
+        startDate: "2028-04-06",
+        endDate: "2028-04-09",
+        lineupSourceUrl: "https://www.rewirefestival.nl/2028",
+      },
+    });
+
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <AdminEditionEditorView edition={sampleEdition} initialEntries={[]} hasGeminiApiKey />
+      </I18nProvider>,
+    );
+
+    // Brand-only fields are absent from the edition editor
+    expect(screen.queryByLabelText("Nombre del festival")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Logo del festival (opcional)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ Añadir red social" })).not.toBeInTheDocument();
+
+    // Navigation back to catalog and to general festival editor
+    expect(screen.getByRole("link", { name: /Volver al catálogo/i })).toHaveAttribute(
+      "href",
+      "/admin?tab=catalog",
+    );
+    expect(
+      screen.getAllByRole("link", { name: /Datos generales del festival/i })[0],
+    ).toHaveAttribute("href", "/admin?tab=catalog&editFestival=fest_1");
+
+    // Edit edition dates, year, and lineup source URL
     fireEvent.change(screen.getByLabelText("Fecha de inicio"), {
       target: { value: "2028-04-06" },
     });
     fireEvent.change(screen.getByLabelText("Fecha de fin"), {
       target: { value: "2028-04-09" },
     });
+    expect(screen.getByLabelText("Año del festival")).toHaveValue(2028);
     fireEvent.change(screen.getByLabelText("URL del cartel (opcional)"), {
       target: { value: "https://www.rewirefestival.nl/2028" },
     });
@@ -186,11 +260,6 @@ describe("AdminDashboardView catalog festival and edition editing", () => {
         }),
       );
     });
-    expect(await screen.findByText("2028")).toBeInTheDocument();
-    expect(screen.getByText("Edición actualizada correctamente.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Editar cartel/i })).toHaveAttribute(
-      "href",
-      "/festivals/rewire/2028/editar",
-    );
+    expect(mockReplace).toHaveBeenCalledWith("/admin/festivals/rewire/2028");
   });
 });

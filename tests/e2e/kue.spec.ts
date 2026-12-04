@@ -361,11 +361,9 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     await expect(page.getByText("Festival actualizado correctamente.")).toBeVisible();
     await expect(page.getByText("Rewire Festival", { exact: true })).toBeVisible();
 
-    // 2. Edit the 2026 edition (dates -> year 2028 + lineup URL)
-    const editEditionButtons = page.getByRole("button", { name: "Editar edición" });
-    await expect(editEditionButtons).toHaveCount(2);
-    // Editions are ordered descending (2027 first, 2026 second)
-    await editEditionButtons.nth(1).click();
+    // 2. Open the unified Admin Edition Editor for the 2026 edition (dates -> year 2028 + lineup URL)
+    await page.locator('a[href="/admin/festivals/rewire/2026"]').click();
+    await expect(page).toHaveURL(/\/admin\/festivals\/rewire\/2026$/);
 
     await page.getByLabel("Data de inicio").fill("2028-04-06");
     await page.getByLabel("Data de fin").fill("2028-04-09");
@@ -374,19 +372,19 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     await page.getByRole("button", { name: "Gardar cambios" }).click();
 
     await expect(page.getByText("Edición actualizada correctamente.")).toBeVisible();
-    await expect(page.getByText("2028-04-06 – 2028-04-09")).toBeVisible();
-    await expect(page.locator('a[href="/festivals/rewire/2028/editar"]')).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/festivals\/rewire\/2028$/);
 
-    // 3. Reload /admin and confirm changes persisted in DB
-    await page.reload();
-    await page.getByRole("tab", { name: /Catálogo/i }).click();
+    // 3. Return to /admin catalog and confirm changes persisted in DB
+    await page.getByRole("link", { name: /Volver ao catálogo/i }).click();
     await expect(page.getByText("Rewire Festival", { exact: true })).toBeVisible();
     await expect(page.getByText("2028-04-06 – 2028-04-09")).toBeVisible();
+    await expect(page.locator('a[href="/admin/festivals/rewire/2028"]')).toBeVisible();
 
-    // 4. Verify updated festival name & edition appear in /festivals catalog explorer
+    // 4. Verify updated festival name appears in /festivals catalog explorer without inline edit buttons
     await page.goto("/festivals");
     await page.getByRole("button", { name: /\+ Engadir festival/i }).click();
     await expect(page.getByText("Rewire Festival").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Editar festival" }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Editar festival" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Editar en Admin/i })).toBeVisible();
   });
 });

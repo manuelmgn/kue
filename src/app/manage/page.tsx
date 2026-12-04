@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { festivalEditPath } from "@/domain/festival-routes";
+import { adminCatalogPath, adminEditionEditPath } from "@/domain/festival-routes";
 import { requirePageUser } from "@/server/auth/dal";
 import { getEditionBySlug, listUserEditions } from "@/server/services/festivals";
 import { resolveActiveFestival } from "@/server/services/mappers";
@@ -24,8 +24,8 @@ export default async function LegacyManageRedirectPage({ searchParams }: LegacyM
   const target = requested ?? resolveActiveFestival(editions, params.festival);
 
   if (!target) {
-    redirect("/festivals");
+    redirect(adminCatalogPath());
   }
 
-  redirect(festivalEditPath({ brandSlug: target.festival.slug, year: target.year }));
+  redirect(adminEditionEditPath({ brandSlug: target.festival.slug, year: target.year }));
 }

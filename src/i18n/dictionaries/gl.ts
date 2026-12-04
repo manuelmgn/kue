@@ -709,12 +709,23 @@ export const gl: Dictionary = {
     catalogEmpty: "Non hai festivais no catálogo global.",
     filterCatalogPlaceholder: "Filtrar por festival, localización ou ano...",
     editFestival: "Editar festival",
-    editFestivalTitle: (name: string) => `Editar festival · ${name}`,
+    editFestivalTitle: (name: string) => `Datos xerais · ${name}`,
+    editFestivalDescription:
+      "Nome, localización principal, logotipo, web oficial e redes sociais compartidas por todas as edicións.",
     festivalUpdated: "Festival actualizado correctamente.",
     editEdition: "Editar edición",
     editEditionTitle: (name: string, year: number) => `Editar edición · ${name} ${year}`,
+    editionDetailsTitle: "Datos da edición",
+    editionDetailsDescription:
+      "Ano, datas, localización específica desta edición e ligazón oficial do cartaz.",
+    editionGeneralDataHint:
+      "O nome, logotipo, web e redes sociais edítanse nos datos xerais do festival.",
+    editGeneralFestivalLink: "Datos xerais do festival",
+    backToAdminCatalog: "← Volver ao catálogo",
+    viewPublicFestival: "Ver festival ↗",
+    manageInAdminLink: "Editar en Admin →",
     editionUpdated: "Edición actualizada correctamente.",
-    openEditionEditor: "Editar cartaz →",
+    openEditionEditor: "Editar edición →",
     cancelEdit: "Cancelar",
     deleteEdition: "Borrar edición",
     deleteEditionConfirm: (name: string, year: number) =>

@@ -47,8 +47,20 @@ export function festivalComparisonPath(
   return qs ? `${base}?${qs}` : base;
 }
 
+export function adminCatalogPath(options?: { editFestivalId?: string }): string {
+  const params = new URLSearchParams({ tab: "catalog" });
+  if (options?.editFestivalId) {
+    params.set("editFestival", options.editFestivalId);
+  }
+  return `/admin?${params.toString()}`;
+}
+
+export function adminEditionEditPath(target: FestivalRouteTarget): string {
+  return `/admin/festivals/${encodeURIComponent(target.brandSlug)}/${target.year}`;
+}
+
 export function festivalEditPath(target: FestivalRouteTarget): string {
-  return `${festivalHomePath(target)}/editar`;
+  return adminEditionEditPath(target);
 }
 
 export function deriveFestivalExternalLinks(name: string, lineupSourceUrl?: string | null) {

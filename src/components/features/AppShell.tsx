@@ -294,7 +294,7 @@ export function AppShell({
   const isSocial = pathname === "/social" || pathname.startsWith("/u/");
   const isNotifications = pathname === "/notifications";
   const isSettings = pathname === "/settings";
-  const isAdmin = pathname === "/admin";
+  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
 
   const hasUnread = unreadNotificationsCount > 0;
   const hasIncomingRequests = incomingRequestsCount > 0;

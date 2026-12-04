@@ -710,12 +710,23 @@ export const ptPT: Dictionary = {
     catalogEmpty: "Não existem festivais no catálogo global.",
     filterCatalogPlaceholder: "Filtrar por festival, localização ou ano...",
     editFestival: "Editar festival",
-    editFestivalTitle: (name: string) => `Editar festival · ${name}`,
+    editFestivalTitle: (name: string) => `Dados gerais · ${name}`,
+    editFestivalDescription:
+      "Nome, localização principal, logótipo, site oficial e redes sociais partilhados por todas as edições.",
     festivalUpdated: "Festival atualizado com sucesso.",
     editEdition: "Editar edição",
     editEditionTitle: (name: string, year: number) => `Editar edição · ${name} ${year}`,
+    editionDetailsTitle: "Dados da edição",
+    editionDetailsDescription:
+      "Ano, datas, localização específica desta edição e ligação oficial do cartaz.",
+    editionGeneralDataHint:
+      "O nome, logótipo, site e redes sociais editam-se nos dados gerais do festival.",
+    editGeneralFestivalLink: "Dados gerais do festival",
+    backToAdminCatalog: "← Voltar ao catálogo",
+    viewPublicFestival: "Ver festival ↗",
+    manageInAdminLink: "Editar em Admin →",
     editionUpdated: "Edição atualizada com sucesso.",
-    openEditionEditor: "Editar cartaz →",
+    openEditionEditor: "Editar edição →",
     cancelEdit: "Cancelar",
     deleteEdition: "Apagar edição",
     deleteEditionConfirm: (name: string, year: number) =>

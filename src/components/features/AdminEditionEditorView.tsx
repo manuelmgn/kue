@@ -3,27 +3,30 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { adminUpdateEditionAction } from "@/actions/admin-actions";
 import { deleteEntryAction } from "@/actions/entry-actions";
-import { updateFestivalAction } from "@/actions/festival-actions";
 import { importLineupAction } from "@/actions/import-actions";
 import { FestivalAutoSyncPanel } from "@/components/features/FestivalAutoSyncPanel";
-import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { FestivalEditDTO, LineupEntryDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
-import { festivalCartelPath, festivalEditPath } from "@/domain/festival-routes";
+import {
+  adminCatalogPath,
+  adminEditionEditPath,
+  festivalCartelPath,
+  festivalHomePath,
+} from "@/domain/festival-routes";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import type { PlaceCandidate } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
-interface FestivalManageViewProps {
-  festival: FestivalEditDTO;
+interface AdminEditionEditorViewProps {
+  edition: FestivalEditDTO;
   initialEntries: LineupEntryDTO[];
   hasGeminiApiKey: boolean;
-  isAdmin: boolean;
 }
 
-type ManageTab = "details" | "artists" | "import" | "autosync";
+type EditionTab = "details" | "artists" | "import" | "autosync";
 
 interface EditableImportRow {
   key: string;
@@ -36,44 +39,43 @@ interface EditableImportRow {
   setTime: string;
 }
 
-function buildInitialPlace(festival: FestivalEditDTO): PlaceCandidate | null {
-  if (!festival.location) {
+function buildInitialPlace(edition: FestivalEditDTO): PlaceCandidate | null {
+  if (!edition.location) {
     return null;
   }
   return {
-    placeId: festival.locationPlaceId ?? `saved-${festival.id}`,
-    name: festival.location,
-    province: festival.locationProvince,
-    region: festival.locationRegion,
-    country: festival.locationCountry,
-    countryCode: festival.locationCountryCode,
-    latitude: festival.locationLatitude ?? 0,
-    longitude: festival.locationLongitude ?? 0,
+    placeId: edition.locationPlaceId ?? `saved-ed-${edition.id}`,
+    name: edition.location,
+    province: edition.locationProvince,
+    region: edition.locationRegion,
+    country: edition.locationCountry,
+    countryCode: edition.locationCountryCode,
+    latitude: edition.locationLatitude ?? 0,
+    longitude: edition.locationLongitude ?? 0,
   };
 }
 
-export function FestivalManageView({
-  festival,
+export function AdminEditionEditorView({
+  edition,
   initialEntries,
   hasGeminiApiKey,
-  isAdmin,
-}: FestivalManageViewProps) {
+}: AdminEditionEditorViewProps) {
   const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
 
-  const [activeTab, setActiveTab] = useState<ManageTab>("details");
+  const [activeTab, setActiveTab] = useState<EditionTab>("details");
 
-  // 1. Festival details state
-  const [name, setName] = useState(festival.name);
-  const [year, setYear] = useState(String(festival.year));
-  const [locationQuery, setLocationQuery] = useState(festival.location ?? "");
+  // 1. Edition-specific metadata state (strictly separated from general festival brand data)
+  const [year, setYear] = useState(String(edition.year));
+  const [locationQuery, setLocationQuery] = useState(edition.location ?? "");
   const [selectedPlace, setSelectedPlace] = useState<PlaceCandidate | null>(() =>
-    buildInitialPlace(festival),
+    buildInitialPlace(edition),
   );
   const [locationInvalid, setLocationInvalid] = useState(false);
-  const [startDate, setStartDate] = useState(festival.startDate ?? "");
-  const [endDate, setEndDate] = useState(festival.endDate ?? "");
+  const [startDate, setStartDate] = useState(edition.startDate ?? "");
+  const [endDate, setEndDate] = useState(edition.endDate ?? "");
+  const [lineupSourceUrl, setLineupSourceUrl] = useState(edition.lineupSourceUrl ?? "");
   const [savingDetails, setSavingDetails] = useState(false);
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
@@ -87,6 +89,10 @@ export function FestivalManageView({
   useEffect(() => {
     setEntries(initialEntries);
   }, [initialEntries]);
+
+  useEffect(() => {
+    setLineupSourceUrl(edition.lineupSourceUrl ?? "");
+  }, [edition.lineupSourceUrl]);
 
   // 3. Import new artists state
   const [rawText, setRawText] = useState("");
@@ -111,7 +117,8 @@ export function FestivalManageView({
     }
   };
 
-  const handleSaveDetails = async () => {
+  const handleSaveDetails = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setDetailsError(null);
     setDetailsSaved(false);
 
@@ -129,11 +136,10 @@ export function FestivalManageView({
     setSavingDetails(true);
     try {
       const hasLocation = locationQuery.trim().length > 0 && selectedPlace !== null;
-      const isSavedPlaceholderPlace = selectedPlace?.placeId === `saved-${festival.id}`;
+      const isSavedPlaceholderPlace = selectedPlace?.placeId === `saved-ed-${edition.id}`;
 
-      const res = await updateFestivalAction({
-        festivalId: festival.id,
-        name,
+      const res = await adminUpdateEditionAction({
+        editionId: edition.id,
         year: Number(year),
         location: hasLocation ? selectedPlace.name : null,
         locationProvince: hasLocation ? selectedPlace.province : null,
@@ -146,10 +152,11 @@ export function FestivalManageView({
           hasLocation && !isSavedPlaceholderPlace
             ? selectedPlace.placeId
             : hasLocation
-              ? festival.locationPlaceId
+              ? edition.locationPlaceId
               : null,
         startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`) : null,
         endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : null,
+        lineupSourceUrl: lineupSourceUrl.trim() || null,
       });
 
       if (!res.ok) {
@@ -158,8 +165,10 @@ export function FestivalManageView({
       }
 
       setDetailsSaved(true);
-      if (res.data.year !== festival.year || res.data.brandSlug !== festival.brandSlug) {
-        router.replace(festivalEditPath({ brandSlug: res.data.brandSlug, year: res.data.year }));
+      if (res.data.year !== edition.year || res.data.brandSlug !== edition.brandSlug) {
+        router.replace(
+          adminEditionEditPath({ brandSlug: res.data.brandSlug, year: res.data.year }),
+        );
       } else {
         router.refresh();
       }
@@ -236,7 +245,7 @@ export function FestivalManageView({
     setImportError(null);
     try {
       const res = await importLineupAction({
-        festivalId: festival.id,
+        festivalId: edition.id,
         rows: includedRows,
       });
       if (!res.ok) {
@@ -270,36 +279,89 @@ export function FestivalManageView({
 
   const includedCount = rows.filter((row) => row.included).length;
   const pendingDiffCount =
-    (festival.pendingLineupDiff?.added.length ?? 0) +
-    (festival.pendingLineupDiff?.updated.length ?? 0);
+    (edition.pendingLineupDiff?.added.length ?? 0) +
+    (edition.pendingLineupDiff?.updated.length ?? 0);
 
-  const tabs: Array<{ id: ManageTab; label: string }> = [
+  const tabs: Array<{ id: EditionTab; label: string }> = [
     { id: "details", label: dict.manage.tabDetails },
     { id: "artists", label: dict.manage.tabArtists(entries.length) },
     { id: "import", label: dict.manage.tabImport },
-    ...(isAdmin
-      ? [{ id: "autosync" as const, label: dict.manage.tabAutoSync(pendingDiffCount) }]
-      : []),
+    { id: "autosync", label: dict.manage.tabAutoSync(pendingDiffCount) },
   ];
+
+  const siblingYears = [...edition.existingYears].sort((a, b) => b - a);
 
   return (
     <main className="w-full">
-      <FestivalHeaderNav
-        brandSlug={festival.brandSlug}
-        name={festival.name}
-        year={festival.year}
-        location={festival.location}
-        activeTab="editar"
-        isAdmin={isAdmin}
-      />
+      {/* Admin Edition Header */}
+      <section className="border-b border-line px-4 py-5 sm:px-6 sm:py-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            href={adminCatalogPath()}
+            className="font-mono text-[0.7rem] uppercase tracking-[0.08em] text-ink-muted transition-colors hover:text-ink"
+          >
+            {dict.admin.backToAdminCatalog}
+          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={adminCatalogPath({ editFestivalId: edition.festivalId })}
+              className="border border-line bg-bg px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface"
+            >
+              {dict.admin.editGeneralFestivalLink}
+            </Link>
+            <Link
+              href={festivalHomePath({ brandSlug: edition.brandSlug, year: edition.year })}
+              className="border border-line bg-bg px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink"
+            >
+              {dict.admin.viewPublicFestival}
+            </Link>
+          </div>
+        </div>
 
-      {/* Section hairline tab bar (3 tabs for regular users, 4 with Auto-sync for admins) */}
-      <div
-        role="tablist"
-        className={`grid border-b border-line bg-bg ${
-          isAdmin ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
-        }`}
-      >
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="font-mono text-[0.68rem] uppercase tracking-[0.1em] text-ink-muted">
+              {dict.admin.title} · {dict.admin.editionDetailsTitle}
+            </p>
+            <h1
+              data-page-heading
+              className="mt-1 font-display text-[clamp(2rem,5vw,3.4rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]"
+            >
+              {edition.name} {edition.year}
+            </h1>
+            {edition.location ? (
+              <p className="mt-1 font-serif text-[1.1rem] italic text-ink-muted">
+                {edition.location}
+              </p>
+            ) : null}
+          </div>
+
+          {siblingYears.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {siblingYears.map((y) => {
+                const isCurrent = y === edition.year;
+                return (
+                  <Link
+                    key={y}
+                    href={adminEditionEditPath({ brandSlug: edition.brandSlug, year: y })}
+                    aria-current={isCurrent ? "page" : undefined}
+                    className={`border px-2.5 py-1 font-mono text-[0.7rem] uppercase tracking-[0.06em] transition-colors ${
+                      isCurrent
+                        ? "border-acid bg-acid font-semibold text-acid-ink"
+                        : "border-line bg-bg text-ink-muted hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    {y}
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Edition editor tabs */}
+      <div role="tablist" className="grid grid-cols-2 border-b border-line bg-bg sm:grid-cols-4">
         {tabs.map((tab, idx) => {
           const isActive = activeTab === tab.id;
           return (
@@ -310,7 +372,7 @@ export function FestivalManageView({
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={`cursor-pointer border-r border-line px-3 py-3 font-mono text-[0.74rem] uppercase tracking-[0.08em] transition-colors last:border-r-0 ${
-                isAdmin && idx < 2 ? "border-b border-line sm:border-b-0" : ""
+                idx < 2 ? "border-b border-line sm:border-b-0" : ""
               } ${
                 isActive
                   ? "bg-acid font-semibold text-acid-ink"
@@ -323,39 +385,31 @@ export function FestivalManageView({
         })}
       </div>
 
-      {/* TAB 1: Edit festival details */}
+      {/* TAB 1: Edition details (year, dates, edition location, lineup link) */}
       {activeTab === "details" ? (
-        <section className="flex flex-col gap-5 px-5 py-6 sm:px-6">
+        <form
+          onSubmit={(event) => void handleSaveDetails(event)}
+          className="flex flex-col gap-5 px-5 py-6 sm:px-6"
+        >
           <div>
             <h2 className="font-mono text-[0.76rem] font-semibold uppercase tracking-[0.1em] text-ink">
-              {dict.manage.detailsTitle}
+              {dict.admin.editionDetailsTitle}
             </h2>
             <p className="mt-1 font-serif text-[1.05rem] italic text-ink-muted">
-              {dict.manage.detailsDescription}
+              {dict.admin.editionDetailsDescription}
+            </p>
+            <p className="mt-1.5 font-mono text-[0.68rem] text-ink-muted">
+              {dict.admin.editionGeneralDataHint}{" "}
+              <Link
+                href={adminCatalogPath({ editFestivalId: edition.festivalId })}
+                className="text-ink underline underline-offset-4 hover:text-acid"
+              >
+                {dict.admin.editGeneralFestivalLink} →
+              </Link>
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor={`${formId}-name`}
-                className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
-              >
-                {dict.importer.nameLabel}
-              </label>
-              <input
-                id={`${formId}-name`}
-                type="text"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setDetailsSaved(false);
-                }}
-                placeholder={dict.importer.namePlaceholder}
-                className="border border-line bg-surface px-3 py-2.5 font-sans text-sm text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
-              />
-            </div>
-
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor={`${formId}-location`}
@@ -381,6 +435,30 @@ export function FestivalManageView({
               />
             </div>
 
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor={`${formId}-source-url`}
+                className="font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted"
+              >
+                {dict.manage.autoSync.sourceUrlOptionalLabel}
+              </label>
+              <input
+                id={`${formId}-source-url`}
+                name="lineupSourceUrl"
+                type="url"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={lineupSourceUrl}
+                onChange={(event) => {
+                  setLineupSourceUrl(event.target.value);
+                  setDetailsSaved(false);
+                }}
+                placeholder={dict.manage.autoSync.sourceUrlPlaceholder}
+                className="border border-line bg-surface px-3 py-2.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+              />
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-3">
               <div className="flex flex-col gap-1.5">
                 <label
@@ -391,6 +469,7 @@ export function FestivalManageView({
                 </label>
                 <input
                   id={`${formId}-start`}
+                  name="startDate"
                   type="date"
                   value={startDate}
                   onChange={(event) => handleStartDateChange(event.target.value)}
@@ -407,6 +486,7 @@ export function FestivalManageView({
                 </label>
                 <input
                   id={`${formId}-end`}
+                  name="endDate"
                   type="date"
                   min={startDate || undefined}
                   value={endDate}
@@ -427,7 +507,9 @@ export function FestivalManageView({
                 </label>
                 <input
                   id={`${formId}-year`}
+                  name="year"
                   type="number"
+                  required
                   min={1950}
                   max={2100}
                   value={year}
@@ -453,26 +535,21 @@ export function FestivalManageView({
           {detailsSaved ? (
             <p
               role="status"
-              className="border border-line bg-surface px-3.5 py-2.5 font-mono text-xs uppercase tracking-[0.06em] text-ink-muted"
+              className="border border-acid bg-surface px-3.5 py-2.5 font-mono text-xs uppercase tracking-[0.06em] text-ink"
             >
-              {dict.manage.detailsSaved}
+              {dict.admin.editionUpdated}
             </p>
           ) : null}
 
           <div className="flex justify-end pt-2">
-            <HairlineButton
-              variant="acid"
-              size="md"
-              disabled={savingDetails || name.trim().length === 0}
-              onClick={() => void handleSaveDetails()}
-            >
+            <HairlineButton type="submit" variant="acid" size="md" disabled={savingDetails}>
               {savingDetails ? dict.common.saving : dict.manage.saveDetails}
             </HairlineButton>
           </div>
-        </section>
+        </form>
       ) : null}
 
-      {/* TAB 2: Remove artists from this festival */}
+      {/* TAB 2: Manage artists in this edition */}
       {activeTab === "artists" ? (
         <section className="flex flex-col">
           <div className="border-b border-line px-5 py-5 sm:px-6">
@@ -480,7 +557,7 @@ export function FestivalManageView({
               {dict.manage.artistsTitle}
             </h2>
             <p className="mt-1 font-serif text-[1.02rem] italic text-ink-muted">
-              {isAdmin ? dict.manage.artistsDescription : dict.catalog.adminDeleteOnlyHint}
+              {dict.manage.artistsDescription}
             </p>
 
             {entries.length > 0 ? (
@@ -537,16 +614,14 @@ export function FestivalManageView({
                       ) : null}
                     </div>
 
-                    {isAdmin ? (
-                      <HairlineButton
-                        variant="default"
-                        size="sm"
-                        disabled={isRemoving}
-                        onClick={() => void handleRemoveEntry(entry.id)}
-                      >
-                        {isRemoving ? dict.manage.removingArtist : dict.manage.removeArtist}
-                      </HairlineButton>
-                    ) : null}
+                    <HairlineButton
+                      variant="default"
+                      size="sm"
+                      disabled={isRemoving}
+                      onClick={() => void handleRemoveEntry(entry.id)}
+                    >
+                      {isRemoving ? dict.manage.removingArtist : dict.manage.removeArtist}
+                    </HairlineButton>
                   </li>
                 );
               })}
@@ -555,7 +630,7 @@ export function FestivalManageView({
         </section>
       ) : null}
 
-      {/* TAB 3: Import new artists into this festival */}
+      {/* TAB 3: Import new artists into this edition */}
       {activeTab === "import" ? (
         <section className="flex flex-col gap-5 px-5 py-6 sm:px-6">
           <div>
@@ -632,7 +707,7 @@ export function FestivalManageView({
                     )}
                   </span>
                   <Link
-                    href={festivalCartelPath(festival)}
+                    href={festivalCartelPath(edition)}
                     className="border border-acid bg-acid px-3 py-1.5 font-mono text-[0.72rem] font-semibold uppercase text-acid-ink"
                   >
                     {dict.importer.viewLineup}
@@ -776,13 +851,9 @@ export function FestivalManageView({
         </section>
       ) : null}
 
-      {/* TAB 4: Auto-sync lineup source (Admin only) */}
-      {isAdmin && activeTab === "autosync" ? (
-        <FestivalAutoSyncPanel
-          festival={festival}
-          hasGeminiApiKey={hasGeminiApiKey}
-          isAdmin={isAdmin}
-        />
+      {/* TAB 4: Auto-sync lineup source */}
+      {activeTab === "autosync" ? (
+        <FestivalAutoSyncPanel festival={edition} hasGeminiApiKey={hasGeminiApiKey} isAdmin />
       ) : null}
     </main>
   );

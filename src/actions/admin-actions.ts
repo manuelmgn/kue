@@ -154,6 +154,7 @@ export interface AdminUpdatedEditionDTO {
 function revalidateCatalogPaths() {
   revalidatePath("/", "layout");
   revalidatePath("/");
+  revalidatePath("/admin", "layout");
   revalidatePath("/admin");
   revalidatePath("/festivals", "layout");
   revalidatePath("/festivals");

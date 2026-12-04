@@ -174,6 +174,7 @@ export async function updateFestivalSyncConfigAction(
   return runAction(async () => {
     await requireActionAdmin();
     const updated = await updateFestivalSyncConfig(input);
+    revalidatePath("/admin", "layout");
     revalidatePath("/manage");
     revalidatePath("/festivals", "layout");
     return { festivalId: updated.id };
@@ -214,6 +215,7 @@ export async function dismissPendingLineupDiffAction(
   return runAction(async () => {
     await requireActionAdmin();
     await dismissPendingLineupDiff(festivalId);
+    revalidatePath("/admin", "layout");
     revalidatePath("/manage");
     revalidatePath("/festivals", "layout");
     return { dismissed: true };

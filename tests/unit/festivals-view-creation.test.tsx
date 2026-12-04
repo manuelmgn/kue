@@ -27,11 +27,6 @@ vi.mock("@/actions/festival-actions", () => ({
     mockRemoveEditionFromMyFestivalsAction(...args),
 }));
 
-vi.mock("@/actions/admin-actions", () => ({
-  adminUpdateFestivalAction: vi.fn(),
-  adminUpdateEditionAction: vi.fn(),
-}));
-
 import { FestivalsView } from "@/components/features/FestivalsView";
 
 describe("createFestivalBrandSchema", () => {
@@ -211,7 +206,13 @@ describe("FestivalsView creation forms separation", () => {
     });
 
     // Returns to catalog showing the created festival with social links, 0 editions, and "+ Nueva edición"
+    // Editing is centralized in /admin, not in /festivals
     expect(await screen.findByText("Sin ediciones todavía")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar festival" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Editar en Admin/i })).toHaveAttribute(
+      "href",
+      "/admin?tab=catalog",
+    );
     expect(screen.getByRole("link", { name: /Instagram/i })).toHaveAttribute(
       "href",
       "https://www.instagram.com/rewirefestival",

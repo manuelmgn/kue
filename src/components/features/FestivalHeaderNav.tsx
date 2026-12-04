@@ -5,12 +5,11 @@ import {
   festivalAgendaPath,
   festivalCartelPath,
   festivalComparisonPath,
-  festivalEditPath,
   festivalHomePath,
 } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
-export type FestivalSectionTab = "home" | "cartel" | "agenda" | "grupo" | "editar";
+export type FestivalSectionTab = "home" | "cartel" | "agenda" | "grupo";
 
 interface FestivalHeaderNavProps {
   brandSlug: string;
@@ -33,7 +32,6 @@ export function FestivalHeaderNav({
   datesLabel,
   activeTab,
   tabsOnly = false,
-  isAdmin = false,
   rightSlot,
 }: FestivalHeaderNavProps) {
   const { dict } = useI18n();
@@ -44,9 +42,6 @@ export function FestivalHeaderNav({
     { id: "cartel", label: dict.nav.lineup, href: festivalCartelPath(target) },
     { id: "agenda", label: dict.nav.festivalMode, href: festivalAgendaPath(target) },
     { id: "grupo", label: dict.nav.groupPlanning, href: festivalComparisonPath(target) },
-    ...(isAdmin
-      ? [{ id: "editar" as const, label: dict.nav.manage, href: festivalEditPath(target) }]
-      : []),
   ];
 
   return (
@@ -83,9 +78,7 @@ export function FestivalHeaderNav({
         aria-label={dict.nav.festivalSectionsAria}
         className="sticky top-[var(--kue-sticky-top)] z-30 border-y border-line bg-surface"
       >
-        <div
-          className={`grid h-11 ${isAdmin ? "grid-cols-5" : "grid-cols-4"} sm:flex sm:items-stretch`}
-        >
+        <div className="grid h-11 grid-cols-4 sm:flex sm:items-stretch">
           {tabs.map((tab, idx) => {
             const isActive = tab.id === activeTab;
             return (

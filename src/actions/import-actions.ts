@@ -20,6 +20,7 @@ export async function importLineupAction(
     revalidatePath("/lineup");
     revalidatePath("/festivals");
     revalidatePath("/festival-mode");
+    revalidatePath("/admin", "layout");
     revalidatePath("/manage");
     revalidatePath("/import");
     revalidatePath("/notifications");

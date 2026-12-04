@@ -658,9 +658,17 @@ export interface Dictionary {
     filterCatalogPlaceholder: string;
     editFestival: string;
     editFestivalTitle: (name: string) => string;
+    editFestivalDescription: string;
     festivalUpdated: string;
     editEdition: string;
     editEditionTitle: (name: string, year: number) => string;
+    editionDetailsTitle: string;
+    editionDetailsDescription: string;
+    editionGeneralDataHint: string;
+    editGeneralFestivalLink: string;
+    backToAdminCatalog: string;
+    viewPublicFestival: string;
+    manageInAdminLink: string;
     editionUpdated: string;
     openEditionEditor: string;
     cancelEdit: string;
