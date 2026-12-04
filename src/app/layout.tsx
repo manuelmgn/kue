@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { type ReactNode, Suspense } from "react";
 import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppShell";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
+import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
 import { getCurrentUser } from "@/server/auth/dal";
@@ -55,10 +56,19 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     icons: {
       icon: [
-        { url: "/icons/icon.svg", type: "image/svg+xml" },
-        { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+        { url: "/favicon.ico", sizes: "any" },
+        { url: `/icons/icon-192.png?v=${ICON_ASSET_VERSION}`, sizes: "192x192", type: "image/png" },
+        { url: `/icons/icon-512.png?v=${ICON_ASSET_VERSION}`, sizes: "512x512", type: "image/png" },
+        { url: `/icons/icon.svg?v=${ICON_ASSET_VERSION}`, type: "image/svg+xml" },
       ],
-      apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+      shortcut: [{ url: "/favicon.ico" }],
+      apple: [
+        {
+          url: `/apple-touch-icon.png?v=${ICON_ASSET_VERSION}`,
+          sizes: "180x180",
+          type: "image/png",
+        },
+      ],
     },
   };
 }
@@ -154,6 +164,7 @@ export default async function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Inline theme bootstrap prevents FOUC before hydration */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

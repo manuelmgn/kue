@@ -1,8 +1,12 @@
-const CACHE_NAME = "kue-shell-v7";
+const CACHE_NAME = "kue-shell-v8";
 const STATIC_SHELL_URLS = [
   "/manifest.webmanifest",
-  "/icons/icon.svg",
-  "/icons/apple-touch-icon.png",
+  "/favicon.ico",
+  "/apple-touch-icon.png?v=2",
+  "/icons/icon.svg?v=2",
+  "/icons/icon-192.png?v=2",
+  "/icons/icon-512.png?v=2",
+  "/icons/icon-maskable-512.png?v=2",
 ];
 
 self.addEventListener("install", (event) => {
@@ -84,7 +88,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Cache-first for static Next assets and icons
-  if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname === "/apple-touch-icon.png" ||
+    url.pathname === "/favicon.ico"
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

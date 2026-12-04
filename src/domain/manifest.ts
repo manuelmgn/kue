@@ -2,8 +2,12 @@ import type { MetadataRoute } from "next";
 import { DEFAULT_LOCALE } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 
-export default function manifest(): MetadataRoute.Manifest {
+export const ICON_ASSET_VERSION = "2";
+
+export function buildManifest(): MetadataRoute.Manifest {
   const dict = getDictionary(DEFAULT_LOCALE);
+  const v = ICON_ASSET_VERSION;
+
   return {
     id: "/",
     name: "KUE",
@@ -21,28 +25,22 @@ export default function manifest(): MetadataRoute.Manifest {
     prefer_related_applications: false,
     icons: [
       {
-        src: "/icons/icon-192.png",
+        src: `/icons/icon-192.png?v=${v}`,
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-512.png",
+        src: `/icons/icon-512.png?v=${v}`,
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/icon-maskable-512.png",
+        src: `/icons/icon-maskable-512.png?v=${v}`,
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
-      },
-      {
-        src: "/icons/icon.svg",
-        sizes: "any",
-        type: "image/svg+xml",
-        purpose: "any",
       },
     ],
     shortcuts: [
@@ -50,20 +48,21 @@ export default function manifest(): MetadataRoute.Manifest {
         name: dict.nav.lineup,
         short_name: dict.nav.lineup,
         url: "/lineup",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
       },
       {
         name: dict.nav.festivalMode,
         short_name: dict.nav.festivalMode,
         url: "/festival-mode",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
       },
       {
         name: dict.nav.festivals,
         short_name: dict.nav.festivals,
         url: "/festivals",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
       },
     ],
   };
 }
+
