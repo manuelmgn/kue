@@ -136,21 +136,93 @@ export async function listUserEditions(
   });
 }
 
+interface UserEditionWithCountRow {
+  id: string;
+  festival_id: string;
+  slug: string;
+  year: number;
+  location: string | null;
+  location_province: string | null;
+  location_region: string | null;
+  location_country: string | null;
+  location_country_code: string | null;
+  location_latitude: number | null;
+  location_longitude: number | null;
+  location_place_id: string | null;
+  start_date: Date | string | null;
+  end_date: Date | string | null;
+  lineup_source_url: string | null;
+  festival_slug: string;
+  festival_name: string;
+  festival_logo_path: string | null;
+  festival_social_links: string;
+  entries_count: number | bigint;
+}
+
 export async function listUserEditionsWithCounts(
   userId: string,
   db: PrismaClient = getDb(),
 ): Promise<EditionSummaryWithFestivalAndCount[]> {
-  return db.festivalEdition.findMany({
-    where: {
-      followers: { some: { userId } },
+  // Single ANSI SQL query collapses Prisma's nested festival + _count.entries roundtrips into 1.
+  const rows = await db.$queryRaw<UserEditionWithCountRow[]>`
+    SELECT
+      ed."id" AS id,
+      ed."festivalId" AS festival_id,
+      ed."slug" AS slug,
+      ed."year" AS year,
+      ed."location" AS location,
+      ed."locationProvince" AS location_province,
+      ed."locationRegion" AS location_region,
+      ed."locationCountry" AS location_country,
+      ed."locationCountryCode" AS location_country_code,
+      ed."locationLatitude" AS location_latitude,
+      ed."locationLongitude" AS location_longitude,
+      ed."locationPlaceId" AS location_place_id,
+      ed."startDate" AS start_date,
+      ed."endDate" AS end_date,
+      ed."lineupSourceUrl" AS lineup_source_url,
+      f."slug" AS festival_slug,
+      f."name" AS festival_name,
+      f."logoPath" AS festival_logo_path,
+      f."socialLinks" AS festival_social_links,
+      COALESCE(ec.cnt, 0) AS entries_count
+    FROM "UserFestivalEdition" ufe
+    INNER JOIN "FestivalEdition" ed ON ed."id" = ufe."editionId"
+    INNER JOIN "Festival" f ON f."id" = ed."festivalId"
+    LEFT JOIN (
+      SELECT "editionId", COUNT(*) AS cnt
+      FROM "FestivalEntry"
+      GROUP BY "editionId"
+    ) ec ON ec."editionId" = ed."id"
+    WHERE ufe."userId" = ${userId}
+    ORDER BY ed."year" DESC, ed."createdAt" DESC, f."name" ASC
+  `;
+
+  return rows.map((row) => ({
+    id: row.id,
+    festivalId: row.festival_id,
+    slug: row.slug,
+    year: Number(row.year),
+    location: row.location,
+    locationProvince: row.location_province,
+    locationRegion: row.location_region,
+    locationCountry: row.location_country,
+    locationCountryCode: row.location_country_code,
+    locationLatitude: row.location_latitude !== null ? Number(row.location_latitude) : null,
+    locationLongitude: row.location_longitude !== null ? Number(row.location_longitude) : null,
+    locationPlaceId: row.location_place_id,
+    startDate: reviveDate(row.start_date),
+    endDate: reviveDate(row.end_date),
+    lineupSourceUrl: row.lineup_source_url,
+    festival: {
+      id: row.festival_id,
+      slug: row.festival_slug,
+      name: row.festival_name,
+      logoPath: row.festival_logo_path,
+      socialLinks: row.festival_social_links,
     },
-    select: {
-      ...editionSummarySelect,
-      festival: { select: festivalBrandSelect },
-      _count: { select: { entries: true } },
-    },
-    orderBy: [{ year: "desc" }, { createdAt: "desc" }, { festival: { name: "asc" } }],
-  });
+    _count: { entries: Number(row.entries_count) },
+  }));
 }
 
 async function querySharedCatalogFestivals(db: PrismaClient) {

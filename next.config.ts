@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["better-sqlite3", "pg", "sharp"],
   experimental: {
     staleTimes: {
-      dynamic: 30,
+      dynamic: 60,
       static: 180,
     },
   },

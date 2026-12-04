@@ -65,7 +65,7 @@ export async function searchDeezerArtistPhoto(
 
   return {
     deezerId: String(best.id),
-    imageUrl: best.picture_xl ?? best.picture_big ?? best.picture_medium ?? null,
+    imageUrl: best.picture_big ?? best.picture_xl ?? best.picture_medium ?? null,
   };
 }
 
@@ -99,5 +99,5 @@ export async function searchDeezerAlbumCover(
     return null;
   }
 
-  return best.cover_xl ?? best.cover_big ?? best.cover_medium ?? null;
+  return best.cover_big ?? best.cover_xl ?? best.cover_medium ?? null;
 }

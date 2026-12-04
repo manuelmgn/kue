@@ -176,6 +176,7 @@ model Artist {
   userStates UserArtistState[]
 
   @@index([syncStatus])
+  @@index([updatedAt])
 }
 
 model Album {
@@ -305,6 +306,7 @@ model FestivalEntryArtist {
 
   @@id([entryId, artistId])
   @@index([artistId])
+  @@index([entryId, position])
 }
 
 model UserArtistState {
@@ -321,8 +323,10 @@ model UserArtistState {
 
   @@id([userId, artistId])
   @@index([userId, status])
+  @@index([userId, status, updatedAt])
   @@index([userId, rating])
   @@index([userId, ratedAt])
+  @@index([userId, updatedAt])
 }
 
 model UserAlbumState {
@@ -350,6 +354,7 @@ model UserEntryState {
   entry FestivalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@id([userId, entryId])
+  @@index([entryId, userId])
   @@index([userId, updatedAt])
 }
 

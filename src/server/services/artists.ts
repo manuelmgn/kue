@@ -16,75 +16,131 @@ import {
   updateArtistRatingSchema,
   updateArtistStatusSchema,
 } from "@/domain/schemas";
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { PrismaClient, ReleaseType } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { deleteMediaFile } from "@/server/media-storage";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
+
+interface ArtistDetailAlbumRow {
+  id: string;
+  title: string;
+  release_year: number | null;
+  release_type: ReleaseType;
+  cover_path: string | null;
+  is_pinned: boolean | number | null;
+  custom_url: string | null;
+}
+
+interface ArtistDetailEntryRow {
+  entry_id: string;
+  edition_id: string;
+  edition_slug: string;
+  edition_year: number;
+  festival_slug: string;
+  festival_name: string;
+  billing_name: string;
+  subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  set_time: string | null;
+  live_rating: number | null;
+  live_notes: string | null;
+  in_my_festivals: string | null;
+}
 
 export async function getArtistDetail(
   userId: string,
   artistId: string,
   db: PrismaClient = getDb(),
 ) {
-  const artist = await db.artist.findUnique({
-    where: { id: artistId },
-    include: {
-      userStates: {
-        where: { userId },
-        take: 1,
+  // Collapse 9 sequential Prisma relation roundtrips into 1 parallel roundtrip (+1 if user has friends).
+  const [artist, state, albumRows, entryRows, friendIds] = await Promise.all([
+    db.artist.findUnique({
+      where: { id: artistId },
+      select: {
+        id: true,
+        name: true,
+        mbid: true,
+        country: true,
+        bio: true,
+        imagePath: true,
+        syncStatus: true,
+        syncError: true,
       },
-      albums: {
-        include: {
-          userStates: {
-            where: { userId },
-            take: 1,
-          },
-        },
-      },
-      entries: {
-        include: {
-          entry: {
-            include: {
-              edition: {
-                include: {
-                  festival: { select: { slug: true, name: true } },
-                },
-              },
-              userStates: {
-                where: { userId },
-                take: 1,
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+    }),
+    db.userArtistState.findUnique({
+      where: { userId_artistId: { userId, artistId } },
+      select: { rating: true, status: true, notes: true },
+    }),
+    db.$queryRaw<ArtistDetailAlbumRow[]>`
+      SELECT
+        al."id" AS id,
+        al."title" AS title,
+        al."releaseYear" AS release_year,
+        al."releaseType" AS release_type,
+        al."coverPath" AS cover_path,
+        uas."isPinned" AS is_pinned,
+        uas."customUrl" AS custom_url
+      FROM "Album" al
+      LEFT JOIN "UserAlbumState" uas
+        ON uas."albumId" = al."id" AND uas."userId" = ${userId}
+      WHERE al."artistId" = ${artistId}
+    `,
+    db.$queryRaw<ArtistDetailEntryRow[]>`
+      SELECT
+        e."id" AS entry_id,
+        ed."id" AS edition_id,
+        ed."slug" AS edition_slug,
+        ed."year" AS edition_year,
+        f."slug" AS festival_slug,
+        f."name" AS festival_name,
+        e."billingName" AS billing_name,
+        e."subtitle" AS subtitle,
+        e."day" AS day,
+        e."stage" AS stage,
+        e."setTime" AS set_time,
+        ues."liveRating" AS live_rating,
+        ues."liveNotes" AS live_notes,
+        ufe."editionId" AS in_my_festivals
+      FROM "FestivalEntryArtist" fea
+      INNER JOIN "FestivalEntry" e ON e."id" = fea."entryId"
+      INNER JOIN "FestivalEdition" ed ON ed."id" = e."editionId"
+      INNER JOIN "Festival" f ON f."id" = ed."festivalId"
+      LEFT JOIN "UserEntryState" ues
+        ON ues."entryId" = e."id" AND ues."userId" = ${userId}
+      LEFT JOIN "UserFestivalEdition" ufe
+        ON ufe."editionId" = ed."id" AND ufe."userId" = ${userId}
+      WHERE fea."artistId" = ${artistId}
+    `,
+    getAcceptedFriendIds(userId, db),
+  ]);
 
   if (!artist) {
     return null;
   }
 
-  const state = artist.userStates[0];
-  const hydratedAlbums = artist.albums.map((album) => {
-    const albumState = album.userStates[0];
-    return {
-      id: album.id,
-      title: album.title,
-      releaseYear: album.releaseYear,
-      releaseType: album.releaseType,
-      coverPath: album.coverPath,
-      isPinned: albumState?.isPinned ?? false,
-      customUrl: albumState?.customUrl ?? null,
-    };
-  });
+  const hydratedAlbums = albumRows.map((album) => ({
+    id: album.id,
+    title: album.title,
+    releaseYear: album.release_year !== null ? Number(album.release_year) : null,
+    releaseType: album.release_type,
+    coverPath: album.cover_path,
+    isPinned: Boolean(album.is_pinned),
+    customUrl: album.custom_url,
+  }));
 
-  const friendIds = await getAcceptedFriendIds(userId, db);
+  const entryMetaById = new Map(
+    entryRows.map((row) => [
+      row.entry_id,
+      { festivalName: row.festival_name, festivalYear: Number(row.edition_year) },
+    ]),
+  );
+
   let friendReviews: FriendArtistReviewDTO[] = [];
 
   if (friendIds.length > 0) {
-    const entryIds = artist.entries.map((e) => e.entry.id);
+    const entryIds = entryRows.map((row) => row.entry_id);
     const [friendUsers, friendArtistStates, friendEntryStates] = await Promise.all([
       db.user.findMany({
         where: { id: { in: friendIds }, isActive: true },
@@ -105,6 +161,7 @@ export async function getArtistDetail(
           rating: { not: null },
           status: { not: "DISCARDED" },
         },
+        select: { userId: true, rating: true, updatedAt: true },
       }),
       entryIds.length > 0
         ? db.userEntryState.findMany({
@@ -114,18 +171,7 @@ export async function getArtistDetail(
               liveRating: { not: null },
             },
             orderBy: { updatedAt: "desc" },
-            include: {
-              entry: {
-                select: {
-                  edition: {
-                    select: {
-                      year: true,
-                      festival: { select: { name: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { userId: true, entryId: true, liveRating: true, updatedAt: true },
           })
         : Promise.resolve([]),
     ]);
@@ -160,6 +206,7 @@ export async function getArtistDetail(
         aState && lState
           ? new Date(Math.max(aState.updatedAt.getTime(), lState.updatedAt.getTime()))
           : (aState?.updatedAt ?? lState?.updatedAt ?? new Date(0));
+      const liveMeta = lState ? entryMetaById.get(lState.entryId) : undefined;
 
       friendReviews.push({
         userId: friend.id,
@@ -170,8 +217,8 @@ export async function getArtistDetail(
         notes,
         liveRating,
         liveNotes,
-        festivalName: canSeeFest && lState ? lState.entry.edition.festival.name : null,
-        festivalYear: canSeeFest && lState ? lState.entry.edition.year : null,
+        festivalName: canSeeFest && liveMeta ? liveMeta.festivalName : null,
+        festivalYear: canSeeFest && liveMeta ? liveMeta.festivalYear : null,
         updatedAt: updatedAtDate.toISOString(),
       });
     }
@@ -180,12 +227,6 @@ export async function getArtistDetail(
       a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
     );
   }
-
-  const myMemberships = await db.userFestivalEdition.findMany({
-    where: { userId },
-    select: { editionId: true },
-  });
-  const myEditionIds = new Set(myMemberships.map((m) => m.editionId));
 
   return {
     id: artist.id,
@@ -200,26 +241,23 @@ export async function getArtistDetail(
     syncStatus: artist.syncStatus,
     syncError: artist.syncError,
     albums: sortAlbumsForShelf(hydratedAlbums),
-    festivals: artist.entries
-      .map((link) => {
-        const entryState = link.entry.userStates[0];
-        return {
-          entryId: link.entry.id,
-          festivalId: link.entry.edition.id,
-          festivalSlug: link.entry.edition.slug,
-          festivalBrandSlug: link.entry.edition.festival.slug,
-          festivalName: link.entry.edition.festival.name,
-          festivalYear: link.entry.edition.year,
-          billingName: link.entry.billingName,
-          subtitle: link.entry.subtitle,
-          day: link.entry.day,
-          stage: link.entry.stage,
-          setTime: link.entry.setTime,
-          liveRating: entryState?.liveRating ?? null,
-          liveNotes: entryState?.liveNotes ?? "",
-          isInMyFestivals: myEditionIds.has(link.entry.edition.id),
-        };
-      })
+    festivals: entryRows
+      .map((row) => ({
+        entryId: row.entry_id,
+        festivalId: row.edition_id,
+        festivalSlug: row.edition_slug,
+        festivalBrandSlug: row.festival_slug,
+        festivalName: row.festival_name,
+        festivalYear: Number(row.edition_year),
+        billingName: row.billing_name,
+        subtitle: row.subtitle,
+        day: row.day,
+        stage: row.stage,
+        setTime: row.set_time,
+        liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+        liveNotes: row.live_notes ?? "",
+        isInMyFestivals: row.in_my_festivals !== null,
+      }))
       .sort((a, b) => {
         if (a.isInMyFestivals !== b.isInMyFestivals) {
           return a.isInMyFestivals ? -1 : 1;
