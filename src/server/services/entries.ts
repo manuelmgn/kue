@@ -6,9 +6,30 @@ import {
   type UpdateEntryScheduleInput,
   updateEntryScheduleSchema,
 } from "@/domain/schemas";
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { ArtistStatus, PrismaClient, SyncStatus } from "@/generated/prisma/client";
 import { invalidateCatalogCache } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
+
+interface FlatLineupRow {
+  entry_id: string;
+  edition_id: string;
+  billing_name: string;
+  subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  set_time: string | null;
+  live_rating: number | null;
+  live_notes: string | null;
+  artist_position: number | null;
+  artist_id: string | null;
+  artist_name: string | null;
+  artist_country: string | null;
+  artist_image_path: string | null;
+  artist_sync_status: SyncStatus | null;
+  artist_rating: number | null;
+  artist_status: ArtistStatus | null;
+  artist_notes: string | null;
+}
 
 export async function listFestivalEntries(
   userId: string,
@@ -16,75 +37,103 @@ export async function listFestivalEntries(
   filters: EntryFilterCriteria = {},
   db: PrismaClient = getDb(),
 ) {
-  const rows = await db.festivalEntry.findMany({
-    where: { editionId },
-    orderBy: [{ sortOrder: "asc" }, { billingName: "asc" }],
-    include: {
-      userStates: {
-        where: { userId },
-        take: 1,
-        select: {
-          liveRating: true,
-          liveNotes: true,
-        },
-      },
-      artists: {
-        orderBy: { position: "asc" },
-        select: {
-          position: true,
-          artist: {
-            select: {
-              id: true,
-              name: true,
-              country: true,
-              imagePath: true,
-              syncStatus: true,
-              userStates: {
-                where: { userId },
-                take: 1,
-                select: {
-                  rating: true,
-                  status: true,
-                  notes: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  // Single ANSI SQL JOIN works identically on PostgreSQL and SQLite, collapsing
+  // Prisma's 4 sequential relation roundtrips into 1 network roundtrip.
+  const rows = await db.$queryRaw<FlatLineupRow[]>`
+    SELECT
+      e."id" AS entry_id,
+      e."editionId" AS edition_id,
+      e."billingName" AS billing_name,
+      e."subtitle" AS subtitle,
+      e."day" AS day,
+      e."stage" AS stage,
+      e."setTime" AS set_time,
+      ues."liveRating" AS live_rating,
+      ues."liveNotes" AS live_notes,
+      fea."position" AS artist_position,
+      a."id" AS artist_id,
+      a."name" AS artist_name,
+      a."country" AS artist_country,
+      a."imagePath" AS artist_image_path,
+      a."syncStatus" AS artist_sync_status,
+      uas."rating" AS artist_rating,
+      uas."status" AS artist_status,
+      uas."notes" AS artist_notes
+    FROM "FestivalEntry" e
+    LEFT JOIN "UserEntryState" ues
+      ON ues."entryId" = e."id" AND ues."userId" = ${userId}
+    LEFT JOIN "FestivalEntryArtist" fea
+      ON fea."entryId" = e."id"
+    LEFT JOIN "Artist" a
+      ON a."id" = fea."artistId"
+    LEFT JOIN "UserArtistState" uas
+      ON uas."artistId" = a."id" AND uas."userId" = ${userId}
+    WHERE e."editionId" = ${editionId}
+    ORDER BY e."sortOrder" ASC, e."billingName" ASC, fea."position" ASC
+  `;
 
-  const hydrated = rows.map((entry) => {
-    const entryState = entry.userStates[0];
-    return {
-      id: entry.id,
-      editionId: entry.editionId,
-      billingName: entry.billingName,
-      subtitle: entry.subtitle,
-      day: entry.day,
-      stage: entry.stage,
-      setTime: entry.setTime,
-      liveRating: entryState?.liveRating ?? null,
-      liveNotes: entryState?.liveNotes ?? "",
-      artists: entry.artists.map((link) => {
-        const artistState = link.artist.userStates[0];
-        return {
-          position: link.position,
-          artist: {
-            id: link.artist.id,
-            name: link.artist.name,
-            country: link.artist.country,
-            imagePath: link.artist.imagePath,
-            rating: artistState?.rating ?? null,
-            status: artistState?.status ?? ("PENDING" as const),
-            notes: artistState?.notes ?? "",
-            syncStatus: link.artist.syncStatus,
-          },
-        };
-      }),
-    };
-  });
+  type HydratedEntry = {
+    id: string;
+    editionId: string;
+    billingName: string;
+    subtitle: string | null;
+    day: string | null;
+    stage: string | null;
+    setTime: string | null;
+    liveRating: number | null;
+    liveNotes: string;
+    artists: Array<{
+      position: number;
+      artist: {
+        id: string;
+        name: string;
+        country: string | null;
+        imagePath: string | null;
+        rating: number | null;
+        status: ArtistStatus;
+        notes: string;
+        syncStatus: SyncStatus;
+      };
+    }>;
+  };
+
+  const entryMap = new Map<string, HydratedEntry>();
+  for (const row of rows) {
+    let entry = entryMap.get(row.entry_id);
+    if (!entry) {
+      entry = {
+        id: row.entry_id,
+        editionId: row.edition_id,
+        billingName: row.billing_name,
+        subtitle: row.subtitle,
+        day: row.day,
+        stage: row.stage,
+        setTime: row.set_time,
+        liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+        liveNotes: row.live_notes ?? "",
+        artists: [],
+      };
+      entryMap.set(row.entry_id, entry);
+    }
+
+    if (row.artist_id && row.artist_name && row.artist_sync_status) {
+      entry.artists.push({
+        position: row.artist_position !== null ? Number(row.artist_position) : 0,
+        artist: {
+          id: row.artist_id,
+          name: row.artist_name,
+          country: row.artist_country,
+          imagePath: row.artist_image_path,
+          rating: row.artist_rating !== null ? Number(row.artist_rating) : null,
+          status: row.artist_status ?? "PENDING",
+          notes: row.artist_notes ?? "",
+          syncStatus: row.artist_sync_status,
+        },
+      });
+    }
+  }
+
+  const hydrated = Array.from(entryMap.values());
 
   return hydrated.filter((entry) =>
     matchesEntryFilters(

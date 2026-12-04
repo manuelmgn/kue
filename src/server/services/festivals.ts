@@ -992,15 +992,25 @@ const homeArtistStateSelect = {
   updatedAt: true,
 } as const;
 
+interface ArtistLatestEditionRow {
+  artist_id: string;
+  edition_id: string;
+  edition_slug: string;
+  edition_year: number;
+  festival_slug: string;
+  festival_name: string;
+}
+
 /**
  * Builds the "up next" queue and "recently rated" lists for the home screens using bounded
  * queries: each candidate list is capped at HOME_ARTISTS_LIMIT in the database and only the
- * winning artists (at most 2x the limit) are hydrated with their heavy edition includes.
+ * winning artists (at most 2x the limit) are hydrated in a single parallel roundtrip.
  */
 export async function listHomeArtistsForEditions(
   userId: string,
   editionIds: ReadonlyArray<string>,
   db: PrismaClient = getDb(),
+  options: { includeEdition?: boolean } = {},
 ) {
   if (editionIds.length === 0) {
     return { queue: [], recentlyRated: [] };
@@ -1043,6 +1053,13 @@ export async function listHomeArtistsForEditions(
     }),
   ]);
 
+  const stateByArtistId = new Map<string, (typeof listeningStates)[number]>();
+  for (const s of [...listeningStates, ...pendingStates, ...ratedStates]) {
+    if (!stateByArtistId.has(s.artistId)) {
+      stateByArtistId.set(s.artistId, s);
+    }
+  }
+
   const pendingMerged = [
     ...pendingStates.map((s) => ({ artistId: s.artistId, at: s.updatedAt })),
     ...implicitPendingArtists.map((a) => ({ artistId: a.id, at: a.updatedAt })),
@@ -1059,52 +1076,57 @@ export async function listHomeArtistsForEditions(
     return { queue: [], recentlyRated: [] };
   }
 
-  const artists = await db.artist.findMany({
-    where: { id: { in: winnerIds } },
-    select: {
-      id: true,
-      name: true,
-      imagePath: true,
-      updatedAt: true,
-      userStates: {
-        where: { userId },
-        take: 1,
-        select: {
-          rating: true,
-          status: true,
-          notes: true,
-          updatedAt: true,
-        },
+  const includeEdition = options.includeEdition !== false;
+  const [artists, editionRows] = await Promise.all([
+    db.artist.findMany({
+      where: { id: { in: winnerIds } },
+      select: {
+        id: true,
+        name: true,
+        imagePath: true,
+        updatedAt: true,
       },
-      entries: {
-        where: {
-          entry: { editionId: { in: [...editionIds] } },
-        },
-        take: 1,
-        orderBy: { entry: { edition: { year: "desc" } } },
-        select: {
-          entry: {
-            select: {
-              edition: {
-                select: {
-                  id: true,
-                  slug: true,
-                  year: true,
-                  festival: { select: { slug: true, name: true } },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+    }),
+    includeEdition
+      ? db.$queryRaw<ArtistLatestEditionRow[]>`
+          SELECT
+            fea."artistId" AS artist_id,
+            ed."id" AS edition_id,
+            ed."slug" AS edition_slug,
+            ed."year" AS edition_year,
+            f."slug" AS festival_slug,
+            f."name" AS festival_name
+          FROM "FestivalEntryArtist" fea
+          INNER JOIN "FestivalEntry" e ON e."id" = fea."entryId"
+          INNER JOIN "FestivalEdition" ed ON ed."id" = e."editionId"
+          INNER JOIN "Festival" f ON f."id" = ed."festivalId"
+          WHERE fea."artistId" IN (${Prisma.join(winnerIds)})
+            AND e."editionId" IN (${Prisma.join([...editionIds])})
+          ORDER BY ed."year" DESC
+        `
+      : Promise.resolve([] as ArtistLatestEditionRow[]),
+  ]);
+
   const artistsById = new Map(artists.map((artist) => [artist.id, artist]));
+  const latestEditionByArtistId = new Map<
+    string,
+    { id: string; slug: string; year: number; festival: { slug: string; name: string } }
+  >();
+  for (const row of editionRows) {
+    if (!latestEditionByArtistId.has(row.artist_id)) {
+      latestEditionByArtistId.set(row.artist_id, {
+        id: row.edition_id,
+        slug: row.edition_slug,
+        year: Number(row.edition_year),
+        festival: { slug: row.festival_slug, name: row.festival_name },
+      });
+    }
+  }
 
   const hydrate = (artistId: string) => {
     const artist = artistsById.get(artistId);
     if (!artist) return null;
-    const state = artist.userStates[0];
+    const state = stateByArtistId.get(artistId);
     return {
       id: artist.id,
       name: artist.name,
@@ -1113,7 +1135,7 @@ export async function listHomeArtistsForEditions(
       status: state?.status ?? ("PENDING" as const),
       notes: state?.notes ?? "",
       stateUpdatedAt: state?.updatedAt ?? artist.updatedAt,
-      edition: artist.entries[0]?.entry.edition ?? null,
+      edition: latestEditionByArtistId.get(artistId) ?? null,
     };
   };
 
@@ -1139,6 +1161,7 @@ export async function listEditionHomeArtists(
   userId: string,
   editionId: string,
   db: PrismaClient = getDb(),
+  options: { includeEdition?: boolean } = {},
 ) {
-  return listHomeArtistsForEditions(userId, [editionId], db);
+  return listHomeArtistsForEditions(userId, [editionId], db, options);
 }

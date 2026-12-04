@@ -32,7 +32,7 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
   const [localizedLocation, inMyFestivals, editionArtists] = await Promise.all([
     getLocalizedPlaceName(edition.locationPlaceId, getPlacesApiLanguage(locale), edition.location),
     isEditionInUserFestivals(user.id, edition.id),
-    listEditionHomeArtists(user.id, edition.id),
+    listEditionHomeArtists(user.id, edition.id, undefined, { includeEdition: false }),
   ]);
 
   const todayIso = new Date().toISOString().slice(0, 10);

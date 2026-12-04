@@ -7,6 +7,16 @@ export async function register(): Promise<void> {
   }
 
   try {
+    if (process.env.VERCEL) {
+      // On Vercel serverless, avoid importing background sync/Gemini modules on every cold start.
+      // Only check bootstrap admin when initial admin credentials are explicitly configured.
+      if (process.env.ADMIN_PASSWORD?.trim()) {
+        const { ensureBootstrapAdmin } = await import("@/server/services/users");
+        await ensureBootstrapAdmin();
+      }
+      return;
+    }
+
     const [{ recoverPendingArtists }, { startLineupSyncScheduler }, { ensureBootstrapAdmin }] =
       await Promise.all([
         import("@/server/sync/queue"),
@@ -14,12 +24,6 @@ export async function register(): Promise<void> {
         import("@/server/services/users"),
       ]);
     await ensureBootstrapAdmin();
-
-    if (process.env.VERCEL) {
-      // On Vercel serverless, background artist recovery & lineup sync run via waitUntil + Vercel Schedules
-      return;
-    }
-
     await recoverPendingArtists();
     startLineupSyncScheduler();
   } catch {

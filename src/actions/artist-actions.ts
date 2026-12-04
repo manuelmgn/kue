@@ -59,7 +59,6 @@ export async function setArtistRatingAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateArtistRating(user.id, input);
-    revalidateArtistViews();
     return { id: updated.id, rating: updated.rating, status: updated.status };
   }, dict.errors.saveRating);
 }
@@ -71,7 +70,6 @@ export async function setArtistStatusAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateArtistStatus(user.id, input);
-    revalidateArtistViews();
     return { id: updated.id, status: updated.status };
   }, dict.errors.changeStatus);
 }
@@ -83,7 +81,6 @@ export async function saveArtistNotesAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateArtistNotes(user.id, input);
-    revalidateArtistViews();
     return { id: updated.id, notes: updated.notes };
   }, dict.errors.saveNotes);
 }
@@ -95,9 +92,6 @@ export async function toggleAlbumPinAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateAlbumPin(user.id, input);
-    revalidatePath("/");
-    revalidatePath("/festivals", "layout");
-    revalidatePath("/lineup");
     return { id: updated.id, isPinned: updated.isPinned };
   }, dict.errors.togglePin);
 }
@@ -109,9 +103,6 @@ export async function saveAlbumCustomUrlAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateAlbumCustomUrl(user.id, input);
-    revalidatePath("/");
-    revalidatePath("/festivals", "layout");
-    revalidatePath("/lineup");
     return { id: updated.id, customUrl: updated.customUrl };
   }, dict.errors.saveAlbumUrl);
 }
