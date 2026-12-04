@@ -262,4 +262,32 @@ describe("Unified Admin festival and edition editing", () => {
     });
     expect(mockReplace).toHaveBeenCalledWith("/admin/festivals/rewire/2028");
   });
+
+  it("opens the Catalog tab with the general festival editor expanded when initialEditFestivalId is provided", () => {
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <AdminDashboardView
+          currentUserId="admin_1"
+          initialStats={{
+            totalUsers: 1,
+            activeUsers: 1,
+            adminUsers: 1,
+            activeSessions: 1,
+            totalFestivals: 1,
+            totalEditions: 1,
+            totalArtists: 12,
+            activeInvitations: 0,
+          }}
+          initialUsers={[]}
+          initialInvitations={[]}
+          initialCatalog={sampleCatalog}
+          initialTab="catalog"
+          initialEditFestivalId="fest_1"
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("tab", { name: /Catálogo/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Nombre del festival")).toHaveValue("Rewire");
+  });
 });

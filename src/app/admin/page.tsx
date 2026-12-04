@@ -91,6 +91,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   return (
     <AdminDashboardView
+      key={`${initialTab}-${initialEditFestivalId ?? ""}`}
       currentUserId={admin.id}
       initialStats={dashboard.stats}
       initialUsers={dashboard.users}
