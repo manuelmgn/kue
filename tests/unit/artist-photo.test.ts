@@ -228,4 +228,47 @@ describe("server/clients/artist-photo (multi-source Vercel-safe detection)", () 
       "https://is1-ssl.mzstatic.com/image/thumb/Music/amber/600x600bb.jpg",
     ]);
   });
+
+  it("still appends a non-Deezer fallback when only Deezer returned a candidate", async () => {
+    server.use(
+      http.get("https://api.deezer.com/search/artist", () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: 55,
+              name: "Solo Deezer Act",
+              picture_big:
+                "https://cdn-images.dzcdn.net/images/artist/abcdef1234567890abcdef1234567890/500x500-000000-80-0-0.jpg",
+            },
+          ],
+        }),
+      ),
+      http.get("https://www.theaudiodb.com/api/v1/json/123/search.php", () =>
+        HttpResponse.json({ artists: null }),
+      ),
+      http.get("https://en.wikipedia.org/w/api.php", () =>
+        HttpResponse.json(["Solo Deezer Act", [], [], []]),
+      ),
+      http.get("https://es.wikipedia.org/w/api.php", () =>
+        HttpResponse.json(["Solo Deezer Act", [], [], []]),
+      ),
+      http.get("https://itunes.apple.com/search", () =>
+        HttpResponse.json({
+          results: [
+            {
+              artistName: "Solo Deezer Act",
+              collectionName: "Debut",
+              artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/Music/solo/100x100bb.jpg",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const media = await resolveArtistMedia({ artistName: "Solo Deezer Act" });
+    expect(media.photoCandidates).toEqual([
+      "https://cdn-images.dzcdn.net/images/artist/abcdef1234567890abcdef1234567890/500x500-000000-80-0-0.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/Music/solo/600x600bb.jpg",
+    ]);
+  });
 });

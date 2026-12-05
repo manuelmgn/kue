@@ -298,39 +298,50 @@ export async function resolveArtistMedia(
   ]);
 
   pushUniqueUrl(photoCandidates, deezerPhoto?.imageUrl);
+  const deezerOnlyCount = photoCandidates.length;
   for (const url of audioDbUrls) {
     pushUniqueUrl(photoCandidates, url);
   }
   pushUniqueUrl(photoCandidates, wikiInfo.imageUrl);
 
   let bio = options.existingBio ?? wikiInfo.bio;
+  let hasNonDeezerPhoto = photoCandidates.length > deezerOnlyCount;
 
-  if (options.mbid && (photoCandidates.length === 0 || !bio)) {
+  if (options.mbid && (!hasNonDeezerPhoto || !bio)) {
     const relations = await fetchMusicBrainzArtistRelations(options.mbid, timeoutMs);
     if (relations.commonsImageFile) {
+      const before = photoCandidates.length;
       pushUniqueUrl(photoCandidates, toWikimediaFilePathUrl(relations.commonsImageFile));
+      if (photoCandidates.length > before) {
+        hasNonDeezerPhoto = true;
+      }
     }
 
     if (relations.wikidataId) {
       const wikidata = await fetchWikidataArtistMedia(relations.wikidataId, timeoutMs);
+      const beforeWikidata = photoCandidates.length;
       pushUniqueUrl(photoCandidates, wikidata.imageUrl);
+      if (photoCandidates.length > beforeWikidata) {
+        hasNonDeezerPhoto = true;
+      }
 
-      if (
-        (photoCandidates.length === 0 || !bio) &&
-        (wikidata.sitelinks.en || wikidata.sitelinks.es)
-      ) {
+      if ((!hasNonDeezerPhoto || !bio) && (wikidata.sitelinks.en || wikidata.sitelinks.es)) {
         const sitelinkWiki = await fetchWikipediaArtistInfo(options.artistName, {
           timeoutMs,
           preferredTitles: wikidata.sitelinks,
           includeSpanishFallback: true,
         });
+        const beforeSitelink = photoCandidates.length;
         pushUniqueUrl(photoCandidates, sitelinkWiki.imageUrl);
+        if (photoCandidates.length > beforeSitelink) {
+          hasNonDeezerPhoto = true;
+        }
         bio = bio ?? sitelinkWiki.bio;
       }
     }
   }
 
-  if (photoCandidates.length === 0) {
+  if (!hasNonDeezerPhoto) {
     const itunesArt = await searchItunesArtistArtwork(options.artistName, timeoutMs);
     pushUniqueUrl(photoCandidates, itunesArt);
   }
