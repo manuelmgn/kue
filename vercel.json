@@ -1,9 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "fluid": true,
-  "regions": [
-    "cdg1"
-  ],
+  "regions": ["cdg1"],
   "buildCommand": "npm run build:vercel",
   "functions": {
     "src/app/api/schedules/lineup-sync/route.ts": {
