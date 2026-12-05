@@ -8,7 +8,11 @@ import {
 import { createRateLimiter, type RateLimiter } from "@/server/rate-limiter";
 
 const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
-export const MUSICBRAINZ_USER_AGENT = "KUE/1.0 (https://localhost:5030; local-festival-prep)";
+export const MUSICBRAINZ_USER_AGENT = "KUE/1.0 (https://github.com/manuelmgn/kue)";
+const MUSICBRAINZ_MAX_ATTEMPTS = 3;
+const MUSICBRAINZ_RETRY_BASE_MS = 2_000;
+const MUSICBRAINZ_RETRY_MAX_MS = 8_000;
+let musicBrainzRetryBaseMs = MUSICBRAINZ_RETRY_BASE_MS;
 export const MUSICBRAINZ_MIN_INTERVAL_MS = 1100;
 
 /** Max release groups requested from the browse endpoint (MusicBrainz allows up to 100). */
@@ -128,6 +132,15 @@ function getLimiter(): RateLimiter {
 /** Overrides the MusicBrainz min interval (tests use 0 to avoid real waits). */
 export function setMusicBrainzMinInterval(ms: number): void {
   getLimiter().setMinInterval(ms);
+  musicBrainzRetryBaseMs = ms <= 0 ? 0 : MUSICBRAINZ_RETRY_BASE_MS;
+}
+
+function retryDelayMs(attempt: number, retryAfterHeader: string | null): number {
+  const retryAfterSeconds = Number(retryAfterHeader);
+  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+    return Math.min(retryAfterSeconds * 1000, MUSICBRAINZ_RETRY_MAX_MS);
+  }
+  return Math.min(musicBrainzRetryBaseMs * attempt, MUSICBRAINZ_RETRY_MAX_MS);
 }
 
 async function getMusicBrainzJson(
@@ -137,13 +150,30 @@ async function getMusicBrainzJson(
   label: string,
 ): Promise<unknown> {
   return getLimiter().schedule(async () => {
-    const response = await fetch(`${MUSICBRAINZ_BASE_URL}/${resource}?${params.toString()}`, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        "User-Agent": MUSICBRAINZ_USER_AGENT,
-        Accept: "application/json",
-      },
-    });
+    // MusicBrainz answers 503/429 when a shared cloud IP exceeds its rate limit: retry a few
+    // times with backoff (honouring Retry-After) before surfacing the error.
+    let response: Response | null = null;
+    for (let attempt = 1; attempt <= MUSICBRAINZ_MAX_ATTEMPTS; attempt += 1) {
+      response = await fetch(`${MUSICBRAINZ_BASE_URL}/${resource}?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          "User-Agent": MUSICBRAINZ_USER_AGENT,
+          Accept: "application/json",
+        },
+      });
+      const retryable = response.status === 503 || response.status === 429;
+      if (!retryable || attempt === MUSICBRAINZ_MAX_ATTEMPTS) {
+        break;
+      }
+      const wait = retryDelayMs(attempt, response.headers.get("retry-after"));
+      if (wait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+
+    if (!response) {
+      throw new ExternalApiError("musicbrainz", 502, `MusicBrainz ${label} returned no response`);
+    }
 
     if (!response.ok) {
       throw new ExternalApiError(

@@ -224,8 +224,8 @@ describe("server/clients/artist-photo (multi-source Vercel-safe detection)", () 
     });
 
     expect(covers).toEqual([
-      "https://coverartarchive.org/release-group/rg-amber-123/front-500",
       "https://is1-ssl.mzstatic.com/image/thumb/Music/amber/600x600bb.jpg",
+      "https://coverartarchive.org/release-group/rg-amber-123/front-500",
     ]);
   });
 

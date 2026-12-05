@@ -353,7 +353,8 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     }
 
     if (!response?.ok) {
-      if (process.env.NODE_ENV !== "test") {
+      // 404 is an expected "no artwork" answer (e.g. Cover Art Archive): keep logs quiet.
+      if (process.env.NODE_ENV !== "test" && response?.status !== 404) {
         console.warn(
           `[KUE] Media download failed for ${bucket}/${baseName}: HTTP ${response?.status ?? "no-response"} (${url})`,
         );

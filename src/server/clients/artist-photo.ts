@@ -369,13 +369,6 @@ export async function resolveAlbumCoverCandidates(options: {
   );
   pushUniqueUrl(candidates, deezerCover);
 
-  if (options.releaseGroupMbid?.trim()) {
-    pushUniqueUrl(
-      candidates,
-      `${COVER_ART_ARCHIVE_BASE_URL}/${encodeURIComponent(options.releaseGroupMbid.trim())}/front-500`,
-    );
-  }
-
   if (!deezerCover) {
     const itunesCover = await searchItunesAlbumCover(
       options.artistName,
@@ -383,6 +376,15 @@ export async function resolveAlbumCoverCandidates(options: {
       timeoutMs,
     );
     pushUniqueUrl(candidates, itunesCover);
+  }
+
+  // Cover Art Archive last: many release-groups have no artwork (404), so it is only tried
+  // (sequentially) when the faster sources produced nothing usable.
+  if (options.releaseGroupMbid?.trim()) {
+    pushUniqueUrl(
+      candidates,
+      `${COVER_ART_ARCHIVE_BASE_URL}/${encodeURIComponent(options.releaseGroupMbid.trim())}/front-500`,
+    );
   }
 
   return candidates;

@@ -1,6 +1,7 @@
 import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { resolveAlbumCoverCandidates, resolveArtistMedia } from "@/server/clients/artist-photo";
 import {
+  ExternalApiError,
   fetchMusicBrainzReleaseGroups,
   type NormalizedReleaseGroup,
   searchMusicBrainzArtists,
@@ -152,9 +153,20 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
   });
 
   let expectedMbid: string | null = artist.mbid;
+  // MusicBrainz is rate-limited on shared cloud IPs: its failure must not block photos/bio.
+  let musicBrainzUnavailable = false;
 
   try {
-    let identity = await resolveIdentity(ctx, artist);
+    let identity: { mbid: string | null; country: string | null };
+    try {
+      identity = await resolveIdentity(ctx, artist);
+    } catch (err: unknown) {
+      if (!(err instanceof ExternalApiError)) {
+        throw err;
+      }
+      musicBrainzUnavailable = true;
+      identity = { mbid: artist.mbid, country: artist.country };
+    }
     if (identity.mbid !== artist.mbid || identity.country !== artist.country) {
       try {
         const { count } = await ctx.db.artist.updateMany({
@@ -175,7 +187,17 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
       }
     }
 
-    const releaseGroups = identity.mbid ? await fetchMusicBrainzReleaseGroups(identity.mbid) : null;
+    let releaseGroups: NormalizedReleaseGroup[] | null = null;
+    if (identity.mbid && !musicBrainzUnavailable) {
+      try {
+        releaseGroups = await fetchMusicBrainzReleaseGroups(identity.mbid);
+      } catch (err: unknown) {
+        if (!(err instanceof ExternalApiError)) {
+          throw err;
+        }
+        musicBrainzUnavailable = true;
+      }
+    }
 
     const resolvedMedia = await resolveArtistMedia({
       artistName: artist.name,
@@ -217,7 +239,13 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
 
     await ctx.db.artist.updateMany({
       where: { id: artistId, mbid: expectedMbid },
-      data: { syncStatus: "SYNCED", syncError: null, syncedAt: new Date() },
+      data: musicBrainzUnavailable
+        ? {
+            syncStatus: "FAILED",
+            syncError:
+              "MusicBrainz no disponible (límite de peticiones): foto y bio guardadas; reintenta para completar discografía",
+          }
+        : { syncStatus: "SYNCED", syncError: null, syncedAt: new Date() },
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error desconocido al sincronizar";
