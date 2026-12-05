@@ -1185,7 +1185,8 @@ export async function removeFestivalLogo(
   return { logoPath: null };
 }
 
-const HOME_ARTISTS_LIMIT = 6;
+const HOME_QUEUE_LIMIT = 24;
+const HOME_RECENTLY_RATED_LIMIT = 6;
 
 const homeArtistStateSelect = {
   artistId: true,
@@ -1206,8 +1207,9 @@ interface ArtistLatestEditionRow {
 
 /**
  * Builds the "up next" queue and "recently rated" lists for the home screens using bounded
- * queries: each candidate list is capped at HOME_ARTISTS_LIMIT in the database and only the
- * winning artists (at most 2x the limit) are hydrated in a single parallel roundtrip.
+ * queries: queue candidates are capped at HOME_QUEUE_LIMIT (with an exact queueTotal count),
+ * recently rated is capped at HOME_RECENTLY_RATED_LIMIT, and only the winning artists are
+ * hydrated in a single parallel roundtrip.
  */
 export async function listHomeArtistsForEditions(
   userId: string,
@@ -1216,7 +1218,7 @@ export async function listHomeArtistsForEditions(
   options: { includeEdition?: boolean } = {},
 ) {
   if (editionIds.length === 0) {
-    return { queue: [], recentlyRated: [] };
+    return { queue: [], queueTotal: 0, recentlyRated: [] };
   }
 
   const includeEdition = options.includeEdition !== false;
@@ -1225,7 +1227,7 @@ export async function listHomeArtistsForEditions(
     .update(`${[...editionIds].sort().join(",")}|${includeEdition ? "1" : "0"}`)
     .digest("hex")
     .slice(0, 12);
-  const cacheKey = `user:${userId}:home-artists:${scopeHash}:v1`;
+  const cacheKey = `user:${userId}:home-artists:${scopeHash}:v2`;
 
   if (canUseRuntimeCache) {
     type CachedHomeArtist = {
@@ -1245,6 +1247,7 @@ export async function listHomeArtistsForEditions(
     };
     const cached = await runtimeCacheGet<{
       queue: CachedHomeArtist[];
+      queueTotal: number;
       recentlyRated: CachedHomeArtist[];
     }>(cacheKey);
     if (cached) {
@@ -1255,6 +1258,7 @@ export async function listHomeArtistsForEditions(
       });
       return {
         queue: cached.queue.map(reviveItem),
+        queueTotal: cached.queueTotal,
         recentlyRated: cached.recentlyRated.map(reviveItem),
       };
     }
@@ -1264,38 +1268,52 @@ export async function listHomeArtistsForEditions(
     entries: { some: { entry: { editionId: { in: [...editionIds] } } } },
   };
 
-  const [listeningStates, pendingStates, implicitPendingArtists, ratedStates] = await Promise.all([
-    db.userArtistState.findMany({
-      where: { userId, status: "LISTENING", artist: artistInEditions },
-      orderBy: { updatedAt: "desc" },
-      take: HOME_ARTISTS_LIMIT,
-      select: homeArtistStateSelect,
-    }),
-    db.userArtistState.findMany({
-      where: { userId, status: "PENDING", artist: artistInEditions },
-      orderBy: { updatedAt: "desc" },
-      take: HOME_ARTISTS_LIMIT,
-      select: homeArtistStateSelect,
-    }),
-    // Artists without a state row behave as implicit PENDING, ordered by artist.updatedAt
-    db.artist.findMany({
-      where: { ...artistInEditions, userStates: { none: { userId } } },
-      orderBy: { updatedAt: "desc" },
-      take: HOME_ARTISTS_LIMIT,
-      select: { id: true, updatedAt: true },
-    }),
-    db.userArtistState.findMany({
-      where: {
-        userId,
-        rating: { not: null },
-        status: { not: "DISCARDED" },
-        artist: artistInEditions,
-      },
-      orderBy: { updatedAt: "desc" },
-      take: HOME_ARTISTS_LIMIT,
-      select: homeArtistStateSelect,
-    }),
-  ]);
+  const [listeningStates, pendingStates, implicitPendingArtists, ratedStates, queueTotal] =
+    await Promise.all([
+      db.userArtistState.findMany({
+        where: { userId, status: "LISTENING", artist: artistInEditions },
+        orderBy: { updatedAt: "desc" },
+        take: HOME_QUEUE_LIMIT,
+        select: homeArtistStateSelect,
+      }),
+      db.userArtistState.findMany({
+        where: { userId, status: "PENDING", artist: artistInEditions },
+        orderBy: { updatedAt: "desc" },
+        take: HOME_QUEUE_LIMIT,
+        select: homeArtistStateSelect,
+      }),
+      // Artists without a state row behave as implicit PENDING, ordered by artist.updatedAt
+      db.artist.findMany({
+        where: { ...artistInEditions, userStates: { none: { userId } } },
+        orderBy: { updatedAt: "desc" },
+        take: HOME_QUEUE_LIMIT,
+        select: { id: true, updatedAt: true },
+      }),
+      db.userArtistState.findMany({
+        where: {
+          userId,
+          rating: { not: null },
+          status: { not: "DISCARDED" },
+          artist: artistInEditions,
+        },
+        orderBy: { updatedAt: "desc" },
+        take: HOME_RECENTLY_RATED_LIMIT,
+        select: homeArtistStateSelect,
+      }),
+      db.artist.count({
+        where: {
+          ...artistInEditions,
+          NOT: {
+            userStates: {
+              some: {
+                userId,
+                status: { in: ["RATED", "DISCARDED"] },
+              },
+            },
+          },
+        },
+      }),
+    ]);
 
   const stateByArtistId = new Map<string, (typeof listeningStates)[number]>();
   for (const s of [...listeningStates, ...pendingStates, ...ratedStates]) {
@@ -1312,12 +1330,12 @@ export async function listHomeArtistsForEditions(
   const queueIds = [
     ...listeningStates.map((s) => s.artistId),
     ...pendingMerged.map((p) => p.artistId),
-  ].slice(0, HOME_ARTISTS_LIMIT);
+  ].slice(0, HOME_QUEUE_LIMIT);
   const ratedIds = ratedStates.map((s) => s.artistId);
 
   const winnerIds = [...new Set([...queueIds, ...ratedIds])];
   if (winnerIds.length === 0) {
-    return { queue: [], recentlyRated: [] };
+    return { queue: [], queueTotal, recentlyRated: [] };
   }
 
   const [artists, editionRows] = await Promise.all([
@@ -1384,6 +1402,7 @@ export async function listHomeArtistsForEditions(
 
   const result = {
     queue: queueIds.map(hydrate).filter((a) => a !== null),
+    queueTotal,
     recentlyRated: ratedIds.map(hydrate).filter((a) => a !== null),
   };
 

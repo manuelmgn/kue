@@ -226,7 +226,7 @@ describe("integration: services against real database", () => {
 
   it("builds bounded home artist queue and recently-rated lists honoring statuses", async () => {
     const rewire = await createFestival({ name: "Rewire", year: 2027 }, testUserId, db);
-    const rows = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"].map((name) => ({
+    const rows = Array.from({ length: 28 }, (_, i) => `A${i + 1}`).map((name) => ({
       billingName: name,
       artistNames: [name],
       subtitle: null,
@@ -251,8 +251,9 @@ describe("integration: services against real database", () => {
 
     const home = await listHomeArtists(testUserId, db);
 
-    // Queue capped at 6: the LISTENING artist first, then implicit-PENDING ones
-    expect(home.queue).toHaveLength(6);
+    // Queue capped at 24 while queueTotal reports all 26 LISTENING + PENDING artists
+    expect(home.queue).toHaveLength(24);
+    expect(home.queueTotal).toBe(26);
     expect(home.queue[0]?.id).toBe(idOf("A1"));
     expect(home.queue[0]?.status).toBe("LISTENING");
     expect(home.queue.slice(1).every((a) => a.status === "PENDING")).toBe(true);
@@ -265,6 +266,8 @@ describe("integration: services against real database", () => {
     expect(home.recentlyRated[0]?.rating).toBe(5);
 
     const editionHome = await listEditionHomeArtists(testUserId, rewire.id, db);
+    expect(editionHome.queue).toHaveLength(24);
+    expect(editionHome.queueTotal).toBe(26);
     expect(editionHome.queue[0]?.id).toBe(idOf("A1"));
     expect(editionHome.queue[0]?.edition?.slug).toBe("rewire-2027");
     expect(editionHome.recentlyRated).toHaveLength(1);

@@ -127,6 +127,7 @@ export default async function HomePage() {
     <HomeView
       upcomingFestivals={upcomingCards}
       upNextArtists={upNextArtists}
+      upNextTotal={homeArtists.queueTotal}
       recentlyRatedArtists={recentlyRatedArtists}
       friendsPosts={friendsPosts}
     />

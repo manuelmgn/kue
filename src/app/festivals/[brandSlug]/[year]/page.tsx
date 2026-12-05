@@ -81,6 +81,7 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
       isUpcoming={!isPastDate(startDate, endDate, edition.year, todayIso)}
       daysUntil={computeDaysUntil(startDate, todayIso)}
       upNextArtists={editionArtists.queue.map(mapArtist)}
+      upNextTotal={editionArtists.queueTotal}
       recentlyRatedArtists={editionArtists.recentlyRated.map(mapArtist)}
     />
   );

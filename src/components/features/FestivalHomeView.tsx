@@ -24,6 +24,7 @@ interface FestivalHomeViewProps {
   isUpcoming: boolean;
   daysUntil: number | null;
   upNextArtists: HomeArtistItemDTO[];
+  upNextTotal: number;
   recentlyRatedArtists: HomeArtistItemDTO[];
 }
 
@@ -67,6 +68,7 @@ export function FestivalHomeView({
   isUpcoming,
   daysUntil,
   upNextArtists,
+  upNextTotal,
   recentlyRatedArtists,
 }: FestivalHomeViewProps) {
   const { locale, dict } = useI18n();
@@ -246,7 +248,7 @@ export function FestivalHomeView({
       />
 
       {/* Festival-scoped Personal Activity (2-column split on Tablet H / Desktop / Wide) */}
-      <div className="grid grid-cols-1 tablet-h:grid-cols-[1.2fr_1fr]">
+      <div className="grid grid-cols-1 tablet-h:grid-cols-[1.2fr_1fr] wide:grid-cols-[1.5fr_1fr]">
         {/* Up Next in this Festival */}
         <section
           aria-labelledby="fest-home-up-next-heading"
@@ -256,7 +258,7 @@ export function FestivalHomeView({
             <h2 id="fest-home-up-next-heading" className="font-semibold text-ink">
               {dict.home.upNextTitle}
             </h2>
-            <span className="text-ink-muted">{upNextArtists.length}</span>
+            <span className="text-ink-muted">{upNextTotal}</span>
           </div>
 
           {upNextArtists.length === 0 ? (
@@ -264,14 +266,16 @@ export function FestivalHomeView({
               {dict.home.upNextEmpty}
             </p>
           ) : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2">
-              {upNextArtists.map((artist) => {
+            <ul className="grid grid-cols-1 sm:grid-cols-2 wide:grid-cols-3">
+              {upNextArtists.map((artist, idx) => {
                 const imageUrl = toMediaApiUrl(artist.imagePath);
                 const isListening = artist.status === "LISTENING";
+                const responsiveVisibilityClass =
+                  idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
                 return (
                   <li
                     key={artist.id}
-                    className="border-b border-line transition-colors hover:bg-surface sm:border-r"
+                    className={`border-b border-line transition-colors hover:bg-surface sm:border-r ${responsiveVisibilityClass}`}
                   >
                     <Link
                       href={festivalCartelPath(routeTarget, { q: artist.name })}

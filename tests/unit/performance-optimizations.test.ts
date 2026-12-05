@@ -131,13 +131,15 @@ describe("unit: performance optimizations and negative caches", () => {
       },
     ]);
 
+    const artistCount = vi.fn().mockResolvedValueOnce(42);
     const mockDb = {
       userArtistState: { findMany: userArtistStateFindMany },
-      artist: { findMany: artistFindMany },
+      artist: { findMany: artistFindMany, count: artistCount },
       $queryRaw: queryRaw,
     } as unknown as PrismaClient;
 
     const result = await listHomeArtistsForEditions("user_1", ["ed_1"], mockDb);
+    expect(result.queueTotal).toBe(42);
     expect(result.recentlyRated).toHaveLength(1);
     expect(result.recentlyRated[0]?.name).toBe("Fontaines D.C.");
     expect(result.recentlyRated[0]?.edition?.slug).toBe("kalorama-2026");

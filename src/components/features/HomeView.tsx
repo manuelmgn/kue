@@ -19,6 +19,7 @@ export interface HomeUpcomingCard extends FestivalArchiveItemDTO {
 interface HomeViewProps {
   upcomingFestivals: HomeUpcomingCard[];
   upNextArtists: HomeArtistItemDTO[];
+  upNextTotal: number;
   recentlyRatedArtists: HomeArtistItemDTO[];
   friendsPosts: SocialPostItemDTO[];
 }
@@ -60,6 +61,7 @@ function formatDateRange(
 export function HomeView({
   upcomingFestivals,
   upNextArtists,
+  upNextTotal,
   recentlyRatedArtists,
   friendsPosts,
 }: HomeViewProps) {
@@ -209,7 +211,7 @@ export function HomeView({
               <h2 id="home-up-next-heading" className="font-semibold text-ink">
                 {dict.home.yourQueueTitle}
               </h2>
-              <span className="text-ink-muted">{upNextArtists.length}</span>
+              <span className="text-ink-muted">{upNextTotal}</span>
             </div>
 
             {upNextArtists.length === 0 ? (
@@ -218,13 +220,15 @@ export function HomeView({
               </p>
             ) : (
               <ul className="grid grid-cols-1 sm:grid-cols-2 tablet-h:grid-cols-1 desktop:grid-cols-2">
-                {upNextArtists.map((artist) => {
+                {upNextArtists.map((artist, idx) => {
                   const imageUrl = toMediaApiUrl(artist.imagePath);
                   const isListening = artist.status === "LISTENING";
+                  const responsiveVisibilityClass =
+                    idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
                   return (
                     <li
                       key={artist.id}
-                      className="border-b border-line transition-colors hover:bg-surface sm:border-r tablet-h:border-r-0 desktop:border-r"
+                      className={`border-b border-line transition-colors hover:bg-surface sm:border-r tablet-h:border-r-0 desktop:border-r ${responsiveVisibilityClass}`}
                     >
                       <IntentLink
                         href={festivalCartelPath(
