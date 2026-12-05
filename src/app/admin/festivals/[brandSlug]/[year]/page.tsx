@@ -12,6 +12,7 @@ import { parsePendingLineupDiff } from "@/server/services/lineup-sync";
 import { toLineupEntryDTO } from "@/server/services/mappers";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 interface AdminEditionEditPageProps {
   params: Promise<{ brandSlug: string; year: string }>;

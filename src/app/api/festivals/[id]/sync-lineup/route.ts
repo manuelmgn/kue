@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/server/auth/dal";
 import { checkFestivalLineupSync } from "@/server/services/lineup-sync";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
