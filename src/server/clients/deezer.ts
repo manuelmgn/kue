@@ -5,16 +5,43 @@ import {
 } from "@/domain/schemas";
 
 const DEEZER_BASE_URL = "https://api.deezer.com";
+const DEEZER_USER_AGENT = "KUE/1.0 (https://kue.app; festival-prep)";
 
 export interface DeezerArtistPhotoResult {
   deezerId: string;
   imageUrl: string | null;
 }
 
+const DEEZER_PLACEHOLDER_PATTERNS = [
+  /\/images\/artist\/\/\d+x\d+/i,
+  /\/images\/artist\/d41d8cd98f00b204e9800998ecf8427e\//i,
+  /\/images\/artist\/0+\//i,
+];
+
+export function isDeezerPlaceholderUrl(url: string | null | undefined): boolean {
+  if (!url) {
+    return true;
+  }
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return true;
+  }
+  return DEEZER_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function pickValidDeezerImage(candidates: ReadonlyArray<string | undefined>): string | null {
+  for (const candidate of candidates) {
+    if (candidate && !isDeezerPlaceholderUrl(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 /**
  * GETs a Deezer search endpoint. Deezer is a best-effort enrichment source: network errors,
- * timeouts, non-2xx responses and malformed bodies all resolve to `null` instead of throwing,
- * so a flaky image lookup never fails the whole artist sync.
+ * timeouts, non-2xx responses, quota errors and malformed bodies all resolve to `null` instead
+ * of throwing, so a flaky image lookup never fails the whole artist sync.
  */
 async function getDeezerJson(
   path: string,
@@ -24,12 +51,19 @@ async function getDeezerJson(
   try {
     const response = await fetch(`${DEEZER_BASE_URL}${path}?${params.toString()}`, {
       signal: AbortSignal.timeout(timeoutMs),
-      headers: { Accept: "application/json" },
+      headers: {
+        "User-Agent": DEEZER_USER_AGENT,
+        Accept: "application/json",
+      },
     });
     if (!response.ok) {
       return null;
     }
-    return (await response.json()) as unknown;
+    const json = (await response.json()) as unknown;
+    if (json && typeof json === "object" && "error" in json && json.error) {
+      return null;
+    }
+    return json;
   } catch {
     return null;
   }
@@ -46,7 +80,7 @@ export async function searchDeezerArtistPhoto(
 
   const json = await getDeezerJson(
     "/search/artist",
-    new URLSearchParams({ q: trimmed, limit: "3" }),
+    new URLSearchParams({ q: trimmed, limit: "5" }),
     timeoutMs,
   );
   const parsed = deezerArtistSearchResponseSchema.safeParse(json);
@@ -65,7 +99,7 @@ export async function searchDeezerArtistPhoto(
 
   return {
     deezerId: String(best.id),
-    imageUrl: best.picture_big ?? best.picture_xl ?? best.picture_medium ?? null,
+    imageUrl: pickValidDeezerImage([best.picture_big, best.picture_xl, best.picture_medium]),
   };
 }
 

@@ -42,6 +42,9 @@ export const ptPT: Dictionary = {
     retrySyncTitle: "Tentar novamente artistas com erro de sincronização",
     retryingSync: "A TENTAR NOVAMENTE...",
     retrySync: (count: number) => `TENTAR NOVAMENTE (${count})`,
+    backfillPhotosTitle: "Procurar fotos para artistas sem imagem",
+    backfillingPhotos: "A PROCURAR FOTOS...",
+    backfillPhotos: (count: number) => `FOTOS (${count})`,
   },
   festivals: {
     title: "Festivais",

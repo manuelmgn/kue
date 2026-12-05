@@ -15,6 +15,7 @@ export { toMediaApiUrl } from "@/domain/media-url";
 export type MediaBucket = "artists" | "albums" | "avatars" | "festivals";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MEDIA_DOWNLOAD_USER_AGENT = "KUE/1.0 (https://kue.app; festival-prep)";
 export const MAX_AVATAR_INPUT_BYTES = 4 * 1024 * 1024; // 4 MB raw upload hard limit
 export const MAX_AVATAR_OUTPUT_BYTES = 150 * 1024; // 150 KB post-reencode limit
 export const MAX_LOGO_OUTPUT_BYTES = 250 * 1024; // 250 KB post-reencode limit for logos with alpha
@@ -26,9 +27,18 @@ export const MIN_AVATAR_DIMENSION_PX = 16;
 const MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": ".jpg",
   "image/jpg": ".jpg",
+  "image/pjpeg": ".jpg",
   "image/png": ".png",
   "image/webp": ".webp",
 };
+
+const SIGNATURE_TO_FORMAT: Record<AllowedAvatarInputFormat, { ext: string; mime: string }> = {
+  jpeg: { ext: ".jpg", mime: "image/jpeg" },
+  png: { ext: ".png", mime: "image/png" },
+  webp: { ext: ".webp", mime: "image/webp" },
+};
+
+const REJECTED_MIME_PREFIXES = ["text/", "application/json", "application/xml", "image/svg"];
 
 const EXT_TO_MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
@@ -54,8 +64,29 @@ export function isVercelBlobEnabled(overrideMediaDir?: string): boolean {
   );
 }
 
+let resolvedVercelBlobAccess: "private" | "public" | null = null;
+
 export function getVercelBlobAccess(): "private" | "public" {
   return cleanEnvString(process.env.BLOB_ACCESS)?.toLowerCase() === "public" ? "public" : "private";
+}
+
+export function resetResolvedVercelBlobAccess(): void {
+  resolvedVercelBlobAccess = null;
+}
+
+function getEffectiveVercelBlobAccess(): "private" | "public" {
+  return resolvedVercelBlobAccess ?? getVercelBlobAccess();
+}
+
+function isBlobAccessMismatchError(error: unknown): boolean {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    (message.includes("private") && message.includes("public")) ||
+    message.includes("access must be") ||
+    message.includes("cannot use private access") ||
+    message.includes("cannot use public access")
+  );
 }
 
 function toNormalizedMediaKey(safeAbsolutePath: string, overrideDir?: string): string {
@@ -110,13 +141,34 @@ async function writeMediaBuffer(
   if (isVercelBlobEnabled(mediaDir)) {
     const normalizedKey = toNormalizedMediaKey(targetPath, mediaDir);
     const { put } = await import("@vercel/blob");
-    await put(normalizedKey, buffer, {
-      access: getVercelBlobAccess(),
-      contentType,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
-    return;
+    const primaryAccess = getEffectiveVercelBlobAccess();
+    try {
+      await put(normalizedKey, buffer, {
+        access: primaryAccess,
+        contentType,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      });
+      return;
+    } catch (error: unknown) {
+      if (!isBlobAccessMismatchError(error)) {
+        throw error;
+      }
+      const fallbackAccess = primaryAccess === "private" ? "public" : "private";
+      if (process.env.NODE_ENV !== "test") {
+        console.warn(
+          `[KUE] Vercel Blob access mismatch (${primaryAccess}); retrying with "${fallbackAccess}". Set BLOB_ACCESS=${fallbackAccess} to match your store.`,
+        );
+      }
+      await put(normalizedKey, buffer, {
+        access: fallbackAccess,
+        contentType,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      });
+      resolvedVercelBlobAccess = fallbackAccess;
+      return;
+    }
   }
 
   await mkdir(path.dirname(targetPath), { recursive: true });
@@ -158,7 +210,18 @@ export async function readMediaFile(
   if (isVercelBlobEnabled(mediaDir)) {
     const normalizedKey = toNormalizedMediaKey(safePath, mediaDir);
     const { get } = await import("@vercel/blob");
-    const result = await get(normalizedKey, { access: getVercelBlobAccess() });
+    const primaryAccess = getEffectiveVercelBlobAccess();
+    let result: Awaited<ReturnType<typeof get>>;
+    try {
+      result = await get(normalizedKey, { access: primaryAccess });
+    } catch (error: unknown) {
+      if (!isBlobAccessMismatchError(error)) {
+        throw error;
+      }
+      const fallbackAccess = primaryAccess === "private" ? "public" : "private";
+      result = await get(normalizedKey, { access: fallbackAccess });
+      resolvedVercelBlobAccess = fallbackAccess;
+    }
     if (result?.statusCode !== 200 || !result.stream) {
       return null;
     }
@@ -265,19 +328,20 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     let response: Response | null = null;
     const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
-    for (let hop = 0; hop <= 3; hop += 1) {
+    for (let hop = 0; hop <= 5; hop += 1) {
       const parsed = validateLineupSourceUrl(currentUrl);
       const attempt = await fetchImpl(parsed.toString(), {
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "manual",
         headers: {
+          "User-Agent": MEDIA_DOWNLOAD_USER_AGENT,
           Accept: "image/jpeg,image/png,image/webp,image/*",
         },
       });
 
       if (redirectStatuses.has(attempt.status)) {
         const location = attempt.headers.get("location");
-        if (!location || hop === 3) {
+        if (!location || hop === 5) {
           return null;
         }
         currentUrl = validateLineupSourceUrl(new URL(location, parsed).toString()).toString();
@@ -289,13 +353,17 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     }
 
     if (!response?.ok) {
+      if (process.env.NODE_ENV !== "test") {
+        console.warn(
+          `[KUE] Media download failed for ${bucket}/${baseName}: HTTP ${response?.status ?? "no-response"} (${url})`,
+        );
+      }
       return null;
     }
 
     const rawContentType = response.headers.get("content-type") ?? "";
-    const mime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
-    const ext = MIME_TO_EXT[mime];
-    if (!ext) {
+    const declaredMime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (REJECTED_MIME_PREFIXES.some((prefix) => declaredMime.startsWith(prefix))) {
       return null;
     }
 
@@ -307,6 +375,17 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     const buffer = await readLimitedImageBuffer(response);
     if (!buffer) {
       return null;
+    }
+
+    let ext = MIME_TO_EXT[declaredMime];
+    let mime = declaredMime === "image/pjpeg" ? "image/jpeg" : declaredMime;
+    if (!ext) {
+      const detected = detectAllowedAvatarSignature(buffer);
+      if (!detected) {
+        return null;
+      }
+      ext = SIGNATURE_TO_FORMAT[detected].ext;
+      mime = SIGNATURE_TO_FORMAT[detected].mime;
     }
 
     // Re-encode downloaded artwork to compact WebP (max 512px) to cut bandwidth & Vercel Blob
@@ -343,7 +422,11 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     await writeMediaBuffer(relativePath, finalBuffer, finalMime, mediaDir);
 
     return relativePath;
-  } catch {
+  } catch (error: unknown) {
+    if (process.env.NODE_ENV !== "test") {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[KUE] Media save failed for ${bucket}/${baseName}: ${message}`);
+    }
     return null;
   }
 }

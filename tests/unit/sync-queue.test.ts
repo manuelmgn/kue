@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { DEFAULT_RATE_LIMIT_MS, recoverPendingArtists, SyncQueue } from "@/server/sync/queue";
+import {
+  DEFAULT_RATE_LIMIT_MS,
+  recoverPendingArtists,
+  requeueArtistsWithoutPhoto,
+  SyncQueue,
+} from "@/server/sync/queue";
 
 describe("server/sync/queue", () => {
   beforeEach(() => {
@@ -137,5 +142,36 @@ describe("server/sync/queue", () => {
     const disabledQueue = new SyncQueue({ disabled: true });
     expect(disabledQueue.enqueue("art-2")).toBe(false);
     expect(disabledQueue.getStatus().disabled).toBe(true);
+  });
+
+  it("re-queues SYNCED and FAILED artists that are missing a photo", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const findMany = vi.fn().mockResolvedValue([{ id: "no-photo-1" }, { id: "no-photo-2" }]);
+    const mockDb = {
+      artist: { updateMany, findMany },
+    } as unknown as PrismaClient;
+
+    const seen: string[] = [];
+    const queue = new SyncQueue({
+      minIntervalMs: 0,
+      processor: async (id) => {
+        seen.push(id);
+      },
+    });
+
+    const count = await requeueArtistsWithoutPhoto(mockDb, queue);
+    expect(count).toBe(2);
+    expect(updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        imagePath: null,
+        syncStatus: { in: ["SYNCED", "FAILED"] },
+      },
+      data: { syncStatus: "PENDING", syncError: null },
+    });
+
+    const idle = queue.waitUntilIdle();
+    await vi.runAllTimersAsync();
+    await idle;
+    expect(seen).toEqual(["no-photo-1", "no-photo-2"]);
   });
 });

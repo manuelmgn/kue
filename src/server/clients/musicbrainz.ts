@@ -1,5 +1,6 @@
 import {
   type MusicBrainzArtistCandidate,
+  musicBrainzArtistDetailResponseSchema,
   musicBrainzArtistSearchResponseSchema,
   musicBrainzReleaseGroupResponseSchema,
   type ReleaseType,
@@ -34,6 +35,75 @@ export class ExternalApiError extends Error {
     this.name = "ExternalApiError";
     this.service = service;
     this.status = status;
+  }
+}
+
+export interface MusicBrainzArtistRelations {
+  wikidataId: string | null;
+  commonsImageFile: string | null;
+}
+
+function extractWikidataId(url: string): string | null {
+  const match = url.match(/wikidata\.org\/(?:wiki|entity)\/(Q\d+)/i);
+  return match?.[1] ?? null;
+}
+
+function extractWikimediaCommonsFile(url: string): string | null {
+  const match = url.match(/commons\.wikimedia\.org\/wiki\/File:(.+?)(?:[?#]|$)/i);
+  if (!match?.[1]) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/**
+ * Best-effort lookup of an artist's URL relations (`wikidata`, Wikimedia Commons `image`).
+ * Never throws so enrichment failures never fail an artist sync.
+ */
+export async function fetchMusicBrainzArtistRelations(
+  mbid: string,
+  timeoutMs = 10_000,
+): Promise<MusicBrainzArtistRelations> {
+  const cleaned = mbid.trim();
+  if (!cleaned) {
+    return { wikidataId: null, commonsImageFile: null };
+  }
+
+  try {
+    const params = new URLSearchParams({ inc: "url-rels", fmt: "json" });
+    const json = await getMusicBrainzJson(
+      `artist/${encodeURIComponent(cleaned)}`,
+      params,
+      timeoutMs,
+      "artist relations",
+    );
+    const parsed = musicBrainzArtistDetailResponseSchema.safeParse(json);
+    if (!parsed.success) {
+      return { wikidataId: null, commonsImageFile: null };
+    }
+
+    let wikidataId: string | null = null;
+    let commonsImageFile: string | null = null;
+
+    for (const rel of parsed.data.relations) {
+      const resource = rel.url?.resource;
+      if (!resource) {
+        continue;
+      }
+      if (!wikidataId && rel.type === "wikidata") {
+        wikidataId = extractWikidataId(resource);
+      } else if (!commonsImageFile && rel.type === "image") {
+        commonsImageFile = extractWikimediaCommonsFile(resource);
+      }
+    }
+
+    return { wikidataId, commonsImageFile };
+  } catch {
+    return { wikidataId: null, commonsImageFile: null };
   }
 }
 

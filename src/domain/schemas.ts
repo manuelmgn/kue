@@ -724,6 +724,87 @@ export const wikipediaSummaryResponseSchema = z.object({
   title: z.string().optional(),
   type: z.string().optional(),
   extract: z.string().optional(),
+  thumbnail: z
+    .object({
+      source: z.string(),
+    })
+    .optional(),
+  originalimage: z
+    .object({
+      source: z.string(),
+    })
+    .optional(),
+});
+
+export const musicBrainzUrlRelationSchema = z.object({
+  type: z.string().optional(),
+  url: z
+    .object({
+      resource: z.string(),
+    })
+    .optional(),
+});
+
+export const musicBrainzArtistDetailResponseSchema = z.object({
+  id: z.string().min(1),
+  relations: z.array(musicBrainzUrlRelationSchema).default([]),
+});
+
+export const audioDbArtistItemSchema = z.object({
+  strArtist: z.string().nullable().optional(),
+  strMusicBrainzID: z.string().nullable().optional(),
+  strArtistThumb: z.string().nullable().optional(),
+  strArtistWideThumb: z.string().nullable().optional(),
+  strArtistFanart: z.string().nullable().optional(),
+});
+
+export const audioDbArtistResponseSchema = z.object({
+  artists: z.array(audioDbArtistItemSchema).nullable().optional(),
+});
+
+export const wikidataEntitySchema = z.object({
+  claims: z
+    .object({
+      P18: z
+        .array(
+          z.object({
+            mainsnak: z
+              .object({
+                datavalue: z
+                  .object({
+                    value: z.unknown(),
+                  })
+                  .optional(),
+              })
+              .optional(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
+  sitelinks: z
+    .record(
+      z.string(),
+      z.object({
+        title: z.string(),
+      }),
+    )
+    .optional(),
+});
+
+export const wikidataEntitiesResponseSchema = z.object({
+  entities: z.record(z.string(), wikidataEntitySchema).default({}),
+});
+
+export const itunesAlbumItemSchema = z.object({
+  artistName: z.string().optional(),
+  collectionName: z.string().optional(),
+  artworkUrl100: z.string().optional(),
+  artworkUrl60: z.string().optional(),
+});
+
+export const itunesAlbumSearchResponseSchema = z.object({
+  results: z.array(itunesAlbumItemSchema).default([]),
 });
 
 export const openMeteoGeocodingItemSchema = z.object({

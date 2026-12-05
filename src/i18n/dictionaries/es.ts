@@ -42,6 +42,9 @@ export const es: Dictionary = {
     retrySyncTitle: "Reintentar artistas con error de sincronización",
     retryingSync: "REINTENTANDO...",
     retrySync: (count: number) => `REINTENTAR (${count})`,
+    backfillPhotosTitle: "Buscar fotos para artistas sin imagen",
+    backfillingPhotos: "BUSCANDO FOTOS...",
+    backfillPhotos: (count: number) => `FOTOS (${count})`,
   },
   festivals: {
     title: "Festivales",

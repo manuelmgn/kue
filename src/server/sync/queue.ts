@@ -211,3 +211,18 @@ export async function retryFailedArtists(
   });
   return recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
 }
+
+/** Moves artists without a saved photo back to PENDING and re-queues them. */
+export async function requeueArtistsWithoutPhoto(
+  db: PrismaClient = getDb(),
+  queue: SyncQueue = getSyncQueue(),
+): Promise<number> {
+  await db.artist.updateMany({
+    where: {
+      imagePath: null,
+      syncStatus: { in: ["SYNCED", "FAILED"] },
+    },
+    data: { syncStatus: "PENDING", syncError: null },
+  });
+  return recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
+}

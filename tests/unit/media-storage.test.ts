@@ -11,6 +11,7 @@ import {
   getServableMediaType,
   getVercelBlobAccess,
   isVercelBlobEnabled,
+  MEDIA_DOWNLOAD_USER_AGENT,
   readMediaFile,
   resolveSafeMediaPath,
   toMediaApiUrl,
@@ -191,5 +192,31 @@ describe("server/media-storage", () => {
         mediaDir: tempDir,
       }),
     ).toBeNull();
+  });
+
+  it("sends a proper User-Agent header and accepts raster images served as octet-stream", async () => {
+    let seenUserAgent: string | null = null;
+    const fakeJpeg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]);
+    server.use(
+      http.get("https://upload.wikimedia.org/artist-photo.jpg", ({ request }) => {
+        seenUserAgent = request.headers.get("user-agent");
+        return new HttpResponse(fakeJpeg, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      }),
+    );
+
+    const savedRel = await downloadAndSaveMedia({
+      url: "https://upload.wikimedia.org/artist-photo.jpg",
+      bucket: "artists",
+      baseName: "wiki_art",
+      mediaDir: tempDir,
+    });
+
+    expect(seenUserAgent).toBe(MEDIA_DOWNLOAD_USER_AGENT);
+    expect(savedRel).toMatch(/^artists\/wiki_art-[a-f0-9]{10}\.jpg$/);
   });
 });

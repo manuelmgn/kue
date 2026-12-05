@@ -1,11 +1,10 @@
 import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { searchDeezerAlbumCover, searchDeezerArtistPhoto } from "@/server/clients/deezer";
+import { resolveAlbumCoverCandidates, resolveArtistMedia } from "@/server/clients/artist-photo";
 import {
   fetchMusicBrainzReleaseGroups,
   type NormalizedReleaseGroup,
   searchMusicBrainzArtists,
 } from "@/server/clients/musicbrainz";
-import { fetchWikipediaBio } from "@/server/clients/wikipedia";
 import { getDb } from "@/server/db";
 import { deleteMediaFile, downloadAndSaveMedia, type MediaBucket } from "@/server/media-storage";
 
@@ -19,21 +18,27 @@ interface SyncContext {
   mediaDir: string | undefined;
 }
 
-async function saveImage(
+async function saveFirstAvailableImage(
   ctx: SyncContext,
-  url: string | null | undefined,
+  urls: ReadonlyArray<string | null | undefined>,
   bucket: MediaBucket,
   baseName: string,
 ): Promise<string | null> {
-  if (!url) {
-    return null;
+  for (const url of urls) {
+    if (!url) {
+      continue;
+    }
+    const saved = await downloadAndSaveMedia({
+      url,
+      bucket,
+      baseName,
+      ...(ctx.mediaDir ? { mediaDir: ctx.mediaDir } : {}),
+    });
+    if (saved) {
+      return saved;
+    }
   }
-  return downloadAndSaveMedia({
-    url,
-    bucket,
-    baseName,
-    ...(ctx.mediaDir ? { mediaDir: ctx.mediaDir } : {}),
-  });
+  return null;
 }
 
 async function resolveIdentity(
@@ -117,8 +122,12 @@ async function syncAlbums(
       continue;
     }
 
-    const coverUrl = await searchDeezerAlbumCover(artist.name, rg.title);
-    const savedCover = await saveImage(ctx, coverUrl, "albums", album.id);
+    const coverCandidates = await resolveAlbumCoverCandidates({
+      artistName: artist.name,
+      albumTitle: rg.title,
+      releaseGroupMbid: rg.mbid,
+    });
+    const savedCover = await saveFirstAvailableImage(ctx, coverCandidates, "albums", album.id);
     if (savedCover) {
       if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
         await deleteMediaFile(savedCover, ctx.mediaDir);
@@ -168,12 +177,18 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
 
     const releaseGroups = identity.mbid ? await fetchMusicBrainzReleaseGroups(identity.mbid) : null;
 
-    const [deezerPhoto, wikiBio] = await Promise.all([
-      searchDeezerArtistPhoto(artist.name),
-      artist.bio ? Promise.resolve(artist.bio) : fetchWikipediaBio(artist.name),
-    ]);
+    const resolvedMedia = await resolveArtistMedia({
+      artistName: artist.name,
+      mbid: identity.mbid,
+      existingBio: artist.bio,
+    });
 
-    const savedPhoto = await saveImage(ctx, deezerPhoto?.imageUrl, "artists", artist.id);
+    const savedPhoto = await saveFirstAvailableImage(
+      ctx,
+      resolvedMedia.photoCandidates,
+      "artists",
+      artist.id,
+    );
     if (!(await isIdentityUnchanged(ctx, artistId, expectedMbid))) {
       await deleteMediaFile(savedPhoto, ctx.mediaDir);
       return;
@@ -182,8 +197,8 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
     const updated = await ctx.db.artist.updateMany({
       where: { id: artistId, mbid: expectedMbid },
       data: {
-        deezerId: deezerPhoto?.deezerId ?? artist.deezerId,
-        bio: wikiBio ?? artist.bio,
+        deezerId: resolvedMedia.deezerId ?? artist.deezerId,
+        bio: resolvedMedia.bio ?? artist.bio,
         imagePath: savedPhoto ?? artist.imagePath,
       },
     });

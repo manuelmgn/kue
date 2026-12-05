@@ -13,6 +13,33 @@ interface SyncStats {
   pending: number;
   syncing: number;
   failed: number;
+  missingPhotos: number;
+}
+
+interface SyncApiResponse {
+  counts?: {
+    total?: number;
+    synced?: number;
+    pending?: number;
+    syncing?: number;
+    failed?: number;
+    missingPhotos?: number;
+  };
+}
+
+function parseSyncStats(payload: SyncApiResponse): SyncStats | null {
+  const counts = payload.counts;
+  if (!counts || typeof counts.total !== "number") {
+    return null;
+  }
+  return {
+    total: counts.total,
+    done: counts.synced ?? 0,
+    pending: counts.pending ?? 0,
+    syncing: counts.syncing ?? 0,
+    failed: counts.failed ?? 0,
+    missingPhotos: counts.missingPhotos ?? 0,
+  };
 }
 
 export interface ShellUpcomingFestival {
@@ -186,9 +213,9 @@ export function AppShell({
       try {
         const res = await fetch("/api/sync", { cache: "no-store" });
         if (res.ok) {
-          const data = (await res.json()) as SyncStats;
-          if (!cancelled) {
-            setSyncStats(data);
+          const parsed = parseSyncStats((await res.json()) as SyncApiResponse);
+          if (!cancelled && parsed) {
+            setSyncStats(parsed);
           }
         }
       } catch {
@@ -223,14 +250,20 @@ export function AppShell({
     };
   }, [pathname, shouldPollSync, isAdminUser]);
 
-  const handleRetrySync = async () => {
+  const handleRetrySync = async (mode: "failed" | "missing-photos" = "failed") => {
     if (!isAdminUser) return;
     setRetryingSync(true);
     try {
-      const res = await fetch("/api/sync", { method: "POST" });
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
       if (res.ok) {
-        const data = (await res.json()) as SyncStats;
-        setSyncStats(data);
+        const parsed = parseSyncStats((await res.json()) as SyncApiResponse);
+        if (parsed) {
+          setSyncStats(parsed);
+        }
         router.refresh();
       }
     } finally {
@@ -302,7 +335,7 @@ export function AppShell({
   const showSyncStatus =
     syncStats !== null &&
     syncStats.total > 0 &&
-    (isSyncingNow || (isAdminUser && syncStats.failed > 0));
+    (isSyncingNow || (isAdminUser && (syncStats.failed > 0 || syncStats.missingPhotos > 0)));
 
   return (
     <div className="min-h-dvh w-full overflow-x-clip bg-bg text-ink wide:mx-auto wide:max-w-[1800px] wide:border-x wide:border-line">
@@ -627,10 +660,26 @@ export function AppShell({
                     type="button"
                     disabled={retryingSync}
                     title={dict.nav.retrySyncTitle}
-                    onClick={() => void handleRetrySync()}
+                    onClick={() => void handleRetrySync("failed")}
                     className="cursor-pointer border border-line bg-bg px-2 py-0.5 text-[0.62rem] text-ink transition-colors hover:border-acid hover:bg-acid hover:text-acid-ink disabled:opacity-50"
                   >
                     {retryingSync ? dict.nav.retryingSync : dict.nav.retrySync(syncStats.failed)}
+                  </button>
+                ) : null}
+                {isAdminUser &&
+                !isSyncingNow &&
+                syncStats.failed === 0 &&
+                syncStats.missingPhotos > 0 ? (
+                  <button
+                    type="button"
+                    disabled={retryingSync}
+                    title={dict.nav.backfillPhotosTitle}
+                    onClick={() => void handleRetrySync("missing-photos")}
+                    className="cursor-pointer border border-line bg-bg px-2 py-0.5 text-[0.62rem] text-ink transition-colors hover:border-acid hover:bg-acid hover:text-acid-ink disabled:opacity-50"
+                  >
+                    {retryingSync
+                      ? dict.nav.backfillingPhotos
+                      : dict.nav.backfillPhotos(syncStats.missingPhotos)}
                   </button>
                 ) : null}
               </div>

@@ -45,6 +45,9 @@ export interface Dictionary {
     retrySyncTitle: string;
     retryingSync: string;
     retrySync: (count: number) => string;
+    backfillPhotosTitle: string;
+    backfillingPhotos: string;
+    backfillPhotos: (count: number) => string;
   };
   festivals: {
     title: string;

@@ -42,6 +42,9 @@ export const gl: Dictionary = {
     retrySyncTitle: "Tentar de novo cos artistas con erro de sincronización",
     retryingSync: "TENTANDO DE NOVO...",
     retrySync: (count: number) => `TENTAR DE NOVO (${count})`,
+    backfillPhotosTitle: "Buscar fotos para artistas sen imaxe",
+    backfillingPhotos: "BUSCANDO FOTOS...",
+    backfillPhotos: (count: number) => `FOTOS (${count})`,
   },
   festivals: {
     title: "Festivais",
