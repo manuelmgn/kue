@@ -180,7 +180,7 @@ export async function listUserEditionsWithCounts(
     }
   }
 
-  // Single ANSI SQL query collapses Prisma's nested festival + _count.entries roundtrips into 1.
+  // Single ANSI SQL query reads trigger-maintained entriesCount directly (zero GROUP BY scan).
   const rows = await db.$queryRaw<UserEditionWithCountRow[]>`
     SELECT
       ed."id" AS id,
@@ -202,15 +202,10 @@ export async function listUserEditionsWithCounts(
       f."name" AS festival_name,
       f."logoPath" AS festival_logo_path,
       f."socialLinks" AS festival_social_links,
-      COALESCE(ec.cnt, 0) AS entries_count
+      ed."entriesCount" AS entries_count
     FROM "UserFestivalEdition" ufe
     INNER JOIN "FestivalEdition" ed ON ed."id" = ufe."editionId"
     INNER JOIN "Festival" f ON f."id" = ed."festivalId"
-    LEFT JOIN (
-      SELECT "editionId", COUNT(*) AS cnt
-      FROM "FestivalEntry"
-      GROUP BY "editionId"
-    ) ec ON ec."editionId" = ed."id"
     WHERE ufe."userId" = ${userId}
     ORDER BY ed."year" DESC, ed."createdAt" DESC, f."name" ASC
   `;
@@ -310,19 +305,9 @@ async function querySharedCatalogFestivals(db: PrismaClient) {
         ed."startDate" AS start_date,
         ed."endDate" AS end_date,
         ed."lineupSourceUrl" AS lineup_source_url,
-        COALESCE(ec.cnt, 0) AS entries_count,
-        COALESCE(fc.cnt, 0) AS followers_count
+        ed."entriesCount" AS entries_count,
+        ed."followersCount" AS followers_count
       FROM "FestivalEdition" ed
-      LEFT JOIN (
-        SELECT "editionId", COUNT(*) AS cnt
-        FROM "FestivalEntry"
-        GROUP BY "editionId"
-      ) ec ON ec."editionId" = ed."id"
-      LEFT JOIN (
-        SELECT "editionId", COUNT(*) AS cnt
-        FROM "UserFestivalEdition"
-        GROUP BY "editionId"
-      ) fc ON fc."editionId" = ed."id"
       ORDER BY ed."year" DESC, ed."createdAt" DESC
     `,
   ]);
@@ -465,19 +450,29 @@ export async function getEditionByBrandAndYear(
     }
   }
 
-  const edition = await db.festivalEdition.findFirst({
+  const row = await db.festivalEdition.findFirst({
     where: {
       year,
       festival: { slug: brandSlug },
     },
     select: {
       ...editionSummarySelect,
+      entriesCount: true,
       festival: { select: festivalBrandSelect },
-      _count: { select: { entries: true } },
     },
   });
 
-  if (edition && canUseRuntimeCache) {
+  if (!row) {
+    return null;
+  }
+
+  const { entriesCount, ...rest } = row;
+  const edition: EditionSummaryWithFestivalAndCount = {
+    ...rest,
+    _count: { entries: entriesCount },
+  };
+
+  if (canUseRuntimeCache) {
     scheduleRuntimeCacheSet(cacheKey, edition, {
       ttl: CATALOG_CACHE_TTL_S,
       tags: [CATALOG_CACHE_TAG, editionCacheTag(brandSlug, year)],

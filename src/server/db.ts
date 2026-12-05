@@ -41,9 +41,11 @@ function createPrismaClient(): PrismaClient {
   if (runtimeUrl.startsWith("postgresql://") || runtimeUrl.startsWith("postgres://")) {
     const pool = new Pool({
       connectionString: normalizePostgresConnectionString(runtimeUrl),
+      application_name: "kue-vercel",
       max: 10,
       idleTimeoutMillis: 5_000,
       connectionTimeoutMillis: 10_000,
+      statement_timeout: 15_000,
     });
     attachDatabasePool(pool);
     const adapter = new PrismaPg(pool);

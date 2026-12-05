@@ -246,6 +246,8 @@ model FestivalEdition {
   lastLineupSyncError   String?
   pendingLineupDiff     String?
   createdById           String?
+  entriesCount          Int            @default(0)
+  followersCount        Int            @default(0)
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
 
@@ -294,6 +296,7 @@ model FestivalEntry {
 
   @@index([editionId, day])
   @@index([editionId, sortOrder])
+  @@index([editionId, sortOrder, billingName])
 }
 
 model FestivalEntryArtist {
