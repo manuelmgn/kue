@@ -10,9 +10,11 @@ import {
   getMediaContentType,
   getServableMediaType,
   getVercelBlobAccess,
+  isExternalMediaUrl,
   isVercelBlobEnabled,
   MEDIA_DOWNLOAD_USER_AGENT,
   readMediaFile,
+  resolveExternalMediaUrl,
   resolveSafeMediaPath,
   toMediaApiUrl,
 } from "@/server/media-storage";
@@ -218,5 +220,89 @@ describe("server/media-storage", () => {
 
     expect(seenUserAgent).toBe(MEDIA_DOWNLOAD_USER_AGENT);
     expect(savedRel).toMatch(/^artists\/wiki_art-[a-f0-9]{10}\.jpg$/);
+  });
+
+  it("handles external HTTPS media URLs in toMediaApiUrl and guards local/blob path helpers", async () => {
+    const extUrl = "https://cdn-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg";
+    expect(isExternalMediaUrl(extUrl)).toBe(true);
+    expect(isExternalMediaUrl("artists/art_1-abc.webp")).toBe(false);
+    expect(toMediaApiUrl(extUrl)).toBe(extUrl);
+    expect(toMediaApiUrl("http://insecure.example.com/cover.jpg")).toBeNull();
+    expect(resolveSafeMediaPath(extUrl, tempDir)).toBeNull();
+    expect(await readMediaFile(extUrl, tempDir)).toBeNull();
+    await expect(deleteMediaFile(extUrl, tempDir)).resolves.toBeUndefined();
+  });
+
+  it("resolves reachable external HTTPS image URLs via HEAD, redirects, and GET fallback", async () => {
+    let seenMethodOnFallback: string | null = null;
+    server.use(
+      http.head("https://commons.wikimedia.org/wiki/Special:FilePath/Band.jpg", () => {
+        return new HttpResponse(null, {
+          status: 302,
+          headers: {
+            Location: "https://upload.wikimedia.org/wikipedia/commons/band.jpg",
+          },
+        });
+      }),
+      http.head("https://upload.wikimedia.org/wikipedia/commons/band.jpg", () => {
+        return new HttpResponse(null, {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        });
+      }),
+      http.head("https://cdn.example.com/no-head.webp", () => {
+        return new HttpResponse(null, { status: 405 });
+      }),
+      http.get("https://cdn.example.com/no-head.webp", ({ request }) => {
+        seenMethodOnFallback = request.method;
+        return new HttpResponse(new Uint8Array([1, 2, 3]), {
+          status: 206,
+          headers: { "Content-Type": "image/webp" },
+        });
+      }),
+      http.head("https://cdn.example.com/not-found.jpg", () => {
+        return new HttpResponse(null, { status: 404 });
+      }),
+      http.head("https://cdn.example.com/page.html", () => {
+        return new HttpResponse(null, {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      }),
+      http.head("https://cdn.example.com/icon.svg", () => {
+        return new HttpResponse(null, {
+          status: 200,
+          headers: { "Content-Type": "image/svg+xml" },
+        });
+      }),
+      http.head("http://insecure.example.com/cover.jpg", () => {
+        return new HttpResponse(null, {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg" },
+        });
+      }),
+    );
+
+    expect(
+      await resolveExternalMediaUrl({
+        url: "https://commons.wikimedia.org/wiki/Special:FilePath/Band.jpg",
+      }),
+    ).toBe("https://upload.wikimedia.org/wikipedia/commons/band.jpg");
+
+    expect(
+      await resolveExternalMediaUrl({
+        url: "https://cdn.example.com/no-head.webp",
+      }),
+    ).toBe("https://cdn.example.com/no-head.webp");
+    expect(seenMethodOnFallback).toBe("GET");
+
+    expect(
+      await resolveExternalMediaUrl({ url: "https://cdn.example.com/not-found.jpg" }),
+    ).toBeNull();
+    expect(await resolveExternalMediaUrl({ url: "https://cdn.example.com/page.html" })).toBeNull();
+    expect(await resolveExternalMediaUrl({ url: "https://cdn.example.com/icon.svg" })).toBeNull();
+    expect(
+      await resolveExternalMediaUrl({ url: "http://insecure.example.com/cover.jpg" }),
+    ).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { computeNextPhotoAttemptAt } from "@/domain/photo-retry";
 import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { resolveAlbumCoverCandidates, resolveArtistMedia } from "@/server/clients/artist-photo";
 import {
@@ -6,12 +7,21 @@ import {
   type NormalizedReleaseGroup,
   searchMusicBrainzArtists,
 } from "@/server/clients/musicbrainz";
+import { fetchWikipediaBio } from "@/server/clients/wikipedia";
 import { getDb } from "@/server/db";
-import { deleteMediaFile, downloadAndSaveMedia, type MediaBucket } from "@/server/media-storage";
+import {
+  deleteMediaFile,
+  downloadAndSaveMedia,
+  isVercelBlobEnabled,
+  type MediaBucket,
+  resolveExternalMediaUrl,
+} from "@/server/media-storage";
 
 export interface SyncArtistOptions {
   db?: PrismaClient;
   mediaDir?: string;
+  /** Search the photo even if the artist already has one / an admin uploaded it. */
+  forcePhoto?: boolean;
 }
 
 interface SyncContext {
@@ -25,16 +35,21 @@ async function saveFirstAvailableImage(
   bucket: MediaBucket,
   baseName: string,
 ): Promise<string | null> {
+  // On Vercel, keep Blob exclusively for user/admin uploads (avatars, logos, manual artist photos)
+  // and reference auto-synced CDN artwork by its validated external HTTPS URL.
+  const useExternalUrls = isVercelBlobEnabled(ctx.mediaDir);
   for (const url of urls) {
     if (!url) {
       continue;
     }
-    const saved = await downloadAndSaveMedia({
-      url,
-      bucket,
-      baseName,
-      ...(ctx.mediaDir ? { mediaDir: ctx.mediaDir } : {}),
-    });
+    const saved = useExternalUrls
+      ? await resolveExternalMediaUrl({ url })
+      : await downloadAndSaveMedia({
+          url,
+          bucket,
+          baseName,
+          ...(ctx.mediaDir ? { mediaDir: ctx.mediaDir } : {}),
+        });
     if (saved) {
       return saved;
     }
@@ -112,7 +127,13 @@ async function syncAlbums(
     if (!(await isIdentityUnchanged(ctx, artist.id, expectedMbid))) {
       return;
     }
-    const data = { title: rg.title, releaseYear: rg.releaseYear, releaseType: rg.releaseType };
+    const data = {
+      title: rg.title,
+      releaseYear: rg.releaseYear,
+      releaseType: rg.releaseType,
+      artistCredit: rg.artistCredit,
+      creditedArtistMbids: JSON.stringify(rg.creditedArtistMbids),
+    };
     const album = await ctx.db.album.upsert({
       where: { artistId_mbid: { artistId: artist.id, mbid: rg.mbid } },
       update: data,
@@ -199,21 +220,47 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
       }
     }
 
-    const resolvedMedia = await resolveArtistMedia({
-      artistName: artist.name,
-      mbid: identity.mbid,
-      existingBio: artist.bio,
-    });
-
-    const savedPhoto = await saveFirstAvailableImage(
-      ctx,
-      resolvedMedia.photoCandidates,
-      "artists",
-      artist.id,
-    );
+    // Never re-search a photo that already exists (auto or admin-uploaded) unless forced.
+    const skipPhoto = !options.forcePhoto && (artist.imageLocked || artist.imagePath !== null);
+    let resolvedMedia: { deezerId: string | null; bio: string | null; photoCandidates: string[] } =
+      {
+        deezerId: null,
+        bio: null,
+        photoCandidates: [],
+      };
+    let savedPhoto: string | null = null;
+    if (skipPhoto) {
+      if (!artist.bio) {
+        resolvedMedia.bio = await fetchWikipediaBio(artist.name);
+      }
+    } else {
+      resolvedMedia = await resolveArtistMedia({
+        artistName: artist.name,
+        mbid: identity.mbid,
+        existingBio: artist.bio,
+      });
+      savedPhoto = await saveFirstAvailableImage(
+        ctx,
+        resolvedMedia.photoCandidates,
+        "artists",
+        artist.id,
+      );
+    }
     if (!(await isIdentityUnchanged(ctx, artistId, expectedMbid))) {
       await deleteMediaFile(savedPhoto, ctx.mediaDir);
       return;
+    }
+
+    // Retry schedule: 1st miss -> next day; 2nd and later misses -> once a month.
+    let photoPolicy: Prisma.ArtistUpdateManyMutationInput = {};
+    if (savedPhoto) {
+      photoPolicy = { imageLocked: false, photoFailures: 0, photoNextAttemptAt: null };
+    } else if (!skipPhoto && artist.imagePath === null) {
+      const failures = artist.photoFailures + 1;
+      photoPolicy = {
+        photoFailures: failures,
+        photoNextAttemptAt: computeNextPhotoAttemptAt(failures, new Date()),
+      };
     }
 
     const updated = await ctx.db.artist.updateMany({
@@ -222,6 +269,7 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
         deezerId: resolvedMedia.deezerId ?? artist.deezerId,
         bio: resolvedMedia.bio ?? artist.bio,
         imagePath: savedPhoto ?? artist.imagePath,
+        ...photoPolicy,
       },
     });
     if (updated.count === 0) {

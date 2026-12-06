@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DomainError } from "@/domain/errors";
+import { isExternalMediaUrl } from "@/domain/media-url";
 import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { cleanEnvString } from "@/server/env";
 
@@ -10,7 +11,7 @@ async function loadSharp() {
   return mod.default;
 }
 
-export { toMediaApiUrl } from "@/domain/media-url";
+export { isExternalMediaUrl, toMediaApiUrl } from "@/domain/media-url";
 
 export type MediaBucket = "artists" | "albums" | "avatars" | "festivals";
 
@@ -99,7 +100,7 @@ function toNormalizedMediaKey(safeAbsolutePath: string, overrideDir?: string): s
  * Returns null if the path escapes the media root or contains invalid characters.
  */
 export function resolveSafeMediaPath(relativePath: string, overrideDir?: string): string | null {
-  if (!relativePath || relativePath.includes("\0")) {
+  if (!relativePath || relativePath.includes("\0") || isExternalMediaUrl(relativePath)) {
     return null;
   }
 
@@ -253,7 +254,7 @@ export async function deleteMediaFile(
   relativePath: string | null | undefined,
   mediaDir?: string,
 ): Promise<void> {
-  if (!relativePath) {
+  if (!relativePath || isExternalMediaUrl(relativePath)) {
     return;
   }
   const target = resolveSafeMediaPath(relativePath, mediaDir);
@@ -276,6 +277,113 @@ export interface DownloadMediaOptions {
   mediaDir?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+}
+
+export interface ResolveExternalMediaUrlOptions {
+  url: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Verifies that an external image URL is reachable and serves a raster image, following
+ * validated redirects and returning the final `https://` URL without downloading or uploading
+ * the bytes to Vercel Blob.
+ *
+ * Used for auto-synced artist photos and album covers on Vercel so external CDN artwork does
+ * not consume Vercel Blob Advanced Operations (`put()`).
+ */
+export async function resolveExternalMediaUrl(
+  options: ResolveExternalMediaUrlOptions,
+): Promise<string | null> {
+  const { url, timeoutMs = 8_000, fetchImpl = fetch } = options;
+  const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+
+  try {
+    let currentUrl = validateLineupSourceUrl(url).toString();
+    let response: Response | null = null;
+
+    for (let hop = 0; hop <= 5; hop += 1) {
+      const parsed = validateLineupSourceUrl(currentUrl);
+      let attempt = await fetchImpl(parsed.toString(), {
+        method: "HEAD",
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: "manual",
+        headers: {
+          "User-Agent": MEDIA_DOWNLOAD_USER_AGENT,
+          Accept: "image/jpeg,image/png,image/webp,image/*",
+        },
+      });
+
+      if (attempt.status === 405 || attempt.status === 501 || attempt.status === 403) {
+        void attempt.body?.cancel().catch(() => undefined);
+        attempt = await fetchImpl(parsed.toString(), {
+          method: "GET",
+          signal: AbortSignal.timeout(timeoutMs),
+          redirect: "manual",
+          headers: {
+            "User-Agent": MEDIA_DOWNLOAD_USER_AGENT,
+            Accept: "image/jpeg,image/png,image/webp,image/*",
+            Range: "bytes=0-0",
+          },
+        });
+      }
+
+      if (redirectStatuses.has(attempt.status)) {
+        const location = attempt.headers.get("location");
+        void attempt.body?.cancel().catch(() => undefined);
+        if (!location || hop === 5) {
+          return null;
+        }
+        currentUrl = validateLineupSourceUrl(new URL(location, parsed).toString()).toString();
+        continue;
+      }
+
+      response = attempt;
+      break;
+    }
+
+    if (!response) {
+      return null;
+    }
+
+    const ok = response.ok;
+    const rawContentType = response.headers.get("content-type") ?? "";
+    const status = response.status;
+    void response.body?.cancel().catch(() => undefined);
+
+    if (!ok) {
+      if (process.env.NODE_ENV !== "test" && status !== 404) {
+        console.warn(`[KUE] External media check failed: HTTP ${status} (${url})`);
+      }
+      return null;
+    }
+
+    const declaredMime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (REJECTED_MIME_PREFIXES.some((prefix) => declaredMime.startsWith(prefix))) {
+      return null;
+    }
+    if (
+      declaredMime &&
+      !declaredMime.startsWith("image/") &&
+      declaredMime !== "application/octet-stream"
+    ) {
+      return null;
+    }
+
+    const finalParsed = validateLineupSourceUrl(currentUrl);
+    if (finalParsed.protocol !== "https:") {
+      return null;
+    }
+
+    return finalParsed.toString();
+  } catch (error: unknown) {
+    if (process.env.NODE_ENV !== "test") {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[KUE] External media check failed (${url}): ${message}`);
+    }
+    return null;
+  }
 }
 
 /**
@@ -683,6 +791,103 @@ export async function processAndSaveFestivalLogo(
 
   if (previousLogoPath && previousLogoPath !== relativePath) {
     await deleteMediaFile(previousLogoPath, mediaDir);
+  }
+
+  return relativePath;
+}
+
+export const ARTIST_PHOTO_MAX_PX = 640;
+export const MAX_ARTIST_PHOTO_OUTPUT_BYTES = 400 * 1024; // 400 KB post-reencode limit
+
+export interface ProcessAndSaveArtistPhotoOptions {
+  buffer: Buffer;
+  artistId: string;
+  previousPath?: string | null | undefined;
+  mediaDir?: string | undefined;
+}
+
+/**
+ * Validates and re-encodes an admin-uploaded artist photo:
+ * raster magic-byte check (JPEG/PNG/WebP), 4 MB raw limit, pixel budget, no animation,
+ * EXIF auto-orient, max 640 px and clean WebP (no metadata). Removes the previous file.
+ */
+export async function processAndSaveArtistPhoto(
+  options: ProcessAndSaveArtistPhotoOptions,
+): Promise<string> {
+  const { buffer, artistId, previousPath, mediaDir } = options;
+
+  if (!buffer || buffer.byteLength === 0) {
+    throw new DomainError("El archivo de imagen está vacío");
+  }
+  if (buffer.byteLength > MAX_AVATAR_INPUT_BYTES) {
+    throw new DomainError("La imagen supera el tamaño máximo permitido (4 MB)");
+  }
+  if (!detectAllowedAvatarSignature(buffer)) {
+    throw new DomainError("Formato de imagen no permitido. Usa JPEG, PNG o WebP estático.");
+  }
+
+  let cleanWebp: Buffer | null = null;
+  try {
+    const sharp = await loadSharp();
+    const decoderOptions = {
+      limitInputPixels: MAX_AVATAR_PIXELS,
+      sequentialRead: true,
+      animated: false,
+      failOn: "error" as const,
+    };
+
+    const meta = await sharp(buffer, decoderOptions).metadata();
+    if ((meta.pages ?? 1) > 1) {
+      throw new DomainError("No se permiten imágenes animadas");
+    }
+    if (
+      (meta.width ?? 0) < MIN_AVATAR_DIMENSION_PX ||
+      (meta.height ?? 0) < MIN_AVATAR_DIMENSION_PX
+    ) {
+      throw new DomainError(
+        `La imagen es demasiado pequeña (mínimo ${MIN_AVATAR_DIMENSION_PX}×${MIN_AVATAR_DIMENSION_PX} px)`,
+      );
+    }
+
+    for (const quality of [82, 68, 52]) {
+      const encoded = await sharp(buffer, decoderOptions)
+        .rotate()
+        .resize(ARTIST_PHOTO_MAX_PX, ARTIST_PHOTO_MAX_PX, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .webp({ quality, effort: 4 })
+        .toBuffer();
+      cleanWebp = encoded;
+      if (encoded.byteLength <= MAX_ARTIST_PHOTO_OUTPUT_BYTES) {
+        break;
+      }
+    }
+  } catch (err: unknown) {
+    if (err instanceof DomainError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (msg.includes("pixel limit")) {
+      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
+    }
+    throw new DomainError("No se pudo procesar la imagen. Asegúrate de subir un archivo válido.");
+  }
+
+  if (
+    !cleanWebp ||
+    cleanWebp.byteLength === 0 ||
+    cleanWebp.byteLength > MAX_ARTIST_PHOTO_OUTPUT_BYTES
+  ) {
+    throw new DomainError("La imagen procesada supera el tamaño máximo permitido");
+  }
+
+  const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
+  const relativePath = `artists/${sanitizeBaseName(artistId)}-${contentHash}.webp`;
+  await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+
+  if (previousPath && previousPath !== relativePath) {
+    await deleteMediaFile(previousPath, mediaDir);
   }
 
   return relativePath;
