@@ -803,6 +803,46 @@ export interface Dictionary {
     emptyAgendaItemsTitle: string;
     emptyAgendaItemsDescription: string;
   };
+  push: {
+    sectionTitle: string;
+    sectionDescription: string;
+    statusActive: string;
+    statusInactive: string;
+    statusBlocked: string;
+    statusUnsupported: string;
+    statusIosInstallRequired: string;
+    enableAction: string;
+    enablingAction: string;
+    disableAction: string;
+    disablingAction: string;
+    sendTestAction: string;
+    sendingTestAction: string;
+    testTitle: string;
+    testBody: string;
+    testSentNotice: (count: number) => string;
+    testNoDevicesNotice: string;
+    blockedHint: string;
+    unsupportedHint: string;
+    insecureContextHint: string;
+    iosInstallTitle: string;
+    iosInstallStep1: string;
+    iosInstallStep2: string;
+    iosInstallStep3: string;
+    prefLineupLabel: string;
+    prefLineupHint: string;
+    prefSocialLabel: string;
+    prefSocialHint: string;
+    prefOn: string;
+    prefOff: string;
+    devicesTitle: (count: number) => string;
+    thisDeviceBadge: string;
+    removeDeviceAction: string;
+    bannerPrompt: string;
+    bannerAction: string;
+    bannerDismissAria: string;
+    subscribeError: string;
+    unsubscribeError: string;
+  };
 }
 
 const DICTIONARIES: Record<Locale, Dictionary> = {

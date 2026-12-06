@@ -16,6 +16,7 @@ import {
   userBadgesCacheTag,
 } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
+import { type PushDispatchItem, schedulePushDispatch } from "@/server/services/push";
 
 const SHELL_BADGES_CACHE_TTL_S = 30;
 
@@ -53,16 +54,25 @@ export async function createNotification(
     return;
   }
 
+  const normalizedPayload = params.payload ?? {};
   await db.notification.create({
     data: {
       userId: params.userId,
       type: params.type,
       actorId: params.actorId ?? null,
       editionId: params.editionId ?? null,
-      payload: serializeNotificationPayload(params.payload ?? {}),
+      payload: serializeNotificationPayload(normalizedPayload),
     },
   });
   void invalidateUserBadgesCache(params.userId);
+  schedulePushDispatch([
+    {
+      userId: params.userId,
+      type: params.type,
+      editionId: params.editionId ?? null,
+      payload: normalizedPayload,
+    },
+  ]);
 }
 
 /**
@@ -103,6 +113,7 @@ export async function notifyFestivalLineupUpdated(
   const recipientIds = edition.followers.map((f) => f.userId);
   const now = new Date();
   let notified = 0;
+  const pushItems: PushDispatchItem[] = [];
 
   await db.$transaction(async (tx) => {
     const existingUnread = await tx.notification.findMany({
@@ -149,20 +160,33 @@ export async function notifyFestivalLineupUpdated(
             createdAt: now,
           },
         });
+        pushItems.push({
+          userId: recipientId,
+          type: "FESTIVAL_LINEUP_UPDATED",
+          editionId: edition.id,
+          payload: mergedPayload,
+        });
       } else {
+        const freshPayload: NotificationPayload = {
+          festivalName: edition.festival.name,
+          festivalYear: edition.year,
+          festivalSlug: edition.slug,
+          festivalBrandSlug: edition.festival.slug,
+          addedCount: counts.addedCount,
+          updatedCount: counts.updatedCount,
+        };
         toInsert.push({
           userId: recipientId,
           type: "FESTIVAL_LINEUP_UPDATED",
           editionId: edition.id,
-          payload: serializeNotificationPayload({
-            festivalName: edition.festival.name,
-            festivalYear: edition.year,
-            festivalSlug: edition.slug,
-            festivalBrandSlug: edition.festival.slug,
-            addedCount: counts.addedCount,
-            updatedCount: counts.updatedCount,
-          }),
+          payload: serializeNotificationPayload(freshPayload),
           createdAt: now,
+        });
+        pushItems.push({
+          userId: recipientId,
+          type: "FESTIVAL_LINEUP_UPDATED",
+          editionId: edition.id,
+          payload: freshPayload,
         });
       }
       notified += 1;
@@ -172,6 +196,9 @@ export async function notifyFestivalLineupUpdated(
       await tx.notification.createMany({ data: toInsert });
     }
   });
+
+  void Promise.allSettled(recipientIds.map((uid) => invalidateUserBadgesCache(uid)));
+  schedulePushDispatch(pushItems, { db });
 
   return notified;
 }
@@ -207,12 +234,13 @@ export async function notifyFestivalMetadataUpdated(
 
   const recipientIds = edition.followers.map((f) => f.userId);
   const now = new Date();
-  const payload = serializeNotificationPayload({
+  const payloadObj: NotificationPayload = {
     festivalName: edition.festival.name,
     festivalYear: edition.year,
     festivalSlug: edition.slug,
     festivalBrandSlug: edition.festival.slug,
-  });
+  };
+  const payload = serializeNotificationPayload(payloadObj);
 
   await db.$transaction(async (tx) => {
     const existingUnread = await tx.notification.findMany({
@@ -259,6 +287,17 @@ export async function notifyFestivalMetadataUpdated(
       await tx.notification.createMany({ data: toInsert });
     }
   });
+
+  void Promise.allSettled(recipientIds.map((uid) => invalidateUserBadgesCache(uid)));
+  schedulePushDispatch(
+    recipientIds.map((uid) => ({
+      userId: uid,
+      type: "FESTIVAL_METADATA_UPDATED",
+      editionId: edition.id,
+      payload: payloadObj,
+    })),
+    { db },
+  );
 
   return recipientIds.length;
 }
@@ -329,16 +368,17 @@ export async function notifyFriendsJoinedFestival(
   }
 
   const targetIds = matchingFollowers.map((m) => m.userId);
-  const payload = serializeNotificationPayload({
+  const payloadObj: NotificationPayload = {
     actorUsername: actor.username,
     actorDisplayName: actor.displayName,
     festivalName: edition.festival.name,
     festivalYear: edition.year,
     festivalSlug: edition.slug,
     festivalBrandSlug: edition.festival.slug,
-  });
+  };
+  const payload = serializeNotificationPayload(payloadObj);
 
-  return db.$transaction(async (tx) => {
+  const createdRecipientIds = await db.$transaction(async (tx) => {
     const existingUnread = await tx.notification.findMany({
       where: {
         userId: { in: targetIds },
@@ -352,7 +392,7 @@ export async function notifyFriendsJoinedFestival(
     const alreadyNotified = new Set(existingUnread.map((n) => n.userId));
     const toCreate = targetIds.filter((uid) => !alreadyNotified.has(uid));
     if (toCreate.length === 0) {
-      return 0;
+      return [] as string[];
     }
 
     await tx.notification.createMany({
@@ -365,8 +405,23 @@ export async function notifyFriendsJoinedFestival(
       })),
     });
 
-    return toCreate.length;
+    return toCreate;
   });
+
+  if (createdRecipientIds.length > 0) {
+    void Promise.allSettled(createdRecipientIds.map((uid) => invalidateUserBadgesCache(uid)));
+    schedulePushDispatch(
+      createdRecipientIds.map((uid) => ({
+        userId: uid,
+        type: "FRIEND_JOINED_FESTIVAL",
+        editionId: edition.id,
+        payload: payloadObj,
+      })),
+      { db },
+    );
+  }
+
+  return createdRecipientIds.length;
 }
 
 export async function getUnreadNotificationCount(

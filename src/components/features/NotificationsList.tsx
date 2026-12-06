@@ -15,6 +15,12 @@ import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatShortDateTime } from "@/domain/date-format";
 import { festivalCartelPath } from "@/domain/festival-routes";
+import {
+  isIosDevice,
+  isStandalonePwa,
+  isWebPushSupported,
+  syncAppBadge,
+} from "@/domain/pwa-client";
 import { useI18n } from "@/i18n/context";
 
 interface NotificationsListProps {
@@ -40,11 +46,64 @@ export function NotificationsList({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
 
   useEffect(() => {
     setItems(initialItems);
     setUnreadCount(initialUnreadCount);
   }, [initialItems, initialUnreadCount]);
+
+  useEffect(() => {
+    syncAppBadge(unreadCount);
+  }, [unreadCount]);
+
+  useEffect(() => {
+    if (!showPageHeader || typeof window === "undefined") {
+      return;
+    }
+    try {
+      if (localStorage.getItem("kue-push-banner-dismissed") === "1") {
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    let cancelled = false;
+    const checkPushBanner = async () => {
+      if (!window.isSecureContext) return;
+      const iosUninstalled = isIosDevice() && !isStandalonePwa() && !isWebPushSupported();
+      if (iosUninstalled) {
+        if (!cancelled) setShowPushPrompt(true);
+        return;
+      }
+      if (!isWebPushSupported() || Notification.permission === "denied") {
+        return;
+      }
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = await reg?.pushManager?.getSubscription();
+        if (!cancelled && (!sub || Notification.permission !== "granted")) {
+          setShowPushPrompt(true);
+        }
+      } catch {
+        // Ignore detection failures
+      }
+    };
+    void checkPushBanner();
+    return () => {
+      cancelled = true;
+    };
+  }, [showPageHeader]);
+
+  const handleDismissPushBanner = () => {
+    setShowPushPrompt(false);
+    try {
+      localStorage.setItem("kue-push-banner-dismissed", "1");
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const handleMarkOneRead = async (id: string) => {
     const target = items.find((i) => i.id === id);
@@ -271,6 +330,28 @@ export function NotificationsList({
           );
         })}
       </div>
+
+      {showPushPrompt ? (
+        <div className="flex items-center justify-between gap-3 border-b border-line bg-surface px-3.5 py-2.5 sm:px-6">
+          <p className="min-w-0 font-mono text-[0.7rem] text-ink">{dict.push.bannerPrompt}</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/settings#push"
+              className="inline-flex border border-acid bg-acid px-2.5 py-1 font-mono text-[0.66rem] font-semibold uppercase tracking-[0.06em] text-acid-ink"
+            >
+              {dict.push.bannerAction}
+            </Link>
+            <button
+              type="button"
+              aria-label={dict.push.bannerDismissAria}
+              onClick={handleDismissPushBanner}
+              className="cursor-pointer border border-line bg-bg px-2 py-1 font-mono text-[0.66rem] text-ink-muted hover:border-ink hover:text-ink"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <p

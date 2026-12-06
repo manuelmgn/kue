@@ -874,3 +874,36 @@ export const placeCandidateSchema = z.object({
   longitude: z.number(),
 });
 export type PlaceCandidate = z.infer<typeof placeCandidateSchema>;
+
+const BASE64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
+
+export const pushSubscriptionInputSchema = z.object({
+  endpoint: z.string().trim().min(1).max(2048),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({
+    p256dh: z.string().trim().min(16).max(256).regex(BASE64URL_RE, "Clave p256dh no válida"),
+    auth: z.string().trim().min(8).max(128).regex(BASE64URL_RE, "Clave auth no válida"),
+  }),
+  locale: z.enum(["gl", "pt-PT", "es-ES"]).optional(),
+});
+export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInputSchema>;
+
+export const deletePushSubscriptionSchema = z
+  .object({
+    endpoint: z.string().trim().min(1).max(2048).optional(),
+    subscriptionId: z.string().trim().min(1).max(128).optional(),
+  })
+  .refine((val) => Boolean(val.endpoint || val.subscriptionId), {
+    error: "Debes indicar endpoint o subscriptionId",
+  });
+export type DeletePushSubscriptionInput = z.infer<typeof deletePushSubscriptionSchema>;
+
+export const updatePushPreferencesSchema = z
+  .object({
+    pushLineupUpdates: z.boolean().optional(),
+    pushSocialActivity: z.boolean().optional(),
+  })
+  .refine((val) => val.pushLineupUpdates !== undefined || val.pushSocialActivity !== undefined, {
+    error: "Debes indicar al menos una preferencia de notificaciones",
+  });
+export type UpdatePushPreferencesInput = z.infer<typeof updatePushPreferencesSchema>;

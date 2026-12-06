@@ -410,3 +410,22 @@ export interface NotificationsSnapshotDTO {
   unreadCount: number;
   items: NotificationItemDTO[];
 }
+
+export interface PushPreferencesDTO {
+  pushLineupUpdates: boolean;
+  pushSocialActivity: boolean;
+}
+
+export interface PushDeviceDTO {
+  id: string;
+  label: string;
+  locale: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PushStatusDTO {
+  vapidPublicKey: string;
+  preferences: PushPreferencesDTO;
+  devices: PushDeviceDTO[];
+}

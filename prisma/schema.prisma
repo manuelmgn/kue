@@ -72,6 +72,8 @@ model User {
   festivalsVisibility VisibilityScope @default(FRIENDS)
   ratingsVisibility   VisibilityScope @default(FRIENDS)
   notesVisibility     VisibilityScope @default(FRIENDS)
+  pushLineupUpdates   Boolean         @default(true)
+  pushSocialActivity  Boolean         @default(true)
   role                UserRole        @default(USER)
   isActive            Boolean         @default(true)
   invitedByLinkId     String?
@@ -80,6 +82,7 @@ model User {
   updatedAt           DateTime        @updatedAt
 
   sessions            Session[]
+  pushSubscriptions   PushSubscription[]
   createdInvitations  InvitationLink[]           @relation("InvitationCreator")
   invitedByLink       InvitationLink?            @relation("InvitationUsedBy", fields: [invitedByLinkId], references: [id], onDelete: SetNull)
   editions            UserFestivalEdition[]
@@ -135,6 +138,26 @@ model Session {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model PushSubscription {
+  id             String    @id @default(cuid())
+  userId         String
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  expirationTime DateTime?
+  userAgent      String?
+  locale         String    @default("es-ES")
+  failureCount   Int       @default(0)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 model AppSetting {

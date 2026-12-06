@@ -38,17 +38,20 @@ En Vercel el sistema de archivos es efímero, por lo que KUE usa **Vercel Blob**
 
 ## 4. Variables de entorno opcionales
 
-| Variable                | Obligatoria            | Descripción                                                                           |
-| ----------------------- | ---------------------- | ------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | Sí                     | Cadena directa de PostgreSQL (usada por Prisma en migraciones y fallback en runtime). |
-| `DATABASE_URL_POOLED`   | Recomendada            | Cadena pooled de PostgreSQL para runtime en Fluid Compute.                            |
-| `BLOB_READ_WRITE_TOKEN` | Sí (o `BLOB_STORE_ID`) | Credencial del store de Vercel Blob.                                                  |
-| `BLOB_ACCESS`           | No                     | `"private"` (por defecto) o `"public"`.                                               |
-| `ADMIN_USERNAME`        | Opcional               | Usuario administrador inicial (se crea si no hay usuarios en BD).                     |
-| `ADMIN_EMAIL`           | Opcional               | Email del administrador inicial.                                                      |
-| `ADMIN_PASSWORD`        | Opcional               | Contraseña del administrador inicial (mínimo 8 caracteres).                           |
-| `GEMINI_API_KEY`        | Opcional               | Clave de Gemini API para extracción automática de carteles.                           |
-| `GEMINI_MODEL`          | Opcional               | Por defecto `gemini-3.5-flash-lite`.                                                  |
+| Variable                | Obligatoria            | Descripción                                                                               |
+| ----------------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | Sí                     | Cadena directa de PostgreSQL (usada por Prisma en migraciones y fallback en runtime).     |
+| `DATABASE_URL_POOLED`   | Recomendada            | Cadena pooled de PostgreSQL para runtime en Fluid Compute.                                |
+| `BLOB_READ_WRITE_TOKEN` | Sí (o `BLOB_STORE_ID`) | Credencial del store de Vercel Blob.                                                      |
+| `BLOB_ACCESS`           | No                     | `"private"` (por defecto) o `"public"`.                                                   |
+| `ADMIN_USERNAME`        | Opcional               | Usuario administrador inicial (se crea si no hay usuarios en BD).                         |
+| `ADMIN_EMAIL`           | Opcional               | Email del administrador inicial.                                                          |
+| `ADMIN_PASSWORD`        | Opcional               | Contraseña del administrador inicial (mínimo 8 caracteres).                               |
+| `GEMINI_API_KEY`        | Opcional               | Clave de Gemini API para extracción automática de carteles.                               |
+| `GEMINI_MODEL`          | Opcional               | Por defecto `gemini-3.5-flash-lite`.                                                      |
+| `VAPID_PUBLIC_KEY`      | Opcional (recomendada) | Clave pública VAPID para notificaciones Web Push en Android e iOS (`npm run push:vapid`). |
+| `VAPID_PRIVATE_KEY`     | Opcional (recomendada) | Clave privada VAPID para firmar envíos Web Push.                                          |
+| `VAPID_SUBJECT`         | Opcional               | Identificador `mailto:` o `https:` para VAPID (por defecto `mailto:admin@kue.app`).       |
 
 ## 5. Verificación tras el despliegue
 

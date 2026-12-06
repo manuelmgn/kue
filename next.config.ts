@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   ...(process.env.VERCEL ? {} : { output: "standalone" }),
   reactCompiler: true,
-  serverExternalPackages: ["better-sqlite3", "pg", "sharp"],
+  serverExternalPackages: ["better-sqlite3", "pg", "sharp", "web-push"],
   experimental: {
     staleTimes: {
       dynamic: 60,

@@ -872,4 +872,52 @@ export const es: Dictionary = {
     emptyAgendaItemsDescription:
       "Añade conciertos desde el selector superior o regenera la agenda según las notas del grupo.",
   },
+  push: {
+    sectionTitle: "Notificaciones push",
+    sectionDescription:
+      "Recibe avisos en tu móvil Android o iPhone cuando cambie un cartel o un amigo interactúe contigo.",
+    statusActive: "ACTIVADAS EN ESTE DISPOSITIVO",
+    statusInactive: "DESACTIVADAS EN ESTE DISPOSITIVO",
+    statusBlocked: "BLOQUEADAS EN EL NAVEGADOR",
+    statusUnsupported: "NO COMPATIBLE",
+    statusIosInstallRequired: "REQUIERE INSTALAR EN PANTALLA DE INICIO",
+    enableAction: "Activar notificaciones",
+    enablingAction: "Activando...",
+    disableAction: "Desactivar en este dispositivo",
+    disablingAction: "Desactivando...",
+    sendTestAction: "Enviar prueba",
+    sendingTestAction: "Enviando...",
+    testTitle: "KUE · Prueba de notificación",
+    testBody: "Las notificaciones push están configuradas correctamente en este dispositivo.",
+    testSentNotice: (count: number) =>
+      count === 1
+        ? "Notificación de prueba enviada a 1 dispositivo."
+        : `Notificación de prueba enviada a ${count} dispositivos.`,
+    testNoDevicesNotice: "No hay ningún dispositivo suscrito para recibir la prueba.",
+    blockedHint:
+      "Has bloqueado las notificaciones para KUE. Actívalas en los ajustes de tu navegador o del sistema y recarga la página.",
+    unsupportedHint:
+      "Este navegador no admite notificaciones Web Push. Usa Chrome/Edge/Firefox en Android o Safari en iOS 16.4+.",
+    insecureContextHint:
+      "Las notificaciones push requieren una conexión segura HTTPS (o localhost en desarrollo).",
+    iosInstallTitle: "Cómo activar notificaciones en iPhone / iPad",
+    iosInstallStep1: "1. Pulsa el botón Compartir en Safari.",
+    iosInstallStep2: "2. Selecciona «Añadir a pantalla de inicio».",
+    iosInstallStep3: "3. Abre KUE desde el icono de tu pantalla de inicio y vuelve a Ajustes.",
+    prefLineupLabel: "Carteles y festivales",
+    prefLineupHint: "Nuevos artistas, cambios de horarios y actualizaciones de fechas o ubicación.",
+    prefSocialLabel: "Actividad social",
+    prefSocialHint: "Solicitudes de amistad, aceptaciones y amigos que se unen a tus festivales.",
+    prefOn: "Activado",
+    prefOff: "Silenciado",
+    devicesTitle: (count: number) =>
+      count === 1 ? "1 dispositivo vinculado" : `${count} dispositivos vinculados`,
+    thisDeviceBadge: "ESTE DISPOSITIVO",
+    removeDeviceAction: "Quitar",
+    bannerPrompt: "Activa las notificaciones push para recibir avisos al instante en tu móvil.",
+    bannerAction: "Configurar →",
+    bannerDismissAria: "Ocultar aviso de notificaciones push",
+    subscribeError: "No se pudo activar las notificaciones push en este dispositivo.",
+    unsubscribeError: "No se pudo desactivar las notificaciones push.",
+  },
 };

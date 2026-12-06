@@ -58,6 +58,16 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((value) => (value === undefined ? undefined : value === "true")),
+  VAPID_PUBLIC_KEY: z.string().trim().min(1).optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().min(1).optional(),
+  VAPID_SUBJECT: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value.startsWith("mailto:") || value.startsWith("https://"),
+      "VAPID_SUBJECT debe empezar por mailto: o https://",
+    )
+    .optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -84,6 +94,9 @@ export function getEnv(): Env {
     ADMIN_EMAIL: cleanEnvString(process.env.ADMIN_EMAIL),
     ADMIN_PASSWORD: cleanEnvString(process.env.ADMIN_PASSWORD),
     COOKIE_SECURE: cleanEnvString(process.env.COOKIE_SECURE)?.toLowerCase(),
+    VAPID_PUBLIC_KEY: cleanEnvString(process.env.VAPID_PUBLIC_KEY),
+    VAPID_PRIVATE_KEY: cleanEnvString(process.env.VAPID_PRIVATE_KEY),
+    VAPID_SUBJECT: cleanEnvString(process.env.VAPID_SUBJECT),
   });
 
   if (!parsed.success) {

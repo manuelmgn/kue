@@ -1,4 +1,4 @@
-const CACHE_NAME = "kue-shell-v9";
+const CACHE_NAME = "kue-shell-v10";
 const MEDIA_CACHE_NAME = "kue-media-v1";
 const STATIC_SHELL_URLS = [
   "/manifest.webmanifest",
@@ -8,6 +8,7 @@ const STATIC_SHELL_URLS = [
   "/icons/icon-192.png?v=2",
   "/icons/icon-512.png?v=2",
   "/icons/icon-maskable-512.png?v=2",
+  "/icons/badge-96.png?v=2",
 ];
 
 self.addEventListener("install", (event) => {
@@ -58,7 +59,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith("/editar") ||
     url.pathname.endsWith("/comparativa") ||
     url.pathname.startsWith("/api/profile/") ||
-    url.pathname.startsWith("/api/notifications")
+    url.pathname.startsWith("/api/notifications") ||
+    url.pathname.startsWith("/api/push")
   ) {
     return;
   }
@@ -137,4 +139,157 @@ self.addEventListener("fetch", (event) => {
       ),
     );
   }
+});
+
+function sanitizeNotificationUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.startsWith("/") || rawUrl.startsWith("//")) {
+    return "/notifications";
+  }
+  return rawUrl;
+}
+
+self.addEventListener("push", (event) => {
+  let data = {
+    title: "KUE",
+    body: "",
+    url: "/notifications",
+    tag: "kue-notification",
+    icon: "/icons/icon-192.png?v=2",
+    badge: "/icons/badge-96.png?v=2",
+    badgeCount: undefined,
+    type: "NOTIFICATION",
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") {
+        data = { ...data, ...parsed };
+      }
+    } catch {
+      const text = event.data.text();
+      if (text) {
+        data.body = text;
+      }
+    }
+  }
+
+  const targetUrl = sanitizeNotificationUrl(data.url);
+  const showPromise = self.registration.showNotification(data.title || "KUE", {
+    body: data.body || "",
+    icon: data.icon || "/icons/icon-192.png?v=2",
+    badge: data.badge || "/icons/badge-96.png?v=2",
+    tag: data.tag || "kue-notification",
+    renotify: true,
+    data: {
+      url: targetUrl,
+      type: data.type || "NOTIFICATION",
+    },
+  });
+
+  const badgePromise =
+    typeof data.badgeCount === "number" &&
+    data.badgeCount >= 0 &&
+    typeof self.navigator !== "undefined" &&
+    typeof self.navigator.setAppBadge === "function"
+      ? data.badgeCount > 0
+        ? self.navigator.setAppBadge(data.badgeCount).catch(() => undefined)
+        : typeof self.navigator.clearAppBadge === "function"
+          ? self.navigator.clearAppBadge().catch(() => undefined)
+          : Promise.resolve()
+      : Promise.resolve();
+
+  event.waitUntil(Promise.all([showPromise, badgePromise]));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = sanitizeNotificationUrl(event.notification.data?.url);
+  const absoluteTarget = new URL(targetUrl, self.location.origin).href;
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then(async (clientList) => {
+        for (const client of clientList) {
+          if (new URL(client.url).origin !== self.location.origin) {
+            continue;
+          }
+          if ("focus" in client) {
+            await client.focus();
+          }
+          try {
+            client.postMessage({ type: "KUE_NAVIGATE", url: targetUrl });
+            return;
+          } catch {
+            if ("navigate" in client) {
+              await client.navigate(absoluteTarget);
+              return;
+            }
+          }
+        }
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(absoluteTarget);
+        }
+      }),
+  );
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let applicationServerKey = event.oldSubscription?.options?.applicationServerKey ?? null;
+        if (!applicationServerKey) {
+          const statusRes = await fetch("/api/push/subscription", {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (!statusRes.ok) {
+            return;
+          }
+          const status = await statusRes.json();
+          if (typeof status?.vapidPublicKey === "string" && status.vapidPublicKey.length > 0) {
+            const padding = "=".repeat((4 - (status.vapidPublicKey.length % 4)) % 4);
+            const base64 = (status.vapidPublicKey + padding).replace(/-/g, "+").replace(/_/g, "/");
+            const raw = atob(base64);
+            const key = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i += 1) {
+              key[i] = raw.charCodeAt(i);
+            }
+            applicationServerKey = key;
+          }
+        }
+
+        if (!applicationServerKey) {
+          return;
+        }
+
+        const newSub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+        const json = newSub.toJSON();
+        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+          return;
+        }
+
+        await fetch("/api/push/subscription", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint: json.endpoint,
+            expirationTime: json.expirationTime ?? null,
+            keys: {
+              p256dh: json.keys.p256dh,
+              auth: json.keys.auth,
+            },
+          }),
+        });
+      } catch {
+        // Ignore silent renewal failures; the UI will re-sync on next visit
+      }
+    })(),
+  );
 });

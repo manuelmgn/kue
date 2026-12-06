@@ -5,14 +5,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { changePasswordAction, logoutAction } from "@/actions/auth-actions";
 import { updatePrivacyAction } from "@/actions/social-actions";
+import { PushNotificationsSettings } from "@/components/features/PushNotificationsSettings";
 import type {
   AuthUserDTO,
+  PushStatusDTO,
   UserPrivacySettingsDTO,
   UserProfileSummaryDTO,
 } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { unsubscribeCurrentDevicePush } from "@/domain/pwa-client";
 import type { VisibilityScope } from "@/domain/schemas";
 import type { Locale } from "@/i18n/config";
 import { useI18n } from "@/i18n/context";
@@ -23,6 +26,7 @@ interface SettingsViewProps {
   currentUser: AuthUserDTO;
   initialProfile?: UserProfileSummaryDTO;
   initialPrivacy?: UserPrivacySettingsDTO;
+  initialPushStatus?: PushStatusDTO;
   unreadNotificationsCount?: number;
   appVersion?: string;
 }
@@ -81,6 +85,7 @@ export function SettingsView({
   currentUser,
   initialProfile,
   initialPrivacy,
+  initialPushStatus,
   unreadNotificationsCount = 0,
   appVersion,
 }: SettingsViewProps) {
@@ -201,6 +206,7 @@ export function SettingsView({
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
+      await unsubscribeCurrentDevicePush();
       if (typeof caches !== "undefined") {
         const keys = await caches.keys().catch(() => []);
         await Promise.all(keys.map((key) => caches.delete(key).catch(() => false)));
@@ -481,6 +487,9 @@ export function SettingsView({
           </p>
         ) : null}
       </section>
+
+      {/* Push Notifications Section */}
+      {initialPushStatus ? <PushNotificationsSettings initialStatus={initialPushStatus} /> : null}
 
       {/* Privacy Section */}
       <section
