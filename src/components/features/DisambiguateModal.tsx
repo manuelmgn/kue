@@ -12,7 +12,7 @@ interface DisambiguateModalProps {
   onClose: () => void;
   artistId: string;
   artistName: string;
-  onDisambiguated: () => void;
+  onDisambiguated: () => void | Promise<void>;
 }
 
 async function fetchCandidates(
@@ -122,13 +122,13 @@ export function DisambiguateModal({
       const res = await disambiguateArtistAction({
         artistId,
         mbid: candidate.id,
-        country: candidate.country ?? null,
+        country: candidate.country || null,
       });
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      onDisambiguated();
+      await onDisambiguated();
       onClose();
     } catch {
       setError(dict.disambiguate.connectionError);

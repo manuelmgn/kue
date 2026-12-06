@@ -271,4 +271,55 @@ describe("server/clients/artist-photo (multi-source Vercel-safe detection)", () 
       "https://is1-ssl.mzstatic.com/image/thumb/Music/solo/600x600bb.jpg",
     ]);
   });
+
+  it("prioritizes MBID-grounded photo & bio over name-only homonym matches when preferMbidMedia is true", async () => {
+    server.use(
+      http.get("https://www.theaudiodb.com/api/v1/json/123/artist-mb.php", () =>
+        HttpResponse.json({ artists: null }),
+      ),
+      http.get("https://musicbrainz.org/ws/2/artist/:mbid", () =>
+        HttpResponse.json({
+          id: "mbid-helen-us",
+          relations: [
+            { type: "wikidata", url: { resource: "https://www.wikidata.org/wiki/Q20979268" } },
+          ],
+        }),
+      ),
+      http.get("https://www.wikidata.org/w/api.php", () =>
+        HttpResponse.json({
+          entities: {
+            Q20979268: {
+              claims: {
+                P18: [{ mainsnak: { datavalue: { value: "Helen_shoegaze_band.jpg" } } }],
+              },
+              sitelinks: {
+                enwiki: { title: "Helen (American band)" },
+              },
+            },
+          },
+        }),
+      ),
+      http.get("https://en.wikipedia.org/api/rest_v1/page/summary/:title", ({ params }) => {
+        if (params.title === "Helen (American band)") {
+          return HttpResponse.json({
+            title: "Helen (American band)",
+            type: "standard",
+            extract: "Helen is an American shoegaze band led by Liz Harris.",
+          });
+        }
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+
+    const media = await resolveArtistMedia({
+      artistName: "Helen",
+      mbid: "mbid-helen-us",
+      preferMbidMedia: true,
+    });
+
+    expect(media.photoCandidates).toEqual([
+      "https://commons.wikimedia.org/wiki/Special:FilePath/Helen_shoegaze_band.jpg?width=600",
+    ]);
+    expect(media.bio).toContain("Liz Harris");
+  });
 });

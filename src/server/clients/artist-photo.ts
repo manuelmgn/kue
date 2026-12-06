@@ -82,6 +82,7 @@ function extractAudioDbUrls(item: {
 export async function searchTheAudioDbArtistPhoto(options: {
   artistName: string;
   mbid?: string | null | undefined;
+  mbidOnly?: boolean;
   timeoutMs?: number;
 }): Promise<string[]> {
   const timeoutMs = options.timeoutMs ?? 8_000;
@@ -100,6 +101,10 @@ export async function searchTheAudioDbArtistPhoto(options: {
         return urls;
       }
     }
+  }
+
+  if (options.mbidOnly) {
+    return [];
   }
 
   const trimmedName = options.artistName.trim();
@@ -262,6 +267,12 @@ export interface ResolveArtistMediaOptions {
   artistName: string;
   mbid?: string | null | undefined;
   existingBio?: string | null | undefined;
+  /**
+   * When true (e.g. after manual disambiguation), prioritize MBID-grounded sources
+   * (TheAudioDB by MBID, MusicBrainz url-rels -> Commons/Wikidata P18 & sitelinks)
+   * before falling back to name-only searches that can match the wrong homonym.
+   */
+  preferMbidMedia?: boolean;
   timeoutMs?: number;
 }
 
@@ -283,6 +294,82 @@ export async function resolveArtistMedia(
 ): Promise<ResolvedArtistMedia> {
   const timeoutMs = options.timeoutMs ?? 8_000;
   const photoCandidates: string[] = [];
+
+  if (options.preferMbidMedia && options.mbid) {
+    const [mbidAudioDbUrls, relations] = await Promise.all([
+      searchTheAudioDbArtistPhoto({
+        artistName: options.artistName,
+        mbid: options.mbid,
+        mbidOnly: true,
+        timeoutMs,
+      }),
+      fetchMusicBrainzArtistRelations(options.mbid, timeoutMs),
+    ]);
+
+    for (const url of mbidAudioDbUrls) {
+      pushUniqueUrl(photoCandidates, url);
+    }
+    if (relations.commonsImageFile) {
+      pushUniqueUrl(photoCandidates, toWikimediaFilePathUrl(relations.commonsImageFile));
+    }
+
+    let bio = options.existingBio ?? null;
+    if (relations.wikidataId) {
+      const wikidata = await fetchWikidataArtistMedia(relations.wikidataId, timeoutMs);
+      pushUniqueUrl(photoCandidates, wikidata.imageUrl);
+
+      if (wikidata.sitelinks.en || wikidata.sitelinks.es) {
+        const sitelinkWiki = await fetchWikipediaArtistInfo(options.artistName, {
+          timeoutMs,
+          preferredTitles: wikidata.sitelinks,
+          includeSpanishFallback: Boolean(wikidata.sitelinks.es),
+        });
+        pushUniqueUrl(photoCandidates, sitelinkWiki.imageUrl);
+        bio = bio ?? sitelinkWiki.bio;
+      }
+    }
+
+    let deezerId: string | null = null;
+    if (photoCandidates.length === 0) {
+      const [deezerPhoto, nameAudioDbUrls, wikiInfo] = await Promise.all([
+        searchDeezerArtistPhoto(options.artistName, timeoutMs),
+        searchTheAudioDbArtistPhoto({
+          artistName: options.artistName,
+          timeoutMs,
+        }),
+        !bio
+          ? fetchWikipediaArtistInfo(options.artistName, {
+              timeoutMs,
+              includeSpanishFallback: true,
+            })
+          : Promise.resolve({ bio: null, imageUrl: null }),
+      ]);
+      deezerId = deezerPhoto?.deezerId ?? null;
+      pushUniqueUrl(photoCandidates, deezerPhoto?.imageUrl);
+      for (const url of nameAudioDbUrls) {
+        pushUniqueUrl(photoCandidates, url);
+      }
+      pushUniqueUrl(photoCandidates, wikiInfo.imageUrl);
+      bio = bio ?? wikiInfo.bio;
+
+      if (photoCandidates.length === 0) {
+        const itunesArt = await searchItunesArtistArtwork(options.artistName, timeoutMs);
+        pushUniqueUrl(photoCandidates, itunesArt);
+      }
+    } else if (!bio) {
+      const wikiInfo = await fetchWikipediaArtistInfo(options.artistName, {
+        timeoutMs,
+        includeSpanishFallback: true,
+      });
+      bio = wikiInfo.bio;
+    }
+
+    return {
+      deezerId,
+      bio: bio ?? null,
+      photoCandidates,
+    };
+  }
 
   const [deezerPhoto, audioDbUrls, wikiInfo] = await Promise.all([
     searchDeezerArtistPhoto(options.artistName, timeoutMs),

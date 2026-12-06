@@ -4,6 +4,7 @@ import {
   isPhotoRefreshDue,
 } from "@/domain/photo-retry";
 import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { artistCacheTag, invalidateCatalogCache } from "@/server/cache/runtime-cache";
 import { resolveAlbumCoverCandidates, resolveArtistMedia } from "@/server/clients/artist-photo";
 import {
   ExternalApiError,
@@ -26,6 +27,8 @@ export interface SyncArtistOptions {
   mediaDir?: string;
   /** Search the photo even if the artist already has one / an admin uploaded it. */
   forcePhoto?: boolean;
+  /** Prioritize MBID-grounded photo/bio sources over name-only searches (e.g. after disambiguation). */
+  preferMbidMedia?: boolean;
 }
 
 interface SyncContext {
@@ -247,6 +250,7 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
         artistName: artist.name,
         mbid: identity.mbid,
         existingBio: artist.bio,
+        ...(options.preferMbidMedia ? { preferMbidMedia: true } : {}),
       });
       savedPhoto = await saveFirstAvailableImage(
         ctx,
@@ -326,6 +330,9 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
           }
         : { syncStatus: "SYNCED", syncError: null, syncedAt: new Date() },
     });
+    if (!options.db) {
+      await invalidateCatalogCache([artistCacheTag(artistId)]);
+    }
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error desconocido al sincronizar";
     await ctx.db.artist
@@ -334,6 +341,9 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
         data: { syncStatus: "FAILED", syncError: message.slice(0, 500) },
       })
       .catch(() => undefined);
+    if (!options.db) {
+      await invalidateCatalogCache([artistCacheTag(artistId)]).catch(() => undefined);
+    }
     throw error;
   }
 }

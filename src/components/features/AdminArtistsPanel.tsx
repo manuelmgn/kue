@@ -141,19 +141,44 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     };
   }, [mergeQuery, expandedId]);
 
-  const replaceArtistInList = (updated: AdminArtistRowDTO) => {
+  const replaceArtistInList = useCallback((updated: AdminArtistRowDTO) => {
     setData((prev) => ({
       ...prev,
       items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
     }));
-  };
+  }, []);
 
-  const refreshSingleArtist = async (artistId: string) => {
-    const res = await adminGetArtistRowAction(artistId);
-    if (res.ok && res.data) {
-      replaceArtistInList(res.data);
-    }
-  };
+  const refreshSingleArtist = useCallback(
+    async (artistId: string) => {
+      const res = await adminGetArtistRowAction(artistId);
+      if (res.ok && res.data) {
+        replaceArtistInList(res.data);
+        if (expandedId === artistId) {
+          setEditName(res.data.name);
+          setEditCountry(res.data.country ?? "");
+        }
+      }
+    },
+    [expandedId, replaceArtistInList],
+  );
+
+  // Poll visible artists that are currently PENDING or SYNCING so background syncs reflect live.
+  const activeSyncIdsKey = data.items
+    .filter((item) => item.syncStatus === "PENDING" || item.syncStatus === "SYNCING")
+    .slice(0, 5)
+    .map((item) => item.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!activeSyncIdsKey) return;
+    const ids = activeSyncIdsKey.split(",").filter(Boolean);
+    const timer = setInterval(() => {
+      for (const id of ids) {
+        void refreshSingleArtist(id);
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [activeSyncIdsKey, refreshSingleArtist]);
 
   const openManage = (artist: AdminArtistRowDTO) => {
     setError(null);
@@ -943,10 +968,10 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
           onClose={() => setDisambigArtist(null)}
           artistId={disambigArtist.id}
           artistName={disambigArtist.name}
-          onDisambiguated={() => {
+          onDisambiguated={async () => {
             const id = disambigArtist.id;
             setNotice(t.reidentifiedNotice);
-            void refreshSingleArtist(id);
+            await refreshSingleArtist(id);
             router.refresh();
           }}
         />

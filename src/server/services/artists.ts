@@ -58,6 +58,7 @@ import { getDb } from "@/server/db";
 import { deleteMediaFile, processAndSaveArtistPhoto } from "@/server/media-storage";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
+import { syncArtist } from "@/server/sync/sync-artist";
 
 const ARTIST_DETAIL_CACHE_TTL_S = 60;
 
@@ -709,11 +710,19 @@ export async function updateAlbumCustomUrl(
  */
 export async function disambiguateArtist(
   rawInput: DisambiguateArtistInput,
-  options: { db?: PrismaClient; queue?: SyncQueue; enqueueSync?: boolean; mediaDir?: string } = {},
+  options: {
+    db?: PrismaClient;
+    queue?: SyncQueue;
+    enqueueSync?: boolean;
+    syncImmediately?: boolean;
+    mediaDir?: string;
+  } = {},
 ) {
   const input = disambiguateArtistSchema.parse(rawInput);
   const db = options.db ?? getDb();
   const shouldEnqueue = options.enqueueSync ?? true;
+  const shouldSyncImmediately =
+    (options.syncImmediately ?? false) && process.env.KUE_SYNC_DISABLED !== "1";
 
   const { updated, staleMediaPaths } = await db.$transaction(async (tx) => {
     const existing = await tx.artist.findUnique({
@@ -780,13 +789,33 @@ export async function disambiguateArtist(
     await Promise.all(staleMediaPaths.map((p) => deleteMediaFile(p, options.mediaDir)));
   }
 
-  if (shouldEnqueue) {
+  let finalArtist = updated;
+
+  if (shouldSyncImmediately) {
+    try {
+      await syncArtist(updated.id, {
+        db,
+        ...(options.mediaDir ? { mediaDir: options.mediaDir } : {}),
+        forcePhoto: true,
+        preferMbidMedia: true,
+      });
+      const refreshed = await db.artist.findUnique({ where: { id: updated.id } });
+      if (refreshed) {
+        finalArtist = refreshed;
+      }
+    } catch {
+      if (shouldEnqueue) {
+        const queue = options.queue ?? getSyncQueue();
+        queue.enqueue(updated.id, { rerunIfActive: true, forcePhoto: true });
+      }
+    }
+  } else if (shouldEnqueue) {
     const queue = options.queue ?? getSyncQueue();
-    queue.enqueue(updated.id, { rerunIfActive: true });
+    queue.enqueue(updated.id, { rerunIfActive: true, forcePhoto: true });
   }
 
   await invalidateCatalogCache([artistCacheTag(input.artistId)]);
-  return updated;
+  return finalArtist;
 }
 
 interface ArtistPhotoServiceOptions {

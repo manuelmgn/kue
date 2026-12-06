@@ -104,7 +104,7 @@ export async function disambiguateArtistAction(
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     await requireActionAdmin();
-    const updated = await disambiguateArtist(input);
+    const updated = await disambiguateArtist(input, { syncImmediately: true });
     revalidateArtistViews();
     return {
       id: updated.id,
