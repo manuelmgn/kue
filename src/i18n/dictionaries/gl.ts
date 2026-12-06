@@ -276,8 +276,7 @@ export const gl: Dictionary = {
     friendStudioBadge: (rating: number) => `ESTUDIO ${rating}/5`,
     artistGlobalShort: (rating: number) => `ARTISTA ${rating}/5`,
     artistRatingGlobal: "Valoración xeral do artista",
-    artistRatingGlobalHint:
-      "Independente deste festival · gárdase para o artista en toda a app",
+    artistRatingGlobalHint: "Independente deste festival · gárdase para o artista en toda a app",
     jointBadge: "ACTUACIÓN CONXUNTA",
     preBadge: (rating: number) => `GANAS ${rating}/5`,
     entrySectionTitle: "GANAS DE VER ESTA ACTUACIÓN",
