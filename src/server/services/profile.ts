@@ -10,6 +10,7 @@ import type {
 } from "@/components/features/types";
 import { normalizeUsername } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
+import { normalizeLegacyEntryState } from "@/domain/rating";
 import {
   type UpdatePrivacyInput,
   type UpdateProfileInput,
@@ -323,7 +324,8 @@ async function collectPostsForAuthors(
           where: {
             userId: { in: liveReviewAuthorIds },
             OR: [
-              { preRating: { not: null }, status: { not: "DISCARDED" } },
+              { preRating: { not: null } },
+              { status: "DISCARDED" },
               { liveRating: { not: null } },
             ],
           },
@@ -484,7 +486,8 @@ async function collectPostsForAuthors(
       stage: canSeeFestivals ? state.entry.stage : null,
     };
 
-    if (canSeeRatings && state.preRating !== null && state.status !== "DISCARDED") {
+    const normalizedState = normalizeLegacyEntryState(state.status, state.preRating);
+    if (canSeeRatings && normalizedState.preRating !== null) {
       posts.push({
         id: `pre:${state.userId}:${state.entryId}`,
         kind: "ENTRY_PRE_REVIEW",
@@ -493,7 +496,7 @@ async function collectPostsForAuthors(
         artist: artistDTO,
         festival: festivalDTO,
         entry: entryDTO,
-        rating: state.preRating,
+        rating: normalizedState.preRating,
         notes: null,
       });
     }
@@ -822,10 +825,9 @@ export async function getSocialInsights(
           where: {
             userId: { in: ratingFriendlyIds },
             entryId: { in: targetEntryIds },
-            preRating: { not: null },
-            status: { not: "DISCARDED" },
+            OR: [{ preRating: { not: null } }, { status: "DISCARDED" }],
           },
-          select: { userId: true, entryId: true, preRating: true },
+          select: { userId: true, entryId: true, preRating: true, status: true },
         })
       : Promise.resolve([]),
   ]);
@@ -848,17 +850,21 @@ export async function getSocialInsights(
 
     for (const entryId of editionEntryIds) {
       const myState = myStateByEntry.get(entryId);
-      if (myState && myState.preRating !== null && myState.status !== "DISCARDED") {
-        scores.push(myState.preRating);
+      if (myState) {
+        const normalized = normalizeLegacyEntryState(myState.status, myState.preRating);
+        if (normalized.preRating !== null) {
+          scores.push(normalized.preRating);
+        }
       }
     }
     for (const fr of friendEntryStates) {
+      const normalized = normalizeLegacyEntryState(fr.status, fr.preRating);
       if (
-        fr.preRating !== null &&
+        normalized.preRating !== null &&
         participantIds.has(fr.userId) &&
         editionEntryIds.has(fr.entryId)
       ) {
-        scores.push(fr.preRating);
+        scores.push(normalized.preRating);
       }
     }
 
@@ -884,18 +890,19 @@ export async function getSocialInsights(
   // 2. Radar Picks (performances friends want to see that the viewer still has PENDING/LISTENING)
   const backersByEntry = new Map<string, Array<{ username: string; rating: number }>>();
   for (const fr of friendEntryStates) {
-    if (fr.preRating === null || fr.preRating < 4) continue;
+    const normalizedFriend = normalizeLegacyEntryState(fr.status, fr.preRating);
+    if (normalizedFriend.preRating === null || normalizedFriend.preRating < 4) continue;
     const friend = friendById.get(fr.userId);
     if (!friend) continue;
     const myState = myStateByEntry.get(fr.entryId);
-    if (
-      myState &&
-      (myState.preRating !== null || myState.status === "RATED" || myState.status === "DISCARDED")
-    ) {
-      continue;
+    if (myState) {
+      const normalizedMine = normalizeLegacyEntryState(myState.status, myState.preRating);
+      if (normalizedMine.preRating !== null || normalizedMine.status === "RATED") {
+        continue;
+      }
     }
     const list = backersByEntry.get(fr.entryId) ?? [];
-    list.push({ username: friend.username, rating: fr.preRating });
+    list.push({ username: friend.username, rating: normalizedFriend.preRating });
     backersByEntry.set(fr.entryId, list);
   }
 

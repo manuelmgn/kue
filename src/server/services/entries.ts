@@ -4,10 +4,12 @@ import { DomainError, ForbiddenError } from "@/domain/errors";
 import {
   type EntryFilterCriteria,
   matchesEntryFilters,
+  normalizeLegacyEntryState,
   partitionEntryDiscography,
   resolveStatusOnRating,
 } from "@/domain/rating";
 import {
+  type ArtistStatus,
   type DeleteEntryInput,
   deleteEntrySchema,
   type UpdateEntryArtistsInput,
@@ -21,7 +23,11 @@ import {
   updateEntryScheduleSchema,
   updateEntryStatusSchema,
 } from "@/domain/schemas";
-import type { ArtistStatus, PrismaClient, SyncStatus } from "@/generated/prisma/client";
+import type {
+  ArtistStatus as PrismaArtistStatus,
+  PrismaClient,
+  SyncStatus,
+} from "@/generated/prisma/client";
 import {
   CATALOG_CACHE_TAG,
   invalidateCatalogCache,
@@ -45,7 +51,7 @@ interface FlatLineupRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
-  entry_status: ArtistStatus | null;
+  entry_status: PrismaArtistStatus | null;
   pre_rating: number | null;
   pre_notes: string | null;
   live_rating: number | null;
@@ -141,6 +147,10 @@ export async function listFestivalEntries(
     for (const row of rows) {
       let entry = entryMap.get(row.entry_id);
       if (!entry) {
+        const normalizedState = normalizeLegacyEntryState(
+          row.entry_status,
+          row.pre_rating !== null ? Number(row.pre_rating) : null,
+        );
         entry = {
           id: row.entry_id,
           editionId: row.edition_id,
@@ -149,8 +159,8 @@ export async function listFestivalEntries(
           day: row.day,
           stage: row.stage,
           setTime: row.set_time,
-          status: row.entry_status ?? "PENDING",
-          preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
+          status: normalizedState.status,
+          preRating: normalizedState.preRating,
           preNotes: row.pre_notes ?? "",
           liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
           liveNotes: row.live_notes ?? "",
@@ -231,7 +241,8 @@ export async function updateEntryPreRating(
     select: { status: true },
   });
 
-  const nextStatus = resolveStatusOnRating(existing?.status ?? "PENDING", input.preRating);
+  const currentStatus = normalizeLegacyEntryState(existing?.status, null).status;
+  const nextStatus = resolveStatusOnRating(currentStatus, input.preRating);
   const now = new Date();
 
   const updated = await db.userEntryState.upsert({
@@ -254,7 +265,7 @@ export async function updateEntryPreRating(
   return {
     id: input.entryId,
     preRating: updated.preRating,
-    status: updated.status,
+    status: normalizeLegacyEntryState(updated.status, updated.preRating).status,
   };
 }
 
@@ -273,7 +284,10 @@ export async function updateEntryStatus(
   });
 
   await invalidateUserLineupCache(userId);
-  return { id: input.entryId, status: updated.status };
+  return {
+    id: input.entryId,
+    status: normalizeLegacyEntryState(updated.status, updated.preRating).status,
+  };
 }
 
 export async function updateEntryPreNotes(
@@ -557,7 +571,7 @@ interface EntryDetailAppearanceRow {
   stage: string | null;
   set_time: string | null;
   pre_rating: number | null;
-  entry_status: ArtistStatus | null;
+  entry_status: PrismaArtistStatus | null;
   live_rating: number | null;
   live_notes: string;
   is_collaboration: string | null;
@@ -788,8 +802,8 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
         return null;
       }
       const canSeeRatings = friend.ratingsVisibility === "FRIENDS";
-      const visiblePreRating =
-        canSeeRatings && state.status !== "DISCARDED" ? state.preRating : null;
+      const normalizedFriendState = normalizeLegacyEntryState(state.status, state.preRating);
+      const visiblePreRating = canSeeRatings ? normalizedFriendState.preRating : null;
       const visibleLiveRating = canSeeRatings ? state.liveRating : null;
       if (visiblePreRating === null && visibleLiveRating === null) {
         return null;
@@ -834,6 +848,8 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     appearancesByArtist.set(row.artist_id, list);
   }
 
+  const normalizedEntryState = normalizeLegacyEntryState(entryState?.status, entryState?.preRating);
+
   return {
     id: entry.id,
     festivalId: entry.editionId,
@@ -846,8 +862,8 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     day: entry.day,
     stage: entry.stage,
     setTime: entry.setTime,
-    status: entryState?.status ?? ("PENDING" as const),
-    preRating: entryState?.preRating ?? null,
+    status: normalizedEntryState.status,
+    preRating: normalizedEntryState.preRating,
     preNotes: entryState?.preNotes ?? "",
     liveRating: entryState?.liveRating ?? null,
     liveNotes: entryState?.liveNotes ?? "",
@@ -875,25 +891,31 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
           partition.individualShelves
             .find((shelf) => shelf.artistId === artist.id)
             ?.albums.map(toPartitionedAlbumDTO) ?? [],
-        appearances: (appearancesByArtist.get(artist.id) ?? []).map((row) => ({
-          entryId: row.entry_id,
-          festivalId: row.edition_id,
-          festivalSlug: row.edition_slug,
-          festivalBrandSlug: row.festival_slug,
-          festivalName: row.festival_name,
-          festivalYear: Number(row.edition_year),
-          billingName: row.billing_name,
-          subtitle: row.subtitle,
-          day: row.day,
-          stage: row.stage,
-          setTime: row.set_time,
-          preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
-          status: row.entry_status ?? ("PENDING" as const),
-          isCollaboration: row.is_collaboration !== null,
-          liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
-          liveNotes: row.live_notes,
-          isInMyFestivals: row.in_my_festivals !== null,
-        })),
+        appearances: (appearancesByArtist.get(artist.id) ?? []).map((row) => {
+          const normalizedRow = normalizeLegacyEntryState(
+            row.entry_status,
+            row.pre_rating !== null ? Number(row.pre_rating) : null,
+          );
+          return {
+            entryId: row.entry_id,
+            festivalId: row.edition_id,
+            festivalSlug: row.edition_slug,
+            festivalBrandSlug: row.festival_slug,
+            festivalName: row.festival_name,
+            festivalYear: Number(row.edition_year),
+            billingName: row.billing_name,
+            subtitle: row.subtitle,
+            day: row.day,
+            stage: row.stage,
+            setTime: row.set_time,
+            preRating: normalizedRow.preRating,
+            status: normalizedRow.status,
+            isCollaboration: row.is_collaboration !== null,
+            liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+            liveNotes: row.live_notes,
+            isInMyFestivals: row.in_my_festivals !== null,
+          };
+        }),
       })),
     friendReviews: friendEntryReviews,
   };

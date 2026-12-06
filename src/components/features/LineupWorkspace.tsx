@@ -239,9 +239,6 @@ export function LineupWorkspace({
         event.preventDefault();
         const value = Number(event.key);
         actionsRef.current.rateEntry(current.id, current.preRating === value ? null : value);
-      } else if ((event.key === "0" || event.key === "x") && current) {
-        event.preventDefault();
-        actionsRef.current.statusEntry(current.id, "DISCARDED");
       } else if (event.key === "Enter" && current) {
         event.preventDefault();
         actionsRef.current.setOpenEntryId(current.id);
@@ -360,7 +357,6 @@ export function LineupWorkspace({
               onFocusIndex={setFocusedIndex}
               onSelectEntry={(id) => setOpenEntryId(id)}
               onQuickRate={handleRateEntry}
-              onQuickDiscard={(entryId) => handleStatusEntry(entryId, "DISCARDED")}
             />
           )}
         </div>

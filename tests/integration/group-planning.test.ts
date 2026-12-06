@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import { PrismaClient } from "@/generated/prisma/client";
 import { SlidingWindowRateLimiter } from "@/server/auth/rate-limit";
-import { updateEntryPreRating, updateEntryStatus } from "@/server/services/entries";
+import { updateEntryPreRating } from "@/server/services/entries";
 import {
   addEditionToUserFestivals,
   createFestival,
@@ -212,14 +212,14 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
 
     // 2. Friends upgrade ratings so average hits >= 3.2!
     // Alice: Kali=5, Tim=4, Filler=2 (sum 11)
-    // Bob: Kali=5, Tim=4, Filler=DISCARDED (sum 9; discarded excluded!)
+    // Bob: Kali=5, Tim=4, Filler=1 (sum 10)
     // Clara: Kali=4, Tim=3 (sum 7)
-    // Total: (11 + 9 + 7) / 7 = 27 / 7 = 3.86 >= 3.2 -> RECOMMENDED!
+    // Total: (11 + 10 + 7) / 8 = 28 / 8 = 3.5 >= 3.2 -> RECOMMENDED!
     await updateEntryPreRating(alice.id, { entryId: kaliEntry.id, preRating: 5 }, db);
     await updateEntryPreRating(alice.id, { entryId: timEntry.id, preRating: 4 }, db);
     await updateEntryPreRating(bob.id, { entryId: kaliEntry.id, preRating: 5 }, db);
     await updateEntryPreRating(bob.id, { entryId: timEntry.id, preRating: 4 }, db);
-    await updateEntryStatus(bob.id, { entryId: fillerEntry.id, status: "DISCARDED" }, db);
+    await updateEntryPreRating(bob.id, { entryId: fillerEntry.id, preRating: 1 }, db);
     await updateEntryPreRating(clara.id, { entryId: kaliEntry.id, preRating: 4 }, db);
     await updateEntryPreRating(clara.id, { entryId: timEntry.id, preRating: 3 }, db);
 
@@ -234,7 +234,7 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
     );
 
     expect(savedComparison.name).toBe("Trío La Haya");
-    expect(savedComparison.recommendation.averageRating).toBe(3.86);
+    expect(savedComparison.recommendation.averageRating).toBe(3.5);
     expect(savedComparison.recommendation.recommended).toBe(true);
     expect(savedComparison.recommendation.verdict).toBe("RECOMMENDED");
 

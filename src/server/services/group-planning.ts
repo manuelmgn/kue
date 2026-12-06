@@ -16,7 +16,9 @@ import {
   type SavedFestivalComparisonSummaryDTO,
   selectEntriesForJointAgenda,
 } from "@/domain/group-planning";
+import { normalizeLegacyEntryState } from "@/domain/rating";
 import {
+  type ArtistStatus,
   type ComparisonSortMode,
   type CreateFestivalComparisonInput,
   type CreateJointAgendaInput,
@@ -37,7 +39,7 @@ import {
   updateFestivalComparisonSchema,
   updateJointAgendaSchema,
 } from "@/domain/schemas";
-import type { ArtistStatus, PrismaClient, VisibilityScope } from "@/generated/prisma/client";
+import type { PrismaClient, VisibilityScope } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 
@@ -468,9 +470,10 @@ async function hydrateComparisonTable(params: {
       byEntry = new Map();
       entryStatesByUser.set(state.userId, byEntry);
     }
+    const normalized = normalizeLegacyEntryState(state.status, state.preRating);
     byEntry.set(state.entryId, {
-      preRating: state.preRating,
-      status: state.status,
+      preRating: normalized.preRating,
+      status: normalized.status,
       liveRating: state.liveRating,
     });
   }

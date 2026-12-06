@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const USER_ROLES = ["USER", "ADMIN"] as const;
-export const ARTIST_STATUSES = ["PENDING", "LISTENING", "RATED", "DISCARDED"] as const;
+export const ARTIST_STATUSES = ["PENDING", "LISTENING", "RATED"] as const;
 export const SYNC_STATUSES = ["PENDING", "SYNCING", "SYNCED", "FAILED"] as const;
 export const RELEASE_TYPES = ["ALBUM", "EP", "LIVE", "OTHER"] as const;
 export const LINEUP_SYNC_MODES = ["REVIEW", "AUTO"] as const;

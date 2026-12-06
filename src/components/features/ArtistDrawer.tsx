@@ -21,6 +21,7 @@ import { Drawer } from "@/components/ui/Drawer";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { RatingControl } from "@/components/ui/RatingControl";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { billingNameIncludesAllArtists } from "@/domain/artist-matching";
 import { getAlbumExternalLinks, getArtistExternalLinks } from "@/domain/external-links";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -74,7 +75,6 @@ export function ArtistDrawer({
     { value: "PENDING", label: dict.drawer.statusPending },
     { value: "LISTENING", label: dict.drawer.statusListening },
     { value: "RATED", label: dict.drawer.statusRated },
-    { value: "DISCARDED", label: dict.drawer.statusDiscarded },
   ];
 
   const [detail, setDetail] = useState<EntryDetailDTO | null>(null);
@@ -674,34 +674,61 @@ export function ArtistDrawer({
           <div className="p-4 sm:p-6">
             {isCollaboration ? (
               <div className="mb-2 inline-flex border border-line px-2 py-0.5 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
-                {dict.drawer.jointBadge} · {dict.workspace.artistsBadgeShort(entry.artists.length)}
+                {dict.drawer.jointBadge}
               </div>
             ) : null}
             <h2 className="font-display text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[0.95] tracking-[-0.03em]">
               {entry.billingName}
             </h2>
-            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
-              <span className="font-mono text-[0.75rem] uppercase text-ink-muted">
-                {[
-                  isCollaboration
-                    ? entry.artists.map((artist) => artist.name).join(" · ")
-                    : (detail?.artists.find((artist) => artist.id === primaryArtist.id)?.country ??
-                      primaryArtist.country),
-                  entry.subtitle ?? dict.drawer.artistCardFallback,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              {isAdmin ? (
-                <button
-                  type="button"
-                  onClick={() => (editingArtists ? setEditingArtists(false) : openArtistEditor())}
-                  className="cursor-pointer font-mono text-[0.72rem] text-ink-muted underline underline-offset-4 transition-colors hover:text-acid"
-                >
-                  {dict.drawer.editArtists}
-                </button>
-              ) : null}
-            </div>
+            {(() => {
+              const showCollabArtists =
+                isCollaboration &&
+                !billingNameIncludesAllArtists(
+                  entry.billingName,
+                  entry.artists.map((artist) => artist.name),
+                );
+              const subtitleText = isCollaboration
+                ? [
+                    showCollabArtists
+                      ? entry.artists.map((artist) => artist.name).join(" · ")
+                      : null,
+                    entry.subtitle,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : [
+                    detail?.artists.find((artist) => artist.id === primaryArtist.id)?.country ??
+                      primaryArtist.country,
+                    entry.subtitle ?? dict.drawer.artistCardFallback,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+
+              if (!subtitleText && !isAdmin) {
+                return null;
+              }
+
+              return (
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-3">
+                  {subtitleText ? (
+                    <span className="font-mono text-[0.75rem] uppercase text-ink-muted">
+                      {subtitleText}
+                    </span>
+                  ) : null}
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        editingArtists ? setEditingArtists(false) : openArtistEditor()
+                      }
+                      className="cursor-pointer font-mono text-[0.72rem] text-ink-muted underline underline-offset-4 transition-colors hover:text-acid"
+                    >
+                      {dict.drawer.editArtists}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -787,10 +814,7 @@ export function ArtistDrawer({
                   );
                 })}
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[0.72rem] uppercase text-ink-muted">
-                  {entry.preRating !== null ? dict.drawer.preBadge(entry.preRating) : "—"}
-                </span>
+              <div className="flex justify-end">
                 <RatingControl
                   value={entry.preRating}
                   onRate={(value) => onRateEntry(entry.id, value)}
@@ -883,7 +907,7 @@ export function ArtistDrawer({
                 const state = artistNotesState[artist.id] ?? "idle";
                 return (
                   <div key={artist.id} className="flex flex-col gap-3 bg-bg p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-col gap-2.5">
                       <div className="min-w-0">
                         <div className="truncate font-display text-[1.3rem] font-extrabold leading-tight tracking-[-0.02em]">
                           {artist.name}
@@ -892,11 +916,12 @@ export function ArtistDrawer({
                           {dict.drawer.artistRatingGlobal}
                         </div>
                       </div>
-                      <RatingControl
-                        compact={isCollaboration}
-                        value={rating}
-                        onRate={(value) => onRateArtist(artist.id, value)}
-                      />
+                      <div className="flex justify-end">
+                        <RatingControl
+                          value={rating}
+                          onRate={(value) => onRateArtist(artist.id, value)}
+                        />
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 border border-line">
@@ -1169,18 +1194,19 @@ export function ArtistDrawer({
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-2">
                 <span className="font-mono text-[0.72rem] uppercase text-ink-muted">
                   {dict.drawer.liveRatingLabel}
                 </span>
-                <RatingControl
-                  compact
-                  value={liveRatingDraft}
-                  onRate={(value) => {
-                    setLiveRatingDraft(value);
-                    setLiveSaveState("idle");
-                  }}
-                />
+                <div className="flex justify-end">
+                  <RatingControl
+                    value={liveRatingDraft}
+                    onRate={(value) => {
+                      setLiveRatingDraft(value);
+                      setLiveSaveState("idle");
+                    }}
+                  />
+                </div>
               </div>
 
               <input

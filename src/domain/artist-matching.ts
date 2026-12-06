@@ -24,6 +24,25 @@ export function areArtistNamesEquivalent(a: string, b: string): boolean {
   return normalizeArtistName(a) === normalizeArtistName(b);
 }
 
+/**
+ * Returns true when every individual artist name already appears inside the
+ * performance billing name (case- and diacritic-insensitively), so repeating
+ * the artist list in the subtitle would be redundant.
+ */
+export function billingNameIncludesAllArtists(
+  billingName: string,
+  artistNames: ReadonlyArray<string>,
+): boolean {
+  if (artistNames.length === 0) {
+    return false;
+  }
+  const normalizedBilling = normalizeArtistName(billingName);
+  return artistNames.every((name) => {
+    const normalizedArtist = normalizeArtistName(name);
+    return normalizedArtist.length > 0 && normalizedBilling.includes(normalizedArtist);
+  });
+}
+
 export function normalizeFestivalName(name: string): string {
   return normalizeArtistName(name);
 }

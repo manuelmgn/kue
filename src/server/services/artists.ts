@@ -1,8 +1,9 @@
 import type { FriendArtistReviewDTO, GlobalArtistSearchItemDTO } from "@/components/features/types";
 import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
-import { sortAlbumsForShelf } from "@/domain/rating";
+import { normalizeLegacyEntryState, sortAlbumsForShelf } from "@/domain/rating";
 import {
+  type ArtistStatus,
   type DisambiguateArtistInput,
   disambiguateArtistSchema,
   type UpdateAlbumCustomUrlInput,
@@ -15,7 +16,7 @@ import {
   updateArtistRatingSchema,
 } from "@/domain/schemas";
 import type {
-  ArtistStatus,
+  ArtistStatus as PrismaArtistStatus,
   PrismaClient,
   ReleaseType,
   SyncStatus,
@@ -60,7 +61,7 @@ interface ArtistDetailEntryRow {
   stage: string | null;
   set_time: string | null;
   pre_rating: number | null;
-  entry_status: ArtistStatus | null;
+  entry_status: PrismaArtistStatus | null;
   live_rating: number | null;
   live_notes: string | null;
   artists_count: number | null;
@@ -315,25 +316,31 @@ export async function getArtistDetail(
     syncError: artist.syncError,
     albums: sortAlbumsForShelf(hydratedAlbums),
     festivals: entryRows
-      .map((row) => ({
-        entryId: row.entry_id,
-        festivalId: row.edition_id,
-        festivalSlug: row.edition_slug,
-        festivalBrandSlug: row.festival_slug,
-        festivalName: row.festival_name,
-        festivalYear: Number(row.edition_year),
-        billingName: row.billing_name,
-        subtitle: row.subtitle,
-        day: row.day,
-        stage: row.stage,
-        setTime: row.set_time,
-        preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
-        status: row.entry_status ?? ("PENDING" as const),
-        isCollaboration: Number(row.artists_count ?? 0) > 1,
-        liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
-        liveNotes: row.live_notes ?? "",
-        isInMyFestivals: row.in_my_festivals !== null,
-      }))
+      .map((row) => {
+        const normalized = normalizeLegacyEntryState(
+          row.entry_status,
+          row.pre_rating !== null ? Number(row.pre_rating) : null,
+        );
+        return {
+          entryId: row.entry_id,
+          festivalId: row.edition_id,
+          festivalSlug: row.edition_slug,
+          festivalBrandSlug: row.festival_slug,
+          festivalName: row.festival_name,
+          festivalYear: Number(row.edition_year),
+          billingName: row.billing_name,
+          subtitle: row.subtitle,
+          day: row.day,
+          stage: row.stage,
+          setTime: row.set_time,
+          preRating: normalized.preRating,
+          status: normalized.status,
+          isCollaboration: Number(row.artists_count ?? 0) > 1,
+          liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+          liveNotes: row.live_notes ?? "",
+          isInMyFestivals: row.in_my_festivals !== null,
+        };
+      })
       .sort((a, b) => {
         if (a.isInMyFestivals !== b.isInMyFestivals) {
           return a.isInMyFestivals ? -1 : 1;
@@ -445,6 +452,10 @@ export async function searchCatalogArtists(
         if (seenEditions.has(ed.id)) continue;
         seenEditions.add(ed.id);
         const entryState = link.entry.userStates[0];
+        const normalizedState = normalizeLegacyEntryState(
+          entryState?.status,
+          entryState?.preRating,
+        );
         festivals.push({
           editionId: ed.id,
           slug: ed.slug,
@@ -453,8 +464,8 @@ export async function searchCatalogArtists(
           year: ed.year,
           isInMyFestivals: myEditionIds.has(ed.id),
           isCollaboration: link.entry.artists.length > 1,
-          preRating: entryState?.preRating ?? null,
-          status: entryState?.status ?? ("PENDING" as const),
+          preRating: normalizedState.preRating,
+          status: normalizedState.status,
         });
       }
 

@@ -205,7 +205,6 @@ export interface Dictionary {
     statusPending: string;
     statusListening: string;
     statusRated: string;
-    statusDiscarded: string;
     ratingAria: string;
     ratingAll: string;
     ratingMust: string;
@@ -216,7 +215,6 @@ export interface Dictionary {
   };
   ratingControl: {
     rateAria: (step: number) => string;
-    discardAria: string;
   };
   drawer: {
     defaultHeader: string;
@@ -237,7 +235,6 @@ export interface Dictionary {
     statusPending: string;
     statusListening: string;
     statusRated: string;
-    statusDiscarded: string;
     personalNotes: string;
     notesPlaceholder: string;
     biography: string;

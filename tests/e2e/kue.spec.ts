@@ -179,10 +179,13 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     const drawer = page.locator("dialog.kue-drawer[open]");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("heading", { name: "Mabe Fratti & Bill Orcutt" })).toBeVisible();
-    await expect(drawer.getByText("ACTUACIÓN CONXUNTA")).toBeVisible();
+    await expect(drawer.getByText("ACTUACIÓN CONXUNTA", { exact: true })).toBeVisible();
 
-    // Joint performance pre-rating from keyboard triage is shown independently of artist ratings.
-    await expect(drawer.getByText("GANAS 5/5").first()).toBeVisible();
+    // Joint performance pre-rating from keyboard triage is reflected directly on the 5/5 button.
+    await expect(drawer.getByRole("button", { name: "Puntuar 5 de 5" }).first()).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     // 3. The joint discography row sits above each artist's individual shelf without duplicating albums.
     await expect(drawer.getByText("Discografía conxunta")).toBeVisible();
@@ -203,9 +206,9 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
       olderTitle.locator("xpath=..").getByRole("button", { name: "PIN ★" }),
     ).toBeVisible();
 
-    // Entry-level status controls are available in the unified drawer.
+    // Entry-level status controls are available in the unified drawer (without Descartado).
     await expect(drawer.getByRole("button", { name: "Pendente" })).toBeVisible();
-    await expect(drawer.getByRole("button", { name: "Descartado" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Descartado" })).toHaveCount(0);
 
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();

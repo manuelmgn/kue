@@ -11,7 +11,6 @@ interface LineupIndexProps {
   onFocusIndex: (index: number) => void;
   onSelectEntry: (entryId: string) => void;
   onQuickRate: (entryId: string, rating: number | null) => void;
-  onQuickDiscard: (entryId: string) => void;
 }
 
 export function LineupIndex({
@@ -20,7 +19,6 @@ export function LineupIndex({
   onFocusIndex,
   onSelectEntry,
   onQuickRate,
-  onQuickDiscard,
 }: LineupIndexProps) {
   const { dict } = useI18n();
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -38,7 +36,6 @@ export function LineupIndex({
           return null;
         }
         const rating = entry.preRating;
-        const isDiscarded = entry.status === "DISCARDED";
         const isFocused = idx === focusedIndex;
         const noteText =
           entry.preNotes.trim().length > 0
@@ -68,7 +65,7 @@ export function LineupIndex({
               isFocused
                 ? "border-l-acid bg-surface"
                 : "border-l-transparent hover:border-l-acid hover:bg-surface"
-            } ${isDiscarded ? "opacity-40" : ""}`}
+            }`}
           >
             <div className="pl-3 font-mono text-[0.74rem] text-ink-muted md:pl-3.5 md:text-[0.76rem]">
               {String(idx + 1).padStart(2, "0")}
@@ -81,11 +78,7 @@ export function LineupIndex({
               onClick={() => onSelectEntry(entry.id)}
               className="flex min-w-0 cursor-pointer flex-wrap items-baseline gap-x-2 px-2 py-1 text-left md:px-3 md:py-2.5"
             >
-              <span
-                className={`font-display text-[1.08rem] font-bold leading-snug md:text-[1.05rem] ${
-                  isDiscarded ? "line-through" : ""
-                }`}
-              >
+              <span className="font-display text-[1.08rem] font-bold leading-snug md:text-[1.05rem]">
                 {entry.billingName}
               </span>
               {entry.subtitle ? (
@@ -118,9 +111,7 @@ export function LineupIndex({
               <RatingControl
                 compact
                 value={rating}
-                isDiscarded={isDiscarded}
                 onRate={(value) => onQuickRate(entry.id, value)}
-                onDiscard={() => onQuickDiscard(entry.id)}
               />
             </div>
           </div>

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
 import type {
+  ArtistStatus,
   DeleteEntryInput,
   UpdateEntryArtistsInput,
   UpdateEntryPreNotesInput,
@@ -72,7 +73,7 @@ export async function setEntryPreRatingAction(input: UpdateEntryPreRatingInput):
   ActionResult<{
     id: string;
     preRating: number | null;
-    status: "PENDING" | "LISTENING" | "RATED" | "DISCARDED";
+    status: ArtistStatus;
   }>
 > {
   const { dict } = await getServerDictionary();
@@ -86,7 +87,7 @@ export async function setEntryPreRatingAction(input: UpdateEntryPreRatingInput):
 
 export async function setEntryStatusAction(
   input: UpdateEntryStatusInput,
-): Promise<ActionResult<{ id: string; status: "PENDING" | "LISTENING" | "RATED" | "DISCARDED" }>> {
+): Promise<ActionResult<{ id: string; status: ArtistStatus }>> {
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();

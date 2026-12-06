@@ -218,7 +218,6 @@ export const ptPT: Dictionary = {
     statusPending: "Pendentes",
     statusListening: "A ouvir",
     statusRated: "Avaliados",
-    statusDiscarded: "Descartados",
     ratingAria: "Filtrar por nota",
     ratingAll: "Nota: Todas",
     ratingMust: "Imprescindíveis (≥4)",
@@ -229,7 +228,6 @@ export const ptPT: Dictionary = {
   },
   ratingControl: {
     rateAria: (step: number) => `Avaliar ${step} de 5`,
-    discardAria: "Descartar artista",
   },
   drawer: {
     defaultHeader: "Ficha",
@@ -250,7 +248,6 @@ export const ptPT: Dictionary = {
     statusPending: "Pendente",
     statusListening: "A ouvir",
     statusRated: "Avaliado",
-    statusDiscarded: "Descartado",
     personalNotes: "Notas pessoais",
     notesPlaceholder: "Sensações, discos essenciais, lembretes para o concerto...",
     biography: "Biografia",
@@ -687,7 +684,7 @@ export const ptPT: Dictionary = {
     backToCatalog: "← Voltar ao catálogo",
     editionCount: (count: number) => (count === 1 ? "1 EDIÇÃO" : `${count} EDIÇÕES`),
     adminDeleteOnlyHint:
-      "Apenas um administrador pode remover entradas do catálogo global. Podes marcar um artista como Descartado na tua vista pessoal.",
+      "Apenas um administrador pode remover entradas do catálogo global. Podes avaliá-lo com nota 1 na tua vista pessoal.",
   },
   admin: {
     title: "Administração",

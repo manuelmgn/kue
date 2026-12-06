@@ -5,20 +5,12 @@ import { useI18n } from "@/i18n/context";
 interface RatingControlProps {
   value: number | null;
   onRate: (rating: number | null) => void;
-  onDiscard?: () => void;
-  isDiscarded?: boolean;
   compact?: boolean;
 }
 
 const STEPS = [1, 2, 3, 4, 5] as const;
 
-export function RatingControl({
-  value,
-  onRate,
-  onDiscard,
-  isDiscarded = false,
-  compact = false,
-}: RatingControlProps) {
+export function RatingControl({ value, onRate, compact = false }: RatingControlProps) {
   const { dict } = useI18n();
   const sizeClass = compact
     ? "h-9 flex-1 text-[0.76rem] md:h-7 md:w-7 md:flex-none md:text-[0.74rem]"
@@ -50,24 +42,6 @@ export function RatingControl({
           </button>
         );
       })}
-      {onDiscard ? (
-        <button
-          type="button"
-          aria-label={dict.ratingControl.discardAria}
-          aria-pressed={isDiscarded}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDiscard();
-          }}
-          className={`grid cursor-pointer place-items-center border font-mono transition-colors ${sizeClass} ${
-            isDiscarded
-              ? "border-ink bg-ink text-bg"
-              : "border-line text-ink-muted hover:border-ink hover:text-ink"
-          }`}
-        >
-          ✕
-        </button>
-      ) : null}
     </div>
   );
 }

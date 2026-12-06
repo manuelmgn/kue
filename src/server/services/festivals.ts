@@ -5,7 +5,9 @@ import {
   slugifyFestivalBrand,
 } from "@/domain/artist-matching";
 import { DomainError, ForbiddenError } from "@/domain/errors";
+import { normalizeLegacyEntryState } from "@/domain/rating";
 import {
+  type ArtistStatus,
   type CreateFestivalBrandInput,
   type CreateFestivalEditionInput,
   type CreateFestivalInput,
@@ -21,7 +23,6 @@ import {
   updateFestivalSchema,
 } from "@/domain/schemas";
 import {
-  type ArtistStatus,
   type Festival,
   type FestivalEdition,
   Prisma,
@@ -1279,8 +1280,7 @@ export async function listHomeEntriesForEditions(
       db.userEntryState.findMany({
         where: {
           userId,
-          preRating: { not: null },
-          status: { not: "DISCARDED" },
+          OR: [{ preRating: { not: null } }, { status: "DISCARDED" }],
           entry: entryInEditions,
         },
         orderBy: { preRatedAt: "desc" },
@@ -1376,6 +1376,7 @@ export async function listHomeEntriesForEditions(
     const entry = entryById.get(entryId);
     if (!entry) return null;
     const state = entry.userStates[0];
+    const normalizedState = normalizeLegacyEntryState(state?.status, state?.preRating);
     const artists = entry.artists.map((link) => ({
       id: link.artist.id,
       name: link.artist.name,
@@ -1394,8 +1395,8 @@ export async function listHomeEntriesForEditions(
       stage: entry.stage,
       setTime: entry.setTime,
       isCollaboration: artists.length > 1,
-      preRating: state?.preRating ?? null,
-      status: state?.status ?? ("PENDING" as const),
+      preRating: normalizedState.preRating,
+      status: normalizedState.status,
       preNotes: state?.preNotes ?? "",
       liveRating: state?.liveRating ?? null,
       liveNotes: state?.liveNotes ?? "",

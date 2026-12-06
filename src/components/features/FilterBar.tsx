@@ -111,9 +111,6 @@ export function FilterBar({
             <option value="RATED" className="bg-bg text-ink">
               {dict.filters.statusRated}
             </option>
-            <option value="DISCARDED" className="bg-bg text-ink">
-              {dict.filters.statusDiscarded}
-            </option>
           </select>
         </div>
 

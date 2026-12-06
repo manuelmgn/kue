@@ -44,11 +44,9 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
     }
   }, [userId, festival.slug, entries]);
 
-  const activeEntries = offlineEntries.filter((entry) => entry.status !== "DISCARDED");
-
   const ratingFiltered = onlyMustSee
-    ? activeEntries.filter((entry) => entry.preRating !== null && entry.preRating >= 4)
-    : activeEntries;
+    ? offlineEntries.filter((entry) => entry.preRating !== null && entry.preRating >= 4)
+    : offlineEntries;
 
   const uniqueDays = Array.from(
     new Set(ratingFiltered.map((entry) => entry.day).filter((day): day is string => Boolean(day))),

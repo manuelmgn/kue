@@ -598,11 +598,9 @@ export function FestivalGroupPlanningView({
               const cell = item.cells.find((c) => c.userId === part.user.id);
               const scoreText = cell?.ratingsPrivate
                 ? gp.privateRatingsTag
-                : cell?.status === "DISCARDED"
-                  ? "✕"
-                  : cell?.rating !== null && cell?.rating !== undefined
-                    ? `${cell.rating}/5`
-                    : "—";
+                : cell?.rating !== null && cell?.rating !== undefined
+                  ? `${cell.rating}/5`
+                  : "—";
               const isMust =
                 cell && !cell.ratingsPrivate && cell.rating !== null && cell.rating >= 4;
               return (
@@ -1105,11 +1103,9 @@ export function FestivalGroupPlanningView({
                                   cell.rating >= 4;
                                 const val = cell?.ratingsPrivate
                                   ? gp.privateRatingsTag
-                                  : cell?.status === "DISCARDED"
-                                    ? "✕"
-                                    : cell?.rating !== null && cell?.rating !== undefined
-                                      ? `${cell.rating}/5`
-                                      : "—";
+                                  : cell?.rating !== null && cell?.rating !== undefined
+                                    ? `${cell.rating}/5`
+                                    : "—";
                                 return (
                                   <span
                                     key={p.user.id}
@@ -1224,8 +1220,6 @@ export function FestivalGroupPlanningView({
                                       <span className="text-[0.66rem] uppercase text-ink-muted">
                                         {gp.privateRatingsTag}
                                       </span>
-                                    ) : cell?.status === "DISCARDED" ? (
-                                      <span className="text-ink-muted">✕</span>
                                     ) : cell?.rating !== null && cell?.rating !== undefined ? (
                                       <span
                                         className={`inline-block border px-2 py-0.5 ${

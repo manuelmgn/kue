@@ -468,7 +468,7 @@ export function buildComparisonMatrix(params: {
     let minRating: number | null = null;
     let maxRating: number | null = null;
     let mustSeeCount = 0;
-    let discardedByCount = 0;
+    const discardedByCount = 0;
 
     const cells: ComparisonCellDTO[] = params.participants.map((p) => {
       if (!p.ratingsVisible) {
@@ -483,15 +483,10 @@ export function buildComparisonMatrix(params: {
 
       const entryState = p.entryStates.get(entry.id);
       const status = entryState?.status ?? ("PENDING" as const);
-      const rating = status === "DISCARDED" ? null : (entryState?.preRating ?? null);
+      const rating = entryState?.preRating ?? null;
       const liveRating = entryState?.liveRating ?? null;
 
-      if (status === "DISCARDED") {
-        discardedByCount += 1;
-        discardedByUser.set(p.user.id, (discardedByUser.get(p.user.id) ?? 0) + 1);
-      }
-
-      if (rating !== null && status !== "DISCARDED") {
+      if (rating !== null) {
         ratings.push(rating);
         sumRatings += rating;
         if (minRating === null || rating < minRating) minRating = rating;
@@ -505,7 +500,7 @@ export function buildComparisonMatrix(params: {
 
       return {
         userId: p.user.id,
-        rating: status === "DISCARDED" ? null : rating,
+        rating,
         status,
         liveRating,
         ratingsPrivate: false,
@@ -569,7 +564,7 @@ export function buildComparisonMatrix(params: {
     const userScores: number[] = [];
     for (const entryId of uniqueEntryIds) {
       const state = p.entryStates.get(entryId);
-      if (state && state.preRating !== null && state.status !== "DISCARDED") {
+      if (state && state.preRating !== null) {
         userScores.push(state.preRating);
         allFestivalScores.push(state.preRating);
         ratedEntrySet.add(entryId);

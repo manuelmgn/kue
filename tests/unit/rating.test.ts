@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { billingNameIncludesAllArtists } from "@/domain/artist-matching";
 import {
   type DiscographyArtist,
   type FilterableEntry,
   matchesEntryFilters,
   matchesRatingFilter,
+  normalizeLegacyEntryState,
   partitionEntryDiscography,
   resolveStatusOnRating,
   sortAlbumsForShelf,
@@ -25,9 +27,46 @@ describe("domain/rating", () => {
     expect(resolveStatusOnRating("PENDING", 4)).toBe("RATED");
     expect(resolveStatusOnRating("LISTENING", 5)).toBe("RATED");
     expect(resolveStatusOnRating("RATED", 3)).toBe("RATED");
-    expect(resolveStatusOnRating("DISCARDED", 2)).toBe("DISCARDED");
     expect(resolveStatusOnRating("PENDING", null)).toBe("PENDING");
     expect(resolveStatusOnRating("RATED", null)).toBe("LISTENING");
+  });
+
+  it("normalizes legacy DISCARDED states to RATED with 1/5 rating", () => {
+    expect(normalizeLegacyEntryState("DISCARDED", null)).toEqual({
+      status: "RATED",
+      preRating: 1,
+    });
+    expect(normalizeLegacyEntryState("DISCARDED", 4)).toEqual({
+      status: "RATED",
+      preRating: 1,
+    });
+    expect(normalizeLegacyEntryState("LISTENING", null)).toEqual({
+      status: "LISTENING",
+      preRating: null,
+    });
+    expect(normalizeLegacyEntryState(null, null)).toEqual({
+      status: "PENDING",
+      preRating: null,
+    });
+  });
+
+  it("detects when a collaboration billingName already includes all artist names", () => {
+    expect(
+      billingNameIncludesAllArtists("Mabe Fratti, I. la Católica & Concepción Huerta", [
+        "Mabe Fratti",
+        "I. la Catolica",
+        "Concepcion Huerta",
+      ]),
+    ).toBe(true);
+    expect(billingNameIncludesAllArtists("Fuerza Nueva", ["Los Planetas", "Niño de Elche"])).toBe(
+      false,
+    );
+    expect(
+      billingNameIncludesAllArtists("Fuerza Nueva feat. Los Planetas", [
+        "Los Planetas",
+        "Niño de Elche",
+      ]),
+    ).toBe(false);
   });
 
   it("evaluates all rating filter buckets accurately", () => {
@@ -73,7 +112,7 @@ describe("domain/rating", () => {
     expect(matchesEntryFilters(entry, { query: "inicio del concierto" })).toBe(true);
     expect(matchesEntryFilters(entry, { query: "techno" })).toBe(false);
     expect(matchesEntryFilters(entry, { status: "RATED", rating: "MUST" })).toBe(true);
-    expect(matchesEntryFilters(entry, { status: "DISCARDED" })).toBe(false);
+    expect(matchesEntryFilters(entry, { status: "LISTENING" })).toBe(false);
     expect(matchesEntryFilters(entry, { rating: "UNRATED" })).toBe(false);
 
     // Global artist ratings must not leak into the entry filter.

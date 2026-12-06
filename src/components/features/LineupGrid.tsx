@@ -30,7 +30,6 @@ export function LineupGrid({
       {entries.map((entry, idx) => {
         const lead = entry.artists[0];
         const rating = entry.preRating;
-        const isDiscarded = entry.status === "DISCARDED";
         const isSelected = selectedEntryId === entry.id;
         const imageUrl = toMediaApiUrl(lead?.imagePath);
         const noteText =
@@ -51,9 +50,7 @@ export function LineupGrid({
             key={entry.id}
             className={`group flex cursor-pointer flex-col gap-3.5 border-b border-line p-4 transition-colors hover:bg-surface sm:border-r ${
               idx >= 10 ? "kue-deferred-card" : ""
-            } ${isDiscarded ? "opacity-[0.38]" : ""} ${
-              isSelected ? "bg-surface ring-1 ring-inset ring-acid" : ""
-            }`}
+            } ${isSelected ? "bg-surface ring-1 ring-inset ring-acid" : ""}`}
           >
             <button
               type="button"
@@ -109,11 +106,7 @@ export function LineupGrid({
               </div>
 
               <div>
-                <h2
-                  className={`font-display text-[1.3rem] font-extrabold leading-[1.05] tracking-[-0.02em] ${
-                    isDiscarded ? "line-through" : ""
-                  }`}
-                >
+                <h2 className="font-display text-[1.3rem] font-extrabold leading-[1.05] tracking-[-0.02em]">
                   {entry.billingName}
                 </h2>
                 {entry.subtitle ? (

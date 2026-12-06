@@ -49,28 +49,10 @@ describe("RatingControl", () => {
     expect(onRate).toHaveBeenCalledWith(null);
   });
 
-  it("omits the discard button when onDiscard is not provided", () => {
+  it("renders only the 5 rating buttons without a discard button", () => {
     renderWithI18n(<RatingControl value={2} onRate={vi.fn()} />);
 
     expect(screen.getAllByRole("button")).toHaveLength(5);
     expect(screen.queryByText("✕")).toBeNull();
-  });
-
-  it("shows the discard button and calls onDiscard when clicked", () => {
-    const onDiscard = vi.fn();
-    renderWithI18n(<RatingControl value={null} onRate={vi.fn()} onDiscard={onDiscard} />);
-
-    const discard = screen.getByText("✕");
-    expect(discard).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(discard);
-    expect(onDiscard).toHaveBeenCalledTimes(1);
-  });
-
-  it("reflects isDiscarded on the discard button", () => {
-    renderWithI18n(
-      <RatingControl value={null} onRate={vi.fn()} onDiscard={vi.fn()} isDiscarded={true} />,
-    );
-
-    expect(screen.getByText("✕")).toHaveAttribute("aria-pressed", "true");
   });
 });

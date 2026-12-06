@@ -370,8 +370,7 @@ describe("integration: services against real database", () => {
 
     await updateEntryStatus(testUserId, { entryId: entryOf("A1").id, status: "LISTENING" }, db);
     await updateEntryPreRating(testUserId, { entryId: entryOf("A2").id, preRating: 5 }, db);
-    await updateEntryPreRating(testUserId, { entryId: entryOf("A3").id, preRating: 2 }, db);
-    await updateEntryStatus(testUserId, { entryId: entryOf("A3").id, status: "DISCARDED" }, db);
+    await updateEntryPreRating(testUserId, { entryId: entryOf("A3").id, preRating: 1 }, db);
 
     const home = await listHomeEntries(testUserId, db);
 
@@ -384,17 +383,17 @@ describe("integration: services against real database", () => {
     expect(home.queue.some((entry) => entry.billingName === "A2")).toBe(false);
     expect(home.queue.some((entry) => entry.billingName === "A3")).toBe(false);
 
-    // Recently rated excludes DISCARDED
-    expect(home.recentlyRated).toHaveLength(1);
-    expect(home.recentlyRated[0]?.billingName).toBe("A2");
-    expect(home.recentlyRated[0]?.preRating).toBe(5);
+    // Recently rated includes both rated entries (A2=5 and A3=1)
+    expect(home.recentlyRated).toHaveLength(2);
+    expect(home.recentlyRated.map((item) => item.billingName)).toContain("A2");
+    expect(home.recentlyRated.map((item) => item.billingName)).toContain("A3");
 
     const editionHome = await listEditionHomeEntries(testUserId, rewire.id, db);
     expect(editionHome.queue).toHaveLength(24);
     expect(editionHome.queueTotal).toBe(26);
     expect(editionHome.queue[0]?.billingName).toBe("A1");
     expect(editionHome.queue[0]?.festivalSlug).toBe("rewire-2027");
-    expect(editionHome.recentlyRated).toHaveLength(1);
+    expect(editionHome.recentlyRated).toHaveLength(2);
   });
 
   it("pins albums to top of discography shelf and preserves rating/notes on disambiguation", async () => {
@@ -593,7 +592,7 @@ describe("integration: services against real database", () => {
     });
   });
 
-  it("excludes private friends and discarded pre-ratings from entry friendReviews and returns real artist IDs on updateEntryArtists", async () => {
+  it("excludes private friends, normalizes legacy DISCARDED pre-ratings to 1/5 in friendReviews, and returns real artist IDs on updateEntryArtists", async () => {
     const festival = await createFestival(
       { name: "Privacy Entry Fest", year: 2027, location: "Porto" },
       testUserId,
@@ -660,7 +659,9 @@ describe("integration: services against real database", () => {
     });
 
     const detail = await getEntryDetail(testUserId, entryId, db);
-    expect(detail?.friendReviews).toEqual([]);
+    expect(detail?.friendReviews).toHaveLength(1);
+    expect(detail?.friendReviews[0]?.username).toBe("public_friend");
+    expect(detail?.friendReviews[0]?.preRating).toBe(1);
 
     const rewired = await updateEntryArtists(
       {
