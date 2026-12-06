@@ -2,7 +2,7 @@ import Link from "next/link";
 import { type HomeUpcomingCard, HomeView } from "@/components/features/HomeView";
 import type { HomeEntryItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
+import { computeDaysUntil, isEditionPast, isPastDate } from "@/domain/festival-dates";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -15,21 +15,24 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const [user, { locale, dict }] = await Promise.all([requirePageUser("/"), getServerDictionary()]);
+  const todayIso = new Date().toISOString().slice(0, 10);
   const rawEditionsPromise = getCachedUserEditionsWithCounts(user.id);
   const friendsPostsPromise = listFriendsActivityFeed(user.id, { limit: 8 });
-  const homeEntriesPromise = rawEditionsPromise.then((editions) =>
-    listHomeEntriesForEditions(
+  const homeEntriesPromise = rawEditionsPromise.then((editions) => {
+    const upcomingIds = editions.filter((ed) => !isEditionPast(ed, todayIso)).map((ed) => ed.id);
+    return listHomeEntriesForEditions(
       user.id,
       editions.map((ed) => ed.id),
-    ),
-  );
+      undefined,
+      upcomingIds,
+    );
+  });
   const [rawEditions, homeEntries, friendsPosts] = await Promise.all([
     rawEditionsPromise,
     homeEntriesPromise,
     friendsPostsPromise,
   ]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
   const placesLang = getPlacesApiLanguage(locale);
 
   const upcomingRaw = rawEditions
@@ -77,7 +80,7 @@ export default async function HomePage() {
     }),
   );
 
-  const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue.filter((e) => !e.isFestivalPast);
+  const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue;
   const recentlyRatedEntries: HomeEntryItemDTO[] = homeEntries.recentlyRated;
 
   if (upcomingCards.length === 0 && friendsPosts.length === 0) {

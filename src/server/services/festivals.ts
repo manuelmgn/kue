@@ -1202,17 +1202,19 @@ export async function listHomeEntriesForEditions(
   userId: string,
   editionIds: ReadonlyArray<string>,
   db: PrismaClient = getDb(),
+  queueEditionIds?: ReadonlyArray<string>,
 ) {
   if (editionIds.length === 0) {
     return { queue: [], queueTotal: 0, recentlyRated: [] };
   }
 
+  const effectiveQueueEditionIds = queueEditionIds ?? editionIds;
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
   const scopeHash = createHash("sha256")
-    .update([...editionIds].sort().join(","))
+    .update(`${[...editionIds].sort().join(",")}|${[...effectiveQueueEditionIds].sort().join(",")}`)
     .digest("hex")
     .slice(0, 12);
-  const cacheKey = `user:${userId}:home-entries:${scopeHash}:v2`;
+  const cacheKey = `user:${userId}:home-entries:${scopeHash}:v3`;
 
   type CachedHomeEntry = {
     entryId: string;
@@ -1257,28 +1259,40 @@ export async function listHomeEntriesForEditions(
   }
 
   const entryInEditions = { editionId: { in: [...editionIds] } };
+  const entryInQueueEditions = { editionId: { in: [...effectiveQueueEditionIds] } };
+  const hasQueueEditions = effectiveQueueEditionIds.length > 0;
 
   const [listeningStates, pendingStates, implicitPendingEntries, ratedStates, queueTotal] =
     await Promise.all([
-      db.userEntryState.findMany({
-        where: { userId, status: "LISTENING", entry: entryInEditions },
-        orderBy: { updatedAt: "desc" },
-        take: HOME_QUEUE_LIMIT,
-        select: { entryId: true, updatedAt: true },
-      }),
-      db.userEntryState.findMany({
-        where: { userId, status: { in: ["PENDING", "DISCARDED"] }, entry: entryInEditions },
-        orderBy: { updatedAt: "desc" },
-        take: HOME_QUEUE_LIMIT,
-        select: { entryId: true, updatedAt: true },
-      }),
+      hasQueueEditions
+        ? db.userEntryState.findMany({
+            where: { userId, status: "LISTENING", entry: entryInQueueEditions },
+            orderBy: { updatedAt: "desc" },
+            take: HOME_QUEUE_LIMIT,
+            select: { entryId: true, updatedAt: true },
+          })
+        : Promise.resolve([]),
+      hasQueueEditions
+        ? db.userEntryState.findMany({
+            where: {
+              userId,
+              status: { in: ["PENDING", "DISCARDED"] },
+              entry: entryInQueueEditions,
+            },
+            orderBy: { updatedAt: "desc" },
+            take: HOME_QUEUE_LIMIT,
+            select: { entryId: true, updatedAt: true },
+          })
+        : Promise.resolve([]),
       // Entries without a state row behave as implicit PENDING.
-      db.festivalEntry.findMany({
-        where: { ...entryInEditions, userStates: { none: { userId } } },
-        orderBy: { updatedAt: "desc" },
-        take: HOME_QUEUE_LIMIT,
-        select: { id: true, updatedAt: true },
-      }),
+      hasQueueEditions
+        ? db.festivalEntry.findMany({
+            where: { ...entryInQueueEditions, userStates: { none: { userId } } },
+            orderBy: { updatedAt: "desc" },
+            take: HOME_QUEUE_LIMIT,
+            select: { id: true, updatedAt: true },
+          })
+        : Promise.resolve([]),
       db.userEntryState.findMany({
         where: {
           userId,
@@ -1292,19 +1306,21 @@ export async function listHomeEntriesForEditions(
         take: HOME_RECENTLY_RATED_LIMIT,
         select: { entryId: true, updatedAt: true },
       }),
-      db.festivalEntry.count({
-        where: {
-          ...entryInEditions,
-          NOT: {
-            userStates: {
-              some: {
-                userId,
-                status: "RATED",
+      hasQueueEditions
+        ? db.festivalEntry.count({
+            where: {
+              ...entryInQueueEditions,
+              NOT: {
+                userStates: {
+                  some: {
+                    userId,
+                    status: "RATED",
+                  },
+                },
               },
             },
-          },
-        },
-      }),
+          })
+        : Promise.resolve(0),
     ]);
 
   const pendingMerged: HomeEntryQueueRow[] = [
