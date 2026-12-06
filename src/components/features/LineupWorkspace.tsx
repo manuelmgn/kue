@@ -242,7 +242,12 @@ export function LineupWorkspace({
       } else if (event.key === "ArrowUp" || event.key === "k") {
         event.preventDefault();
         setFocusedIndex((prev) => Math.max(0, prev - 1));
-      } else if (!event.repeat && ["1", "2", "3", "4", "5"].includes(event.key) && current) {
+      } else if (
+        inMyFestivals &&
+        !event.repeat &&
+        ["1", "2", "3", "4", "5"].includes(event.key) &&
+        current
+      ) {
         event.preventDefault();
         const value = Number(event.key);
         if (isPastFestival) {
@@ -258,7 +263,15 @@ export function LineupWorkspace({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, visibleEntries, focusedIndex, openEntry, isWideViewport, isPastFestival]);
+  }, [
+    view,
+    visibleEntries,
+    focusedIndex,
+    openEntry,
+    isWideViewport,
+    isPastFestival,
+    inMyFestivals,
+  ]);
 
   const showInlinePane = isWideViewport && openEntry !== null;
 
@@ -290,7 +303,7 @@ export function LineupWorkspace({
         status={status}
         rating={rating}
         view={view}
-        isPastFestival={isPastFestival}
+        isPastFestival={isPastFestival && inMyFestivals}
         onQueryChange={(next) => {
           setQuery(next);
           setFocusedIndex(0);
@@ -368,6 +381,7 @@ export function LineupWorkspace({
               entries={visibleEntries}
               focusedIndex={Math.min(focusedIndex, visibleEntries.length - 1)}
               isPastFestival={isPastFestival}
+              canRateEntry={inMyFestivals}
               onFocusIndex={setFocusedIndex}
               onSelectEntry={(id) => setOpenEntryId(id)}
               onQuickRate={isPastFestival ? handleRateEntryLive : handleRateEntry}
@@ -381,6 +395,9 @@ export function LineupWorkspace({
             entry={openEntry}
             isAdmin={isAdmin}
             isPastFestival={isPastFestival}
+            isInMyFestivals={inMyFestivals}
+            onAddFestival={handleAddCurrentEdition}
+            addingFestival={addingToMine}
             onClose={() => setOpenEntryId(null)}
             {...drawerHandlers}
             onEntryArtistsSaved={() => router.refresh()}
@@ -394,6 +411,9 @@ export function LineupWorkspace({
           entry={openEntry}
           isAdmin={isAdmin}
           isPastFestival={isPastFestival}
+          isInMyFestivals={inMyFestivals}
+          onAddFestival={handleAddCurrentEdition}
+          addingFestival={addingToMine}
           onClose={() => setOpenEntryId(null)}
           {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}

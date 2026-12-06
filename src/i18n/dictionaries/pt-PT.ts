@@ -292,6 +292,9 @@ export const ptPT: Dictionary = {
     noPreRatingBeforeFestival: "Não chegou a ser avaliado antes do festival.",
     preRatingAria: (rating: number | null) =>
       rating !== null ? `Nota prévia: ${rating} de 5` : "Sem nota prévia",
+    addFestivalToRateTitle: "AVALIAÇÃO DESTA ATUAÇÃO",
+    addFestivalToRateHint:
+      "Adiciona este festival aos teus festivais para avaliares a vontade ou o concerto ao vivo. Podes avaliar o artista na mesma mais abaixo.",
   },
   disambiguate: {
     title: "Desambiguar no MusicBrainz",

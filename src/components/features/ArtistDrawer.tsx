@@ -38,6 +38,9 @@ interface ArtistDrawerProps {
   mode?: "drawer" | "inline";
   isAdmin?: boolean;
   isPastFestival?: boolean;
+  isInMyFestivals?: boolean;
+  onAddFestival?: () => void | Promise<void>;
+  addingFestival?: boolean;
   onClose: () => void;
   onRateArtist: (artistId: string, rating: number | null) => void;
   onNotesSaved: (artistId: string, notes: string) => void;
@@ -62,6 +65,9 @@ export function ArtistDrawer({
   mode = "drawer",
   isAdmin = false,
   isPastFestival,
+  isInMyFestivals,
+  onAddFestival,
+  addingFestival = false,
   onClose,
   onRateArtist,
   onNotesSaved,
@@ -637,6 +643,7 @@ export function ArtistDrawer({
   };
 
   const isPast = isPastFestival ?? entry?.isFestivalPast ?? detail?.isFestivalPast ?? false;
+  const canRatePerformance = isInMyFestivals ?? detail?.isInMyFestivals ?? true;
   const hasPreContent = Boolean(
     entry && (entry.preRating !== null || entry.preNotes.trim().length > 0),
   );
@@ -889,108 +896,135 @@ export function ArtistDrawer({
             </div>
           ) : null}
 
-          {/* Entry pre-festival rating */}
-          <div className="border border-line">
-            <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink">
-              <span>{dict.drawer.entrySectionTitle}</span>
-              {isPast && entry.preRating !== null ? (
-                <span
-                  className={`shrink-0 border px-1.5 py-0.5 text-[0.66rem] ${
-                    entry.preRating >= 4
-                      ? "border-acid bg-acid font-semibold text-acid-ink"
-                      : "border-line text-ink"
-                  }`}
-                >
-                  {entry.preRating}/5
-                </span>
-              ) : null}
-            </div>
-            {isPast ? (
-              <div className="flex flex-col gap-2 p-4">
-                {hasPreContent ? (
-                  entry.preNotes.trim().length > 0 ? (
-                    <p className="whitespace-pre-wrap font-serif text-[1.05rem] text-ink">
-                      {entry.preNotes}
-                    </p>
-                  ) : entry.preRating !== null ? (
-                    <p className="font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink-muted">
-                      {dict.drawer.preBadge(entry.preRating)}
-                    </p>
-                  ) : null
-                ) : (
-                  <p className="font-serif text-[1.02rem] italic text-ink-muted">
-                    {dict.drawer.noPreRatingBeforeFestival}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3 p-4">
-                <div className="flex flex-wrap gap-1.5">
-                  {statusLabels.map((item) => {
-                    const isActive = entry.status === item.value;
-                    return (
-                      <HairlineButton
-                        key={item.value}
-                        variant={isActive ? "inverted" : "default"}
-                        onClick={() => onStatusEntry(entry.id, item.value)}
-                      >
-                        {item.label}
-                      </HairlineButton>
-                    );
-                  })}
-                </div>
-                <div className="flex justify-end">
-                  <RatingControl
-                    value={entry.preRating}
-                    onRate={(value) => onRateEntry(entry.id, value)}
-                  />
-                </div>
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between font-mono text-[0.7rem] uppercase tracking-[0.08em] text-ink-muted">
-                    <span>{dict.drawer.entryPreNotesLabel}</span>
-                    <span>
-                      {preNotesState === "saving"
-                        ? dict.common.saving
-                        : preNotesState === "saved"
-                          ? dict.common.saved
-                          : preNotesState === "error"
-                            ? dict.common.saveError
-                            : ""}
-                    </span>
-                  </div>
-                  <textarea
-                    aria-label={dict.drawer.entryPreNotesLabel}
-                    value={preNotesDraft}
-                    onChange={(event) => handlePreNotesChange(event.target.value)}
-                    onBlur={() => {
-                      if (preNotesDebounceRef.current) {
-                        clearTimeout(preNotesDebounceRef.current);
-                        preNotesDebounceRef.current = null;
-                      }
-                      void flushPreNotes(preNotesDraft);
-                    }}
-                    placeholder={dict.drawer.entryPreNotesPlaceholder}
-                    className="min-h-[70px] w-full resize-y border border-line bg-surface p-3 font-serif text-[1.05rem] text-ink placeholder:text-ink-muted focus:border-acid focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Post-festival rating promoted right after pre-festival once festival has ended */}
-          {isPast ? (
+          {/* Entry pre-festival rating (requires following the festival edition) */}
+          {!canRatePerformance ? (
             <div className="border border-line">
-              <div className="flex items-center justify-between gap-2 bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink">
-                <span>{dict.drawer.postFestivalTitle}</span>
-                {entry.liveRating !== null ? (
-                  <span className="border border-acid bg-acid px-1.5 py-0.5 text-[0.64rem] font-semibold text-acid-ink">
-                    {dict.drawer.liveBadge(entry.liveRating)}
-                  </span>
+              <div className="border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink">
+                {dict.drawer.addFestivalToRateTitle}
+              </div>
+              <div className="flex flex-col gap-3 p-4">
+                <p className="font-serif text-[1.02rem] text-ink-muted">
+                  {dict.drawer.addFestivalToRateHint}
+                </p>
+                {onAddFestival ? (
+                  <div>
+                    <HairlineButton
+                      variant="acid"
+                      size="sm"
+                      disabled={addingFestival}
+                      onClick={() => void onAddFestival()}
+                    >
+                      {dict.catalog.addEditionAction}
+                    </HairlineButton>
+                  </div>
                 ) : null}
               </div>
-              {postFestivalBody}
             </div>
-          ) : null}
+          ) : (
+            <>
+              <div className="border border-line">
+                <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink">
+                  <span>{dict.drawer.entrySectionTitle}</span>
+                  {isPast && entry.preRating !== null ? (
+                    <span
+                      className={`shrink-0 border px-1.5 py-0.5 text-[0.66rem] ${
+                        entry.preRating >= 4
+                          ? "border-acid bg-acid font-semibold text-acid-ink"
+                          : "border-line text-ink"
+                      }`}
+                    >
+                      {entry.preRating}/5
+                    </span>
+                  ) : null}
+                </div>
+                {isPast ? (
+                  <div className="flex flex-col gap-2 p-4">
+                    {hasPreContent ? (
+                      entry.preNotes.trim().length > 0 ? (
+                        <p className="whitespace-pre-wrap font-serif text-[1.05rem] text-ink">
+                          {entry.preNotes}
+                        </p>
+                      ) : entry.preRating !== null ? (
+                        <p className="font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink-muted">
+                          {dict.drawer.preBadge(entry.preRating)}
+                        </p>
+                      ) : null
+                    ) : (
+                      <p className="font-serif text-[1.02rem] italic text-ink-muted">
+                        {dict.drawer.noPreRatingBeforeFestival}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 p-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      {statusLabels.map((item) => {
+                        const isActive = entry.status === item.value;
+                        return (
+                          <HairlineButton
+                            key={item.value}
+                            variant={isActive ? "inverted" : "default"}
+                            onClick={() => onStatusEntry(entry.id, item.value)}
+                          >
+                            {item.label}
+                          </HairlineButton>
+                        );
+                      })}
+                    </div>
+                    <div className="flex justify-end">
+                      <RatingControl
+                        value={entry.preRating}
+                        onRate={(value) => onRateEntry(entry.id, value)}
+                      />
+                    </div>
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between font-mono text-[0.7rem] uppercase tracking-[0.08em] text-ink-muted">
+                        <span>{dict.drawer.entryPreNotesLabel}</span>
+                        <span>
+                          {preNotesState === "saving"
+                            ? dict.common.saving
+                            : preNotesState === "saved"
+                              ? dict.common.saved
+                              : preNotesState === "error"
+                                ? dict.common.saveError
+                                : ""}
+                        </span>
+                      </div>
+                      <textarea
+                        aria-label={dict.drawer.entryPreNotesLabel}
+                        value={preNotesDraft}
+                        onChange={(event) => handlePreNotesChange(event.target.value)}
+                        onBlur={() => {
+                          if (preNotesDebounceRef.current) {
+                            clearTimeout(preNotesDebounceRef.current);
+                            preNotesDebounceRef.current = null;
+                          }
+                          void flushPreNotes(preNotesDraft);
+                        }}
+                        placeholder={dict.drawer.entryPreNotesPlaceholder}
+                        className="min-h-[70px] w-full resize-y border border-line bg-surface p-3 font-serif text-[1.05rem] text-ink placeholder:text-ink-muted focus:border-acid focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Post-festival rating promoted right after pre-festival once festival has ended */}
+              {isPast ? (
+                <div className="border border-line">
+                  <div className="flex items-center justify-between gap-2 bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink">
+                    <span>{dict.drawer.postFestivalTitle}</span>
+                    {entry.liveRating !== null ? (
+                      <span className="border border-acid bg-acid px-1.5 py-0.5 text-[0.64rem] font-semibold text-acid-ink">
+                        {dict.drawer.liveBadge(entry.liveRating)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {postFestivalBody}
+                </div>
+              ) : null}
+            </>
+          )}
 
           {/* Joint act quick links (collaborations) */}
           {isCollaboration
@@ -1284,7 +1318,7 @@ export function ArtistDrawer({
           ) : null}
 
           {/* Post-festival: collapsed and secondary while festival is upcoming */}
-          {!isPast ? (
+          {canRatePerformance && !isPast ? (
             <details open={entry.liveRating !== null} className="border border-line">
               <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 font-mono text-[0.7rem] uppercase tracking-[0.08em] text-ink-muted">
                 <span>{dict.drawer.postFestivalTitle}</span>

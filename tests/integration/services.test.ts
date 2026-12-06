@@ -733,4 +733,85 @@ describe("integration: services against real database", () => {
     expect(detail?.isFestivalPast).toBe(true);
     expect(detail?.liveRating).toBe(5);
   });
+
+  it("blocks pre/live performance ratings for festivals the user does not follow while still allowing global artist ratings", async () => {
+    const fest = await createFestival(
+      {
+        name: "Other User Fest",
+        year: 2027,
+        location: "Bilbao",
+        startDate: new Date("2027-07-10T00:00:00.000Z"),
+        endDate: new Date("2027-07-12T00:00:00.000Z"),
+      },
+      testUserId,
+      db,
+    );
+    await importFestivalLineup(
+      {
+        festivalId: fest.id,
+        rows: [
+          {
+            billingName: "Exclusive Act",
+            artistNames: ["Exclusive Act"],
+            subtitle: null,
+            day: null,
+            stage: null,
+            setTime: null,
+            included: true,
+          },
+        ],
+      },
+      { db, enqueueSync: false },
+    );
+
+    const [entry] = await listFestivalEntries(testUserId, fest.id, {}, db);
+    const entryId = entry?.id as string;
+    const artistId = entry?.artists[0]?.artist.id as string;
+
+    const outsider = await db.user.create({
+      data: {
+        username: "outsider_user",
+        normalizedUsername: "outsider_user",
+        email: "outsider@kue.test",
+        normalizedEmail: "outsider@kue.test",
+        passwordHash: "hash",
+      },
+    });
+
+    const detailBefore = await getEntryDetail(outsider.id, entryId, db);
+    expect(detailBefore?.isInMyFestivals).toBe(false);
+
+    await expect(
+      updateEntryPreRating(outsider.id, { entryId, preRating: 4 }, db),
+    ).rejects.toThrow();
+    await expect(
+      updateEntryStatus(outsider.id, { entryId, status: "LISTENING" }, db),
+    ).rejects.toThrow();
+    await expect(
+      updateEntryPreNotes(outsider.id, { entryId, preNotes: "Nope" }, db),
+    ).rejects.toThrow();
+    await expect(
+      updateEntrySchedule(outsider.id, { entryId, liveRating: 5, liveNotes: "Nope" }, db, {
+        allowSharedSchedule: false,
+      }),
+    ).rejects.toThrow();
+
+    // Global artist rating still works without following the festival.
+    const artistRated = await updateArtistRating(outsider.id, { artistId, rating: 5 }, db);
+    expect(artistRated.rating).toBe(5);
+
+    // After adding the festival edition, pre and live ratings work.
+    await db.userFestivalEdition.create({
+      data: { userId: outsider.id, editionId: fest.id },
+    });
+    const detailAfter = await getEntryDetail(outsider.id, entryId, db);
+    expect(detailAfter?.isInMyFestivals).toBe(true);
+
+    const preRated = await updateEntryPreRating(outsider.id, { entryId, preRating: 4 }, db);
+    expect(preRated.preRating).toBe(4);
+    const liveRated = await updateEntrySchedule(outsider.id, { entryId, liveRating: 5 }, db, {
+      allowSharedSchedule: false,
+    });
+    expect(liveRated.liveRating).toBe(5);
+  });
 });

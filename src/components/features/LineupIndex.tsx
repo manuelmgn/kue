@@ -9,6 +9,7 @@ interface LineupIndexProps {
   entries: LineupEntryDTO[];
   focusedIndex: number;
   isPastFestival?: boolean;
+  canRateEntry?: boolean;
   onFocusIndex: (index: number) => void;
   onSelectEntry: (entryId: string) => void;
   onQuickRate: (entryId: string, rating: number | null) => void;
@@ -18,6 +19,7 @@ export function LineupIndex({
   entries,
   focusedIndex,
   isPastFestival = false,
+  canRateEntry = true,
   onFocusIndex,
   onSelectEntry,
   onQuickRate,
@@ -126,13 +128,17 @@ export function LineupIndex({
               {noteText}
             </div>
 
-            <div className="col-span-2 mt-2 pl-10 md:col-span-1 md:mt-0 md:flex md:justify-end md:pl-0 md:pr-4">
-              <RatingControl
-                compact
-                value={rating}
-                onRate={(value) => onQuickRate(entry.id, value)}
-              />
-            </div>
+            {canRateEntry ? (
+              <div className="col-span-2 mt-2 pl-10 md:col-span-1 md:mt-0 md:flex md:justify-end md:pl-0 md:pr-4">
+                <RatingControl
+                  compact
+                  value={rating}
+                  onRate={(value) => onQuickRate(entry.id, value)}
+                />
+              </div>
+            ) : (
+              <div className="hidden md:block" />
+            )}
           </div>
         );
       })}

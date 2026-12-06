@@ -278,6 +278,8 @@ export interface Dictionary {
     postFestivalTitle: string;
     noPreRatingBeforeFestival: string;
     preRatingAria: (rating: number | null) => string;
+    addFestivalToRateTitle: string;
+    addFestivalToRateHint: string;
   };
   disambiguate: {
     title: string;

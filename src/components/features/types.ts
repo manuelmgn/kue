@@ -226,6 +226,7 @@ export interface EntryDetailDTO {
   festivalName: string;
   festivalYear: number;
   isFestivalPast: boolean;
+  isInMyFestivals?: boolean;
   billingName: string;
   subtitle: string | null;
   day: string | null;

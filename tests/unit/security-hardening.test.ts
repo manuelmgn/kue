@@ -104,11 +104,15 @@ describe("unit: security hardening", () => {
       festivalEntry: {
         findUnique: vi.fn().mockResolvedValue({
           id: "entry_1",
+          editionId: "edition_1",
           day: "Friday",
           stage: "Main",
           setTime: "21:00",
         }),
         update: festivalEntryUpdate,
+      },
+      userFestivalEdition: {
+        findUnique: vi.fn().mockResolvedValue({ editionId: "edition_1" }),
       },
       userEntryState: {
         upsert: userEntryStateUpsert,

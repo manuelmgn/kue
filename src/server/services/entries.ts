@@ -242,6 +242,16 @@ function assertPreFestivalEditable(edition: {
   }
 }
 
+async function assertUserFollowsEdition(userId: string, editionId: string, db: PrismaClient) {
+  const membership = await db.userFestivalEdition.findUnique({
+    where: { userId_editionId: { userId, editionId } },
+    select: { editionId: true },
+  });
+  if (!membership) {
+    throw new ForbiddenError("Añade este festival a tus festivales para valorar esta actuación");
+  }
+}
+
 /** Values a performance ("ganas de verla") with a 1..5 pre-rating or clears it. */
 export async function updateEntryPreRating(
   userId: string,
@@ -250,6 +260,7 @@ export async function updateEntryPreRating(
 ) {
   const input = updateEntryPreRatingSchema.parse(rawInput);
   const entry = await assertEntryExists(input.entryId, db);
+  await assertUserFollowsEdition(userId, entry.editionId, db);
   assertPreFestivalEditable(entry.edition);
 
   const existing = await db.userEntryState.findUnique({
@@ -292,6 +303,7 @@ export async function updateEntryStatus(
 ) {
   const input = updateEntryStatusSchema.parse(rawInput);
   const entry = await assertEntryExists(input.entryId, db);
+  await assertUserFollowsEdition(userId, entry.editionId, db);
   assertPreFestivalEditable(entry.edition);
 
   const updated = await db.userEntryState.upsert({
@@ -314,6 +326,7 @@ export async function updateEntryPreNotes(
 ) {
   const input = updateEntryPreNotesSchema.parse(rawInput);
   const entry = await assertEntryExists(input.entryId, db);
+  await assertUserFollowsEdition(userId, entry.editionId, db);
   assertPreFestivalEditable(entry.edition);
 
   const updated = await db.userEntryState.upsert({
@@ -340,7 +353,7 @@ export async function updateEntrySchedule(
 
   const existing = await db.festivalEntry.findUnique({
     where: { id: input.entryId },
-    select: { id: true, day: true, stage: true, setTime: true },
+    select: { id: true, editionId: true, day: true, stage: true, setTime: true },
   });
   if (!existing) {
     throw new DomainError("Entrada de cartel no encontrada");
@@ -386,6 +399,7 @@ export async function updateEntrySchedule(
   let personalState: { liveRating: number | null; liveNotes: string };
 
   if (hasPersonalUpdate) {
+    await assertUserFollowsEdition(userId, existing.editionId, db);
     const upserted = await db.userEntryState.upsert({
       where: { userId_entryId: { userId, entryId: input.entryId } },
       create: {
@@ -629,62 +643,67 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
 
   const artistIds = entry.artists.map((link) => link.artistId);
 
-  const [entryState, artists, artistStates, albumRows, friendIds] = await Promise.all([
-    db.userEntryState.findUnique({
-      where: { userId_entryId: { userId, entryId } },
-      select: {
-        status: true,
-        preRating: true,
-        preNotes: true,
-        liveRating: true,
-        liveNotes: true,
-      },
-    }),
-    db.artist.findMany({
-      where: { id: { in: artistIds } },
-      select: {
-        id: true,
-        name: true,
-        mbid: true,
-        country: true,
-        bio: true,
-        imagePath: true,
-        syncStatus: true,
-        syncError: true,
-      },
-    }),
-    artistIds.length > 0
-      ? db.userArtistState.findMany({
-          where: { userId, artistId: { in: artistIds } },
-          select: { artistId: true, rating: true, notes: true },
-        })
-      : Promise.resolve([]),
-    artistIds.length > 0
-      ? db.album
-          .findMany({
-            where: { artistId: { in: artistIds } },
-            select: {
-              id: true,
-              artistId: true,
-              mbid: true,
-              title: true,
-              releaseYear: true,
-              releaseType: true,
-              coverPath: true,
-              artistCredit: true,
-              creditedArtistMbids: true,
-              userStates: {
-                where: { userId },
-                take: 1,
-                select: { isPinned: true, customUrl: true },
-              },
-            },
-            orderBy: [{ releaseYear: "desc" }, { title: "asc" }],
+  const [entryState, artists, artistStates, albumRows, friendIds, userEditionMembership] =
+    await Promise.all([
+      db.userEntryState.findUnique({
+        where: { userId_entryId: { userId, entryId } },
+        select: {
+          status: true,
+          preRating: true,
+          preNotes: true,
+          liveRating: true,
+          liveNotes: true,
+        },
+      }),
+      db.artist.findMany({
+        where: { id: { in: artistIds } },
+        select: {
+          id: true,
+          name: true,
+          mbid: true,
+          country: true,
+          bio: true,
+          imagePath: true,
+          syncStatus: true,
+          syncError: true,
+        },
+      }),
+      artistIds.length > 0
+        ? db.userArtistState.findMany({
+            where: { userId, artistId: { in: artistIds } },
+            select: { artistId: true, rating: true, notes: true },
           })
-          .then((albums) => albums.map(toEntryAlbumRow))
-      : Promise.resolve([] as EntryDetailAlbumRow[]),
-    getAcceptedFriendIds(userId, db),
-  ]);
+        : Promise.resolve([]),
+      artistIds.length > 0
+        ? db.album
+            .findMany({
+              where: { artistId: { in: artistIds } },
+              select: {
+                id: true,
+                artistId: true,
+                mbid: true,
+                title: true,
+                releaseYear: true,
+                releaseType: true,
+                coverPath: true,
+                artistCredit: true,
+                creditedArtistMbids: true,
+                userStates: {
+                  where: { userId },
+                  take: 1,
+                  select: { isPinned: true, customUrl: true },
+                },
+              },
+              orderBy: [{ releaseYear: "desc" }, { title: "asc" }],
+            })
+            .then((albums) => albums.map(toEntryAlbumRow))
+        : Promise.resolve([] as EntryDetailAlbumRow[]),
+      getAcceptedFriendIds(userId, db),
+      db.userFestivalEdition.findUnique({
+        where: { userId_editionId: { userId, editionId: entry.editionId } },
+        select: { editionId: true },
+      }),
+    ]);
 
   const artistById = new Map(artists.map((artist) => [artist.id, artist]));
   const artistStateById = new Map(artistStates.map((state) => [state.artistId, state]));
@@ -878,6 +897,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     festivalName: entry.edition.festival.name,
     festivalYear: Number(entry.edition.year),
     isFestivalPast: isEditionPast(entry.edition),
+    isInMyFestivals: Boolean(userEditionMembership),
     billingName: entry.billingName,
     subtitle: entry.subtitle,
     day: entry.day,

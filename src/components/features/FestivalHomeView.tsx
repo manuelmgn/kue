@@ -452,6 +452,9 @@ export function FestivalHomeView({
           entry={openEntry}
           isAdmin={isAdmin}
           isPastFestival={!isUpcoming}
+          isInMyFestivals={inMine}
+          onAddFestival={handleAdd}
+          addingFestival={adding}
           onClose={() => setOpenEntryId(null)}
           {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}
