@@ -1,6 +1,6 @@
 {
   "name": "kue",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,7 +18,8 @@
     "test:e2e": "playwright test",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
-    "push:vapid": "node scripts/generate-vapid-keys.mjs"
+    "push:vapid": "node scripts/generate-vapid-keys.mjs",
+    "splash:ios": "node scripts/generate-ios-splash.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

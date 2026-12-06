@@ -15,26 +15,24 @@ import type {
 } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { StatusBanner } from "@/components/ui/StatusBanner";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { unsubscribeCurrentDevicePush } from "@/domain/pwa-client";
 import type { VisibilityScope } from "@/domain/schemas";
+import {
+  resolveSystemScheme,
+  syncAppleStatusBarStyle,
+  syncThemeColorMeta,
+  THEME_STORAGE_KEY,
+  type ThemePreference,
+} from "@/domain/theme";
 import type { Locale } from "@/i18n/config";
 import { useI18n } from "@/i18n/context";
 
-type ThemePreference = "system" | "dark" | "light";
-
-interface SettingsViewProps {
-  currentUser: AuthUserDTO;
-  initialProfile?: UserProfileSummaryDTO;
-  initialPrivacy?: UserPrivacySettingsDTO;
-  initialPushStatus?: PushStatusDTO;
-  unreadNotificationsCount?: number;
-  appVersion?: string;
-}
-
 function readStoredTheme(): ThemePreference {
   try {
-    const stored = localStorage.getItem("kue-theme");
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
     if (stored === "dark" || stored === "light") {
       return stored;
     }
@@ -44,42 +42,33 @@ function readStoredTheme(): ThemePreference {
   return "system";
 }
 
-function syncThemeColorMetas(pref: ThemePreference) {
-  const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-  if (metas.length === 0) {
-    return;
-  }
-  for (const meta of metas) {
-    const media = meta.getAttribute("media") ?? "";
-    if (pref === "dark") {
-      meta.setAttribute("content", "#000000");
-    } else if (pref === "light") {
-      meta.setAttribute("content", "#f4f4ef");
-    } else if (media.includes("light")) {
-      meta.setAttribute("content", "#f4f4ef");
-    } else {
-      meta.setAttribute("content", "#000000");
-    }
-  }
-}
-
 function applyThemePreference(next: ThemePreference) {
   const metaContent = next === "system" ? "light dark" : next;
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) {
     meta.setAttribute("content", metaContent);
   }
-  syncThemeColorMetas(next);
+  syncThemeColorMeta(next, resolveSystemScheme());
+  syncAppleStatusBarStyle(next, resolveSystemScheme());
   try {
     if (next === "system") {
-      localStorage.removeItem("kue-theme");
+      localStorage.removeItem(THEME_STORAGE_KEY);
     } else {
-      localStorage.setItem("kue-theme", next);
+      localStorage.setItem(THEME_STORAGE_KEY, next);
     }
     window.dispatchEvent(new Event("kue-theme-change"));
   } catch {
     // Ignore storage errors in restricted contexts
   }
+}
+
+interface SettingsViewProps {
+  currentUser: AuthUserDTO;
+  initialProfile?: UserProfileSummaryDTO;
+  initialPrivacy?: UserPrivacySettingsDTO;
+  initialPushStatus?: PushStatusDTO;
+  unreadNotificationsCount?: number;
+  appVersion?: string;
 }
 
 export function SettingsView({
@@ -94,7 +83,8 @@ export function SettingsView({
   const router = useRouter();
   const formId = useId();
   const [theme, setTheme] = useState<ThemePreference>("system");
-  const [systemScheme, setSystemScheme] = useState<"dark" | "light">("dark");
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)", true);
+  const systemScheme: "dark" | "light" = prefersDark ? "dark" : "light";
   const [savingLocale, setSavingLocale] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -127,27 +117,20 @@ export function SettingsView({
       if (meta) {
         meta.setAttribute("content", pref === "system" ? "light dark" : pref);
       }
-      syncThemeColorMetas(pref);
+      syncThemeColorMeta(pref, resolveSystemScheme());
+      syncAppleStatusBarStyle(pref, resolveSystemScheme());
     };
     syncTheme();
 
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const syncSystemScheme = () => {
-      setSystemScheme(mediaQuery.matches ? "dark" : "light");
-    };
-    syncSystemScheme();
-
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "kue-theme" || event.key === null) {
+      if (event.key === THEME_STORAGE_KEY || event.key === null) {
         syncTheme();
       }
     };
 
-    mediaQuery.addEventListener("change", syncSystemScheme);
     window.addEventListener("kue-theme-change", syncTheme);
     window.addEventListener("storage", onStorage);
     return () => {
-      mediaQuery.removeEventListener("change", syncSystemScheme);
       window.removeEventListener("kue-theme-change", syncTheme);
       window.removeEventListener("storage", onStorage);
     };
@@ -698,14 +681,7 @@ export function SettingsView({
         </section>
       </div>
 
-      {savedNotice ? (
-        <p
-          role="status"
-          className="border border-line bg-surface px-4 py-2.5 font-mono text-xs uppercase tracking-[0.06em] text-ink-muted"
-        >
-          {dict.settings.savedNotice}
-        </p>
-      ) : null}
+      {savedNotice ? <StatusBanner>{dict.settings.savedNotice}</StatusBanner> : null}
 
       {appVersion ? (
         <footer className="border-t border-line pt-4 text-right font-mono text-[0.68rem] tracking-[0.08em] text-ink-muted/70">

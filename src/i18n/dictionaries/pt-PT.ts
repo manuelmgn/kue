@@ -1032,5 +1032,11 @@ export const ptPT: Dictionary = {
       count === 1 ? "1 alteração pendente" : `${count} alterações pendentes`,
     syncingChanges: "A sincronizar alterações…",
     changeQueued: "Guardado sem ligação",
+    wakeLockLabel: "Ecrã ativo",
+    wakeLockDenied: "Não foi possível manter o ecrã ligado",
+    refreshAction: "Atualizar",
+    refreshingAction: "A atualizar…",
+    pullToRefreshHint: "Desliza para atualizar",
+    pullToRefreshRelease: "Solta para atualizar",
   },
 };

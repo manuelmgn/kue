@@ -2,6 +2,8 @@
 
 import type { LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
+import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
+import { ScoreBadge } from "@/components/ui/ScoreBadge";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
 
@@ -45,13 +47,6 @@ export function LineupGrid({
             : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
         const isCollaboration = entry.artists.length > 1;
 
-        const ratingClass =
-          rating !== null && rating >= 4
-            ? "border-acid bg-acid font-semibold text-acid-ink"
-            : rating !== null
-              ? "border-line text-ink"
-              : "border-line text-ink-muted";
-
         return (
           <article
             key={entry.id}
@@ -78,32 +73,17 @@ export function LineupGrid({
                       {dict.drawer.preBadge(entry.preRating)}
                     </span>
                   ) : null}
-                  <span
-                    className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${ratingClass}`}
-                  >
-                    {rating !== null ? `${rating}/5` : "—"}
-                  </span>
+                  <ScoreBadge rating={rating} size="md" />
                 </div>
               </div>
 
               <div className="relative w-full">
                 {isCollaboration ? (
-                  <div
-                    className={`grid gap-px border border-line bg-line ${
-                      entry.artists.length === 2 ? "grid-cols-2" : "grid-cols-3"
-                    }`}
-                  >
-                    {entry.artists.slice(0, entry.artists.length === 2 ? 2 : 3).map((artist) => (
-                      <Artwork
-                        key={artist.id}
-                        src={toMediaApiUrl(artist.imagePath)}
-                        alt={artist.name}
-                        seedText={artist.name}
-                        variant="artist"
-                        className="aspect-[4/3] w-full"
-                      />
-                    ))}
-                  </div>
+                  <CollaborationArtwork
+                    artists={entry.artists}
+                    maxItems={entry.artists.length === 2 ? 2 : 3}
+                    bordered
+                  />
                 ) : (
                   <Artwork
                     src={imageUrl}

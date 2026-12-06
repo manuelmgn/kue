@@ -1030,5 +1030,11 @@ export const gl: Dictionary = {
     pendingChanges: (count) => (count === 1 ? "1 cambio pendente" : `${count} cambios pendentes`),
     syncingChanges: "Sincronizando cambios…",
     changeQueued: "Gardado sen conexión",
+    wakeLockLabel: "Pantalla activa",
+    wakeLockDenied: "Non se puido manter a pantalla acesa",
+    refreshAction: "Actualizar",
+    refreshingAction: "Actualizando…",
+    pullToRefreshHint: "Desliza para actualizar",
+    pullToRefreshRelease: "Solta para actualizar",
   },
 };

@@ -17,12 +17,17 @@ import {
 import { ArtistPhotoAdminControls } from "@/components/features/ArtistPhotoAdminControls";
 import type { AlbumDTO, EntryDetailDTO, LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
+import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
 import { Drawer } from "@/components/ui/Drawer";
+import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import { TextArea } from "@/components/ui/FormPrimitives";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { RatingControl } from "@/components/ui/RatingControl";
+import { ScoreBadge } from "@/components/ui/ScoreBadge";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { useDebouncedSave } from "@/components/ui/useDebouncedSave";
 import { billingNameIncludesAllArtists } from "@/domain/artist-matching";
-import { getAlbumExternalLinks, getArtistExternalLinks } from "@/domain/external-links";
+import { getAlbumExternalLinks } from "@/domain/external-links";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { isOnline, queueEntryMutation } from "@/domain/offline-queue";
@@ -98,10 +103,6 @@ export function ArtistDrawer({
 
   const [detail, setDetail] = useState<EntryDetailDTO | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [preNotesDraft, setPreNotesDraft] = useState(entry?.preNotes ?? "");
-  const [preNotesState, setPreNotesState] = useState<
-    "idle" | "saving" | "saved" | "queued" | "error"
-  >("idle");
   const [artistNotesDraft, setArtistNotesDraft] = useState<Record<string, string>>({});
   const [artistNotesState, setArtistNotesState] = useState<
     Record<string, "idle" | "saving" | "saved" | "error">
@@ -130,8 +131,6 @@ export function ArtistDrawer({
   const [savingArtists, setSavingArtists] = useState(false);
   const [artistsError, setArtistsError] = useState<string | null>(null);
 
-  const preNotesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const preNotesSavedRef = useRef(entry?.preNotes ?? "");
   const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveSaveSeqRef = useRef(0);
   const liveSavedRef = useRef<{
@@ -207,10 +206,6 @@ export function ArtistDrawer({
   // Reset state only when switching to a different lineup entry.
   // biome-ignore lint/correctness/useExhaustiveDependencies: entry detail is refetched by entryId only
   useEffect(() => {
-    if (preNotesDebounceRef.current) {
-      clearTimeout(preNotesDebounceRef.current);
-      preNotesDebounceRef.current = null;
-    }
     if (liveDebounceRef.current) {
       clearTimeout(liveDebounceRef.current);
       liveDebounceRef.current = null;
@@ -229,9 +224,6 @@ export function ArtistDrawer({
       setDetail(null);
       return;
     }
-    setPreNotesDraft(entry?.preNotes ?? "");
-    preNotesSavedRef.current = entry?.preNotes ?? "";
-    setPreNotesState("idle");
     setDayDraft(entry?.day ?? "");
     setStageDraft(entry?.stage ?? "");
     setTimeDraft(entry?.setTime ?? "");
@@ -252,10 +244,6 @@ export function ArtistDrawer({
     setDetail(null);
     void loadDetail(entryId);
     return () => {
-      if (preNotesDebounceRef.current) {
-        clearTimeout(preNotesDebounceRef.current);
-        preNotesDebounceRef.current = null;
-      }
       if (liveDebounceRef.current) {
         clearTimeout(liveDebounceRef.current);
         liveDebounceRef.current = null;
@@ -366,63 +354,48 @@ export function ArtistDrawer({
     }
   };
 
-  const flushPreNotes = async (text: string) => {
-    if (!entryId || text === preNotesSavedRef.current) {
-      return;
-    }
-    const targetEntryId = entryId;
-    setPreNotesState("saving");
-
-    const commitPreNotes = (savedText: string, queued: boolean) => {
-      preNotesSavedRef.current = savedText;
-      setDetail((prev) => {
-        if (!prev) return prev;
-        const next = { ...prev, preNotes: savedText };
-        setCachedDetail(prev.id, next);
-        return next;
-      });
-      onPreNotesSaved(targetEntryId, savedText);
-      setPreNotesState(queued ? "queued" : "saved");
-    };
-
-    if (!isOnline()) {
-      const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
-      if (queued) {
-        commitPreNotes(text, true);
-      } else {
-        setPreNotesState("error");
+  const {
+    draft: preNotesDraft,
+    saveState: preNotesState,
+    handleChange: handlePreNotesChange,
+    flush: flushPreNotes,
+  } = useDebouncedSave({
+    resetKey: entryId,
+    initialValue: entry?.preNotes ?? "",
+    delayMs: 600,
+    onSave: async (text) => {
+      if (!entryId) {
+        return "error";
       }
-      return;
-    }
+      const targetEntryId = entryId;
+      const commitPreNotes = (savedText: string, queued: boolean) => {
+        setDetail((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev, preNotes: savedText };
+          setCachedDetail(prev.id, next);
+          return next;
+        });
+        onPreNotesSaved(targetEntryId, savedText);
+        return queued ? ("queued" as const) : ("saved" as const);
+      };
 
-    try {
-      const res = await saveEntryPreNotesAction({ entryId: targetEntryId, preNotes: text });
-      if (!res.ok) {
-        setPreNotesState("error");
-        return;
+      if (!isOnline()) {
+        const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+        return queued ? commitPreNotes(text, true) : "error";
       }
-      commitPreNotes(res.data.preNotes, false);
-    } catch {
-      const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
-      if (queued) {
-        commitPreNotes(text, true);
-      } else {
-        setPreNotesState("error");
-      }
-    }
-  };
 
-  const handlePreNotesChange = (value: string) => {
-    setPreNotesDraft(value);
-    setPreNotesState("idle");
-    if (preNotesDebounceRef.current) {
-      clearTimeout(preNotesDebounceRef.current);
-    }
-    preNotesDebounceRef.current = setTimeout(() => {
-      preNotesDebounceRef.current = null;
-      void flushPreNotes(value);
-    }, 600);
-  };
+      try {
+        const res = await saveEntryPreNotesAction({ entryId: targetEntryId, preNotes: text });
+        if (!res.ok) {
+          return "error";
+        }
+        return commitPreNotes(res.data.preNotes, false);
+      } catch {
+        const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+        return queued ? commitPreNotes(text, true) : "error";
+      }
+    },
+  });
 
   const flushArtistNotes = async (artistId: string, text: string) => {
     if (text === artistNotesSavedRef.current[artistId]) {
@@ -960,26 +933,16 @@ export function ArtistDrawer({
         {/* Hero */}
         <div className="border-b border-line">
           {isCollaboration ? (
-            <div
-              className={`grid gap-px bg-line ${
-                entry.artists.length === 2 ? "grid-cols-2" : "grid-cols-3"
-              }`}
-            >
-              {entry.artists.map((artist) => (
-                <Artwork
-                  key={artist.id}
-                  src={toMediaApiUrl(
-                    detail?.artists.find((item) => item.id === artist.id)?.imagePath ??
-                      artist.imagePath,
-                  )}
-                  alt={artist.name}
-                  seedText={artist.name}
-                  variant="artist"
-                  priority
-                  className="aspect-[4/3] w-full"
-                />
-              ))}
-            </div>
+            <CollaborationArtwork
+              priority
+              artists={entry.artists.map((artist) => ({
+                id: artist.id,
+                name: artist.name,
+                imagePath:
+                  detail?.artists.find((item) => item.id === artist.id)?.imagePath ??
+                  artist.imagePath,
+              }))}
+            />
           ) : (
             <Artwork
               src={heroImage}
@@ -1171,15 +1134,7 @@ export function ArtistDrawer({
                 <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2 font-mono text-[0.68rem] uppercase tracking-[0.1em] text-ink-muted">
                   <span>{dict.drawer.entrySectionTitle}</span>
                   {entry.preRating !== null ? (
-                    <span
-                      className={`shrink-0 border px-1.5 py-0.5 text-[0.64rem] ${
-                        entry.preRating >= 4
-                          ? "border-acid bg-acid font-semibold text-acid-ink"
-                          : "border-line text-ink"
-                      }`}
-                    >
-                      {entry.preRating}/5
-                    </span>
+                    <ScoreBadge rating={entry.preRating} size="xs" />
                   ) : null}
                 </div>
                 <div className="flex flex-col gap-2 px-4 py-3">
@@ -1242,19 +1197,12 @@ export function ArtistDrawer({
                               : ""}
                     </span>
                   </div>
-                  <textarea
+                  <TextArea
                     aria-label={dict.drawer.entryPreNotesLabel}
                     value={preNotesDraft}
                     onChange={(event) => handlePreNotesChange(event.target.value)}
-                    onBlur={() => {
-                      if (preNotesDebounceRef.current) {
-                        clearTimeout(preNotesDebounceRef.current);
-                        preNotesDebounceRef.current = null;
-                      }
-                      void flushPreNotes(preNotesDraft);
-                    }}
+                    onBlur={() => void flushPreNotes(preNotesDraft)}
                     placeholder={dict.drawer.entryPreNotesPlaceholder}
-                    className="min-h-[70px] w-full resize-y border border-line bg-surface p-3 font-serif text-[1.05rem] text-ink placeholder:text-ink-muted focus:border-acid focus:outline-none"
                   />
                 </div>
               </div>
@@ -1262,39 +1210,7 @@ export function ArtistDrawer({
           )}
 
           {/* Joint act quick links (collaborations) */}
-          {isCollaboration
-            ? (() => {
-                const jointLinks = getArtistExternalLinks(entry.billingName);
-                return (
-                  <div className="grid grid-cols-3 border border-line">
-                    <a
-                      href={jointLinks.appleMusic}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center border-r border-line px-2 py-2.5 text-center font-mono text-[0.66rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                    >
-                      Apple Music ↗
-                    </a>
-                    <a
-                      href={jointLinks.youtube}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center border-r border-line px-2 py-2.5 text-center font-mono text-[0.66rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                    >
-                      YouTube ↗
-                    </a>
-                    <a
-                      href={jointLinks.youtubeLive}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-center px-2 py-2.5 text-center font-mono text-[0.66rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                    >
-                      YouTube Live ↗
-                    </a>
-                  </div>
-                );
-              })()
-            : null}
+          {isCollaboration ? <ExternalMusicLinks query={entry.billingName} size="md" /> : null}
 
           {/* Global artist ratings */}
           <div>
@@ -1313,7 +1229,6 @@ export function ArtistDrawer({
                 const artistDetail = detail?.artists.find((item) => item.id === artist.id);
                 const rating = artist.rating;
                 const notes = artistNotesDraft[artist.id] ?? artistDetail?.notes ?? artist.notes;
-                const externalLinks = getArtistExternalLinks(artist.name);
                 const state = artistNotesState[artist.id] ?? "idle";
                 return (
                   <div key={artist.id} className="flex flex-col gap-3 bg-bg p-4">
@@ -1336,32 +1251,7 @@ export function ArtistDrawer({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 border border-line">
-                      <a
-                        href={externalLinks.appleMusic}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-center border-r border-line px-1 py-2 text-center font-mono text-[0.62rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                      >
-                        Apple Music ↗
-                      </a>
-                      <a
-                        href={externalLinks.youtube}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-center border-r border-line px-1 py-2 text-center font-mono text-[0.62rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                      >
-                        YouTube ↗
-                      </a>
-                      <a
-                        href={externalLinks.youtubeLive}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center justify-center px-1 py-2 text-center font-mono text-[0.62rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                      >
-                        YouTube Live ↗
-                      </a>
-                    </div>
+                    <ExternalMusicLinks query={artist.name} size="sm" />
 
                     {isAdmin ? (
                       <button
@@ -1528,26 +1418,18 @@ export function ArtistDrawer({
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         {review.preRating !== null ? (
-                          <span
-                            className={`border px-2 py-0.5 font-mono text-[0.68rem] uppercase ${
-                              review.preRating >= 4
-                                ? "border-acid bg-acid font-semibold text-acid-ink"
-                                : "border-line text-ink"
-                            }`}
-                          >
-                            {dict.drawer.preBadge(review.preRating)}
-                          </span>
+                          <ScoreBadge
+                            rating={review.preRating}
+                            label={dict.drawer.preBadge(review.preRating)}
+                            size="sm"
+                          />
                         ) : null}
                         {review.liveRating !== null ? (
-                          <span
-                            className={`border px-2 py-0.5 font-mono text-[0.68rem] uppercase ${
-                              review.liveRating >= 4
-                                ? "border-acid bg-acid font-semibold text-acid-ink"
-                                : "border-line text-ink"
-                            }`}
-                          >
-                            {dict.drawer.liveBadge(review.liveRating)}
-                          </span>
+                          <ScoreBadge
+                            rating={review.liveRating}
+                            label={dict.drawer.liveBadge(review.liveRating)}
+                            size="sm"
+                          />
                         ) : null}
                       </div>
                     </div>

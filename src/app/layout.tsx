@@ -5,7 +5,9 @@ import { type ReactNode, Suspense } from "react";
 import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppShell";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
 import { formatCompactDateRange } from "@/domain/date-format";
+import { buildIosSplashLinks } from "@/domain/ios-splash";
 import { ICON_ASSET_VERSION } from "@/domain/manifest";
+import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from "@/domain/theme";
 import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
 import { getCurrentUser } from "@/server/auth/dal";
@@ -83,7 +85,9 @@ export const viewport: Viewport = {
   ],
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("kue-theme");var v=t==="light"||t==="dark"?t:"light dark";var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=v;if(t==="light"||t==="dark"){var c=t==="light"?"#f4f4ef":"#000000";document.querySelectorAll('meta[name="theme-color"]').forEach(function(el){el.setAttribute("content",c);});}}catch(e){}})();`;
+const IOS_SPLASH_LINKS = buildIosSplashLinks();
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("kue-theme");var p=t==="light"||t==="dark"?t:"system";var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute("content",p==="system"?"light dark":p);var metas=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<metas.length;i++){var el=metas[i];if(el.parentNode)el.parentNode.removeChild(el);}var add=function(content,media){var meta=document.createElement("meta");meta.setAttribute("name","theme-color");meta.setAttribute("content",content);if(media)meta.setAttribute("media",media);document.head.appendChild(meta);};if(p==="system"){add("${LIGHT_THEME_COLOR}","(prefers-color-scheme: light)");add("${DARK_THEME_COLOR}","(prefers-color-scheme: dark)");}else{add(p==="light"?"${LIGHT_THEME_COLOR}":"${DARK_THEME_COLOR}");}var resolved=p==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;var sb=document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');if(sb)sb.setAttribute("content",resolved==="dark"?"black":"default");}catch(e){}})();`;
 
 export default async function RootLayout({
   children,
@@ -147,6 +151,14 @@ export default async function RootLayout({
       <head>
         <meta name="color-scheme" content="light dark" />
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+        {IOS_SPLASH_LINKS.map((link) => (
+          <link
+            key={`${link.href}:${link.media}`}
+            rel="apple-touch-startup-image"
+            href={link.href}
+            media={link.media}
+          />
+        ))}
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: Inline theme bootstrap prevents FOUC before hydration */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

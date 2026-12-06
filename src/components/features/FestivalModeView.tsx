@@ -10,6 +10,12 @@ import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { RatingControl } from "@/components/ui/RatingControl";
+import {
+  isWakeLockSupported,
+  readWakeLockPreference,
+  useWakeLock,
+  writeWakeLockPreference,
+} from "@/components/ui/useWakeLock";
 import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
@@ -41,6 +47,25 @@ export function FestivalModeView({
   const [selectedDay, setSelectedDay] = useState<string>(ALL_DAYS_KEY);
   const [onlyMustSee, setOnlyMustSee] = useState<boolean>(true);
   const [offlineEntries, setOfflineEntries] = useState<LineupEntryDTO[]>(entries);
+  const [wakeLockSupported, setWakeLockSupported] = useState(false);
+  const [wakeLockEnabled, setWakeLockEnabled] = useState(false);
+  const wakeLock = useWakeLock(wakeLockEnabled);
+
+  useEffect(() => {
+    const supported = isWakeLockSupported();
+    setWakeLockSupported(supported);
+    if (supported) {
+      setWakeLockEnabled(readWakeLockPreference());
+    }
+  }, []);
+
+  const toggleWakeLock = () => {
+    setWakeLockEnabled((prev) => {
+      const next = !prev;
+      writeWakeLockPreference(next);
+      return next;
+    });
+  };
 
   const {
     optimisticEntries,
@@ -249,6 +274,26 @@ export function FestivalModeView({
         activeTab="agenda"
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
+            {wakeLockSupported ? (
+              <button
+                type="button"
+                aria-pressed={wakeLockEnabled}
+                title={
+                  wakeLock.status === "denied" ? dict.pwa.wakeLockDenied : dict.pwa.wakeLockLabel
+                }
+                onClick={toggleWakeLock}
+                className={`inline-flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 font-mono text-[0.7rem] uppercase tracking-[0.06em] transition-colors ${
+                  wakeLockEnabled
+                    ? "border-acid bg-acid font-semibold text-acid-ink"
+                    : "border-line text-ink-muted hover:border-ink hover:text-ink"
+                }`}
+              >
+                <span aria-hidden="true" className="text-[0.85rem] leading-none">
+                  {wakeLockEnabled ? "☀" : "☾"}
+                </span>
+                {dict.pwa.wakeLockLabel}
+              </button>
+            ) : null}
             <OfflineFestivalPreparation brandSlug={festival.brandSlug} year={festival.year} />
             <IntentLink
               href={festivalComparisonPath(festival, { tab: "agenda" })}

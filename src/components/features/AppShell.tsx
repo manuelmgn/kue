@@ -8,6 +8,7 @@ import {
   MobileScrollHeaderProvider,
   MobileScrollHeaderTitle,
 } from "@/components/ui/MobileScrollHeader";
+import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { syncAppBadge } from "@/domain/pwa-client";
 import { useI18n } from "@/i18n/context";
@@ -45,6 +46,17 @@ function parseSyncStats(payload: SyncApiResponse): SyncStats | null {
     failed: counts.failed ?? 0,
     missingPhotos: counts.missingPhotos ?? 0,
   };
+}
+
+/**
+ * Dynamic views that benefit from an explicit refresh in installed PWAs,
+ * where the browser chrome (and its reload button) is not available.
+ */
+function supportsPullToRefresh(pathname: string): boolean {
+  if (pathname === "/" || pathname === "/notifications" || pathname === "/social") {
+    return true;
+  }
+  return /^\/festivals\/[^/]+\/[^/]+\/agenda\/?$/.test(pathname);
 }
 
 export interface ShellUpcomingFestival {
@@ -724,72 +736,74 @@ export function AppShell({
           </aside>
 
           {/* Main Viewport Content */}
-          <div className="kue-shell-content flex min-h-dvh min-w-0 flex-1 flex-col">{children}</div>
+          <div className="kue-shell-content flex min-h-dvh min-w-0 flex-1 flex-col">
+            <PullToRefresh enabled={supportsPullToRefresh(pathname)}>{children}</PullToRefresh>
+          </div>
         </div>
-
-        {/* TIER 1 (Phone V): 5-column BottomNav (NO central festival button, NO numbers) */}
-        <nav
-          aria-label={dict.nav.bottomAria}
-          className="kue-bottom-nav kue-shell-bottom-nav fixed z-50 grid-cols-5 border-t border-line-strong bg-bg"
-        >
-          {[
-            { href: "/", label: dict.nav.home, active: isHome, icon: <HomeIcon /> },
-            {
-              href: "/festivals",
-              label: dict.nav.festivals,
-              active: isFestivalsRoot || isInsideFestival,
-              icon: <FestivalsIcon />,
-            },
-            { href: "/search", label: dict.nav.search, active: isSearch, icon: <SearchIcon /> },
-            {
-              href: "/social",
-              label: dict.nav.social,
-              active: isSocial,
-              icon: <SocialIcon />,
-              dot: hasIncomingRequests,
-            },
-            {
-              href: "/settings",
-              label: dict.nav.settings,
-              active: isSettings || isAdmin,
-              icon: <SettingsIcon />,
-            },
-          ].map((item, idx) => (
-            <IntentLink
-              key={item.href}
-              href={item.href}
-              showPendingBar
-              aria-current={item.active ? "page" : undefined}
-              className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 transition-colors ${
-                idx < 4 ? "border-r border-line" : ""
-              } ${
-                item.active
-                  ? "bg-surface font-semibold text-ink"
-                  : "text-ink-muted hover:bg-surface hover:text-ink"
-              }`}
-            >
-              {item.active ? (
-                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-acid" />
-              ) : null}
-              <span className="relative">
-                {item.icon}
-                {item.dot ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                    />
-                    <span className="sr-only"> ({incomingRequestsCount})</span>
-                  </>
-                ) : null}
-              </span>
-              <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">
-                {item.label}
-              </span>
-            </IntentLink>
-          ))}
-        </nav>
       </div>
+
+      {/* TIER 1 (Phone V): 5-column BottomNav kept outside overflow-x-clip to preserve viewport fixed anchoring on mobile scroll */}
+      <nav
+        aria-label={dict.nav.bottomAria}
+        className="kue-bottom-nav kue-shell-bottom-nav fixed z-50 grid-cols-5 border-t border-line-strong bg-bg"
+      >
+        {[
+          { href: "/", label: dict.nav.home, active: isHome, icon: <HomeIcon /> },
+          {
+            href: "/festivals",
+            label: dict.nav.festivals,
+            active: isFestivalsRoot || isInsideFestival,
+            icon: <FestivalsIcon />,
+          },
+          { href: "/search", label: dict.nav.search, active: isSearch, icon: <SearchIcon /> },
+          {
+            href: "/social",
+            label: dict.nav.social,
+            active: isSocial,
+            icon: <SocialIcon />,
+            dot: hasIncomingRequests,
+          },
+          {
+            href: "/settings",
+            label: dict.nav.settings,
+            active: isSettings || isAdmin,
+            icon: <SettingsIcon />,
+          },
+        ].map((item, idx) => (
+          <IntentLink
+            key={item.href}
+            href={item.href}
+            showPendingBar
+            aria-current={item.active ? "page" : undefined}
+            className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 transition-colors ${
+              idx < 4 ? "border-r border-line" : ""
+            } ${
+              item.active
+                ? "bg-surface font-semibold text-ink"
+                : "text-ink-muted hover:bg-surface hover:text-ink"
+            }`}
+          >
+            {item.active ? (
+              <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-acid" />
+            ) : null}
+            <span className="relative">
+              {item.icon}
+              {item.dot ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                  />
+                  <span className="sr-only"> ({incomingRequestsCount})</span>
+                </>
+              ) : null}
+            </span>
+            <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">
+              {item.label}
+            </span>
+          </IntentLink>
+        ))}
+      </nav>
     </MobileScrollHeaderProvider>
   );
 }

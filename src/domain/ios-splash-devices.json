@@ -1,0 +1,21 @@
+[
+  { "name": "iPhone 16 Pro Max", "width": 440, "height": 956, "ratio": 3 },
+  { "name": "iPhone 16 Pro", "width": 402, "height": 874, "ratio": 3 },
+  { "name": "iPhone 16 Plus / 15 Pro Max / 14 Pro Max", "width": 430, "height": 932, "ratio": 3 },
+  { "name": "iPhone 16 / 15 / 14 / 13 / 12", "width": 390, "height": 844, "ratio": 3 },
+  { "name": "iPhone 16e / 14 Pro / 15 Pro", "width": 393, "height": 852, "ratio": 3 },
+  { "name": "iPhone 12 Pro Max / 13 Pro Max / 14 Plus", "width": 428, "height": 926, "ratio": 3 },
+  { "name": "iPhone X / XS / 11 Pro / 12 mini / 13 mini", "width": 375, "height": 812, "ratio": 3 },
+  { "name": "iPhone XR / 11", "width": 414, "height": 896, "ratio": 2 },
+  { "name": "iPhone XS Max / 11 Pro Max", "width": 414, "height": 896, "ratio": 3 },
+  { "name": "iPhone 8 Plus", "width": 414, "height": 736, "ratio": 3 },
+  { "name": "iPhone 8 / SE 2 / SE 3", "width": 375, "height": 667, "ratio": 2 },
+  { "name": "iPhone SE 1", "width": 320, "height": 568, "ratio": 2 },
+  { "name": "iPad Pro 12.9", "width": 1024, "height": 1366, "ratio": 2 },
+  { "name": "iPad Pro 13 (M4)", "width": 1032, "height": 1376, "ratio": 2 },
+  { "name": "iPad Pro 11", "width": 834, "height": 1194, "ratio": 2 },
+  { "name": "iPad Air 10.9", "width": 820, "height": 1180, "ratio": 2 },
+  { "name": "iPad 10.2", "width": 810, "height": 1080, "ratio": 2 },
+  { "name": "iPad mini 8.3", "width": 744, "height": 1133, "ratio": 2 },
+  { "name": "iPad 9.7 / mini 7.9", "width": 768, "height": 1024, "ratio": 2 }
+]

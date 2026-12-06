@@ -13,6 +13,7 @@ import type { FestivalSummary, LineupEntryDTO } from "@/components/features/type
 import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { adminEditionEditPath, festivalCartelPath } from "@/domain/festival-routes";
 import { matchesEntryFilters } from "@/domain/rating";
 import type { RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
@@ -84,7 +85,7 @@ export function LineupWorkspace({
   const [view, setView] = useState<ViewMode>(initialView);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [keyboardFocusSeq, setKeyboardFocusSeq] = useState(0);
-  const [isWideViewport, setIsWideViewport] = useState(false);
+  const isWideViewport = useMediaQuery("(min-width: 100rem)");
 
   // Update URL search params via native History API (integrated with Next.js 16 router)
   // so typing in the search bar, toggling filters, or opening an entry never triggers a server RSC roundtrip.
@@ -158,14 +159,6 @@ export function LineupWorkspace({
     onOpenEntryChange: (nextId) => syncUrlParams({ entry: nextId }),
     onCloseAfterMutation: () => router.refresh(),
   });
-
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 100rem)");
-    const sync = () => setIsWideViewport(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
 
   const showPostTriage = isPastFestival && inMyFestivals;
   const totalCount = optimisticEntries.length;
@@ -249,7 +242,7 @@ export function LineupWorkspace({
     };
   });
 
-  // Keyboard triage for ÍNDICE view + global '/' search shortcut
+  // Keyboard triage for index view + global '/' search shortcut
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;

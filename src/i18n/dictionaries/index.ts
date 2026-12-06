@@ -944,6 +944,12 @@ export interface Dictionary {
     pendingChanges: (count: number) => string;
     syncingChanges: string;
     changeQueued: string;
+    wakeLockLabel: string;
+    wakeLockDenied: string;
+    refreshAction: string;
+    refreshingAction: string;
+    pullToRefreshHint: string;
+    pullToRefreshRelease: string;
   };
 }
 

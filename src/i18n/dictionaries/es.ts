@@ -1031,5 +1031,11 @@ export const es: Dictionary = {
     pendingChanges: (count) => (count === 1 ? "1 cambio pendiente" : `${count} cambios pendientes`),
     syncingChanges: "Sincronizando cambios…",
     changeQueued: "Guardado sin conexión",
+    wakeLockLabel: "Pantalla activa",
+    wakeLockDenied: "No se pudo mantener la pantalla encendida",
+    refreshAction: "Actualizar",
+    refreshingAction: "Actualizando…",
+    pullToRefreshHint: "Desliza para actualizar",
+    pullToRefreshRelease: "Suelta para actualizar",
   },
 };

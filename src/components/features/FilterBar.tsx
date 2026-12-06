@@ -1,6 +1,7 @@
 "use client";
 
-import { type RefObject, useEffect, useState } from "react";
+import type { RefObject } from "react";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import type { RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
@@ -32,15 +33,7 @@ export function FilterBar({
   onViewChange,
 }: FilterBarProps) {
   const { dict } = useI18n();
-  const [isCompact, setIsCompact] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const sync = () => setIsCompact(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
+  const isCompact = useMediaQuery("(max-width: 639px)");
 
   return (
     <section

@@ -10,10 +10,10 @@ import type { ArtistDetailDTO, GlobalArtistSearchItemDTO } from "@/components/fe
 import { Artwork } from "@/components/ui/Artwork";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { RatingControl } from "@/components/ui/RatingControl";
-import { getArtistExternalLinks } from "@/domain/external-links";
 import { festivalEntryPath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
@@ -152,8 +152,6 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
       setSearchError(dict.common.unexpectedError);
     }
   };
-
-  const externalLinks = detail ? getArtistExternalLinks(detail.name) : null;
 
   return (
     <main className="w-full min-h-[calc(100dvh-3rem)] sm:min-h-dvh">
@@ -342,34 +340,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
               />
             </div>
 
-            {externalLinks ? (
-              <div className="grid grid-cols-3 border border-line">
-                <a
-                  href={externalLinks.appleMusic}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-center border-r border-line px-2 py-3 text-center font-mono text-[0.68rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                >
-                  Apple Music ↗
-                </a>
-                <a
-                  href={externalLinks.youtube}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-center border-r border-line px-2 py-3 text-center font-mono text-[0.68rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                >
-                  YouTube ↗
-                </a>
-                <a
-                  href={externalLinks.youtubeLive}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-center px-2 py-3 text-center font-mono text-[0.68rem] uppercase tracking-[0.04em] transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink"
-                >
-                  YouTube Live ↗
-                </a>
-              </div>
-            ) : null}
+            <ExternalMusicLinks query={detail.name} size="lg" />
 
             {/* All Festivals where this artist plays/played — highlighting user's own festivals */}
             <div>

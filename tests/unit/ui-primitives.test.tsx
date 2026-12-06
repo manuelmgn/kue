@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import { ScoreBadge } from "@/components/ui/ScoreBadge";
+import { StatusBanner } from "@/components/ui/StatusBanner";
+import { useDebouncedSave } from "@/components/ui/useDebouncedSave";
+
+function DebouncedSaveHarness({
+  resetKey,
+  initialValue,
+  onSave,
+}: {
+  resetKey: string | null;
+  initialValue: string;
+  onSave: (value: string) => Promise<"saved" | "queued" | "error">;
+}) {
+  const { draft, saveState, handleChange, flush } = useDebouncedSave({
+    resetKey,
+    initialValue,
+    onSave,
+    delayMs: 200,
+  });
+
+  return (
+    <div>
+      <input
+        aria-label="Draft"
+        value={draft}
+        onChange={(event) => handleChange(event.target.value)}
+        onBlur={() => void flush()}
+      />
+      <span data-testid="save-state">{saveState}</span>
+    </div>
+  );
+}
+
+describe("shared UI primitives", () => {
+  it("highlights ScoreBadge in acid tone for ratings >= 4", () => {
+    const { rerender } = render(<ScoreBadge rating={5} />);
+    const highBadge = screen.getByText("5/5");
+    expect(highBadge.className).toContain("bg-acid");
+
+    rerender(<ScoreBadge rating={2} />);
+    const lowBadge = screen.getByText("2/5");
+    expect(lowBadge.className).not.toContain("bg-acid");
+
+    rerender(<ScoreBadge rating={null} />);
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
+  it("renders all three external music platform links for a query", () => {
+    render(<ExternalMusicLinks query="Mabe Fratti" />);
+    expect(screen.getByRole("link", { name: /Apple Music/ })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: /^YouTube ↗$/ })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: /YouTube Live/ })).toHaveAttribute("target", "_blank");
+  });
+
+  it("supports dismissible StatusBanner", () => {
+    const onDismiss = vi.fn();
+    render(
+      <StatusBanner variant="error" onDismiss={onDismiss} dismissLabel="Close">
+        Failed to save
+      </StatusBanner>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to save");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("debounces saves and flushes immediately on blur via useDebouncedSave", async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn().mockResolvedValue("saved");
+    render(<DebouncedSaveHarness resetKey="entry-1" initialValue="" onSave={onSave} />);
+
+    const input = screen.getByLabelText("Draft");
+    fireEvent.change(input, { target: { value: "Great live energy" } });
+    expect(onSave).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(onSave).toHaveBeenCalledWith("Great live energy");
+    expect(screen.getByTestId("save-state")).toHaveTextContent("saved");
+
+    fireEvent.change(input, { target: { value: "Updated note" } });
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+    expect(onSave).toHaveBeenCalledWith("Updated note");
+    vi.useRealTimers();
+  });
+});
