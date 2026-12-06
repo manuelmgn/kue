@@ -997,8 +997,8 @@ export async function listAdminArtists(
 
   if (rawQuery) {
     const orClauses: Prisma.ArtistWhereInput[] = [
-      { mbid: { contains: rawQuery } },
-      { country: { contains: rawQuery } },
+      { mbid: { contains: rawQuery.toLowerCase() } },
+      { country: { contains: rawQuery.toUpperCase() } },
     ];
     if (normalizedNeedle) {
       orClauses.push(
@@ -1140,7 +1140,7 @@ export async function adminCreateArtist(
       data: {
         name: input.name,
         normalizedName,
-        country: input.country && input.country.length > 0 ? input.country : null,
+        country: input.country && input.country.length > 0 ? input.country.toUpperCase() : null,
         mbid: input.mbid ?? null,
         syncStatus: "PENDING",
         ...(uniqueAliases.length > 0
@@ -1215,7 +1215,10 @@ export async function adminUpdateArtist(
         name: input.name,
         normalizedName: nextNormalized,
         ...(input.country !== undefined
-          ? { country: input.country && input.country.length > 0 ? input.country : null }
+          ? {
+              country:
+                input.country && input.country.length > 0 ? input.country.toUpperCase() : null,
+            }
           : {}),
       },
       select: adminArtistSelect,
@@ -1322,7 +1325,7 @@ export async function adminRemoveArtistAlias(
  */
 export async function adminMergeArtists(
   rawInput: AdminMergeArtistsInput,
-  options: { db?: PrismaClient; mediaDir?: string } = {},
+  options: ArtistPhotoServiceOptions = {},
 ): Promise<AdminArtistRowDTO> {
   const input = adminMergeArtistsSchema.parse(rawInput);
   if (input.sourceArtistId === input.targetArtistId) {
@@ -1330,7 +1333,7 @@ export async function adminMergeArtists(
   }
   const db = options.db ?? getDb();
 
-  const { merged, staleMediaPaths } = await db.$transaction(async (tx) => {
+  const { merged, staleMediaPaths, shouldResync } = await db.$transaction(async (tx) => {
     const [source, target] = await Promise.all([
       tx.artist.findUnique({
         where: { id: input.sourceArtistId },
@@ -1460,6 +1463,8 @@ export async function adminMergeArtists(
     }
     if (inheritMbid) {
       patch.mbid = source.mbid;
+      patch.syncStatus = "PENDING";
+      patch.syncError = null;
       if (!target.country && source.country) {
         patch.country = source.country;
       }
@@ -1480,11 +1485,15 @@ export async function adminMergeArtists(
             select: adminArtistSelect,
           });
 
-    return { merged: updatedTarget, staleMediaPaths: stalePaths };
+    return { merged: updatedTarget, staleMediaPaths: stalePaths, shouldResync: inheritMbid };
   });
 
   if (staleMediaPaths.length > 0) {
     await Promise.all(staleMediaPaths.map((p) => deleteMediaFile(p, options.mediaDir)));
+  }
+
+  if (shouldResync && (options.enqueueSync ?? true)) {
+    (options.queue ?? getSyncQueue()).enqueue(merged.id, { rerunIfActive: true });
   }
 
   await invalidateCatalogCache([

@@ -249,7 +249,7 @@ describe("integration: admin artist management & aliases", () => {
 
     const merged = await adminMergeArtists(
       { sourceArtistId: source.id, targetArtistId: target.id },
-      { db, mediaDir },
+      { db, mediaDir, enqueueSync: false },
     );
 
     expect(merged.id).toBe(target.id);
