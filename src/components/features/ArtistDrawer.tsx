@@ -117,6 +117,21 @@ export function ArtistDrawer({
 
   const preNotesDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const preNotesSavedRef = useRef(entry?.preNotes ?? "");
+  const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSaveSeqRef = useRef(0);
+  const liveSavedRef = useRef<{
+    day: string;
+    stage: string;
+    setTime: string;
+    liveRating: number | null;
+    liveNotes: string;
+  }>({
+    day: entry?.day ?? "",
+    stage: entry?.stage ?? "",
+    setTime: entry?.setTime ?? "",
+    liveRating: entry?.liveRating ?? null,
+    liveNotes: entry?.liveNotes ?? "",
+  });
   const artistNotesSavedRef = useRef<Record<string, string>>({});
   const artistDebounceRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const detailCacheRef = useRef<Map<string, { data: EntryDetailDTO; expiresAt: number }>>(
@@ -126,11 +141,7 @@ export function ArtistDrawer({
   activeEntryIdRef.current = entry?.id ?? null;
 
   const entryId = entry?.id ?? null;
-  const entryDay = entry?.day ?? "";
-  const entryStage = entry?.stage ?? "";
-  const entrySetTime = entry?.setTime ?? "";
   const entryLiveRating = entry?.liveRating ?? null;
-  const entryLiveNotes = entry?.liveNotes ?? "";
 
   const setCachedDetail = (id: string, data: EntryDetailDTO | null) => {
     if (!data) {
@@ -185,6 +196,10 @@ export function ArtistDrawer({
       clearTimeout(preNotesDebounceRef.current);
       preNotesDebounceRef.current = null;
     }
+    if (liveDebounceRef.current) {
+      clearTimeout(liveDebounceRef.current);
+      liveDebounceRef.current = null;
+    }
     for (const timeout of artistDebounceRef.current.values()) {
       clearTimeout(timeout);
     }
@@ -202,6 +217,20 @@ export function ArtistDrawer({
     setPreNotesDraft(entry?.preNotes ?? "");
     preNotesSavedRef.current = entry?.preNotes ?? "";
     setPreNotesState("idle");
+    setDayDraft(entry?.day ?? "");
+    setStageDraft(entry?.stage ?? "");
+    setTimeDraft(entry?.setTime ?? "");
+    setLiveRatingDraft(entry?.liveRating ?? null);
+    setLiveNotesDraft(entry?.liveNotes ?? "");
+    liveSavedRef.current = {
+      day: entry?.day ?? "",
+      stage: entry?.stage ?? "",
+      setTime: entry?.setTime ?? "",
+      liveRating: entry?.liveRating ?? null,
+      liveNotes: entry?.liveNotes ?? "",
+    };
+    setLiveSaveState("idle");
+    setLiveSaveError(null);
     setArtistNotesDraft({});
     setArtistNotesState({});
     artistNotesSavedRef.current = {};
@@ -211,6 +240,10 @@ export function ArtistDrawer({
       if (preNotesDebounceRef.current) {
         clearTimeout(preNotesDebounceRef.current);
         preNotesDebounceRef.current = null;
+      }
+      if (liveDebounceRef.current) {
+        clearTimeout(liveDebounceRef.current);
+        liveDebounceRef.current = null;
       }
       for (const timeout of artistDebounceRef.current.values()) {
         clearTimeout(timeout);
@@ -238,18 +271,15 @@ export function ArtistDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail]);
 
-  // Keep schedule / live-rating draft fields synced with the entry prop.
+  // Sync external live-rating updates (e.g. quick-rating from index while inline pane is open)
+  // without clobbering in-progress draft edits or the autosave status indicator.
   useEffect(() => {
-    if (entryId) {
-      setDayDraft(entryDay);
-      setStageDraft(entryStage);
-      setTimeDraft(entrySetTime);
+    if (!entryId) return;
+    if (entryLiveRating !== liveSavedRef.current.liveRating) {
+      liveSavedRef.current = { ...liveSavedRef.current, liveRating: entryLiveRating };
       setLiveRatingDraft(entryLiveRating);
-      setLiveNotesDraft(entryLiveNotes);
-      setLiveSaveState("idle");
-      setLiveSaveError(null);
     }
-  }, [entryId, entryDay, entryStage, entrySetTime, entryLiveRating, entryLiveNotes]);
+  }, [entryId, entryLiveRating]);
 
   const updateAlbumInDetail = (albumId: string, patch: Partial<AlbumDTO>) => {
     setDetail((prev) => {
@@ -402,31 +432,64 @@ export function ArtistDrawer({
     artistDebounceRef.current.set(artistId, timeout);
   };
 
-  const handleSaveEntrySchedule = async () => {
-    if (!entry) {
+  const flushLiveReview = async (next: {
+    day: string;
+    stage: string;
+    setTime: string;
+    liveRating: number | null;
+    liveNotes: string;
+  }) => {
+    if (!entryId) {
       return;
     }
+    const normalizedDay = next.day.trim();
+    const normalizedStage = next.stage.trim();
+    const normalizedTime = next.setTime.trim();
+    const saved = liveSavedRef.current;
+    const scheduleChanged =
+      isAdmin &&
+      (normalizedDay !== saved.day ||
+        normalizedStage !== saved.stage ||
+        normalizedTime !== saved.setTime);
+    const liveChanged = next.liveRating !== saved.liveRating || next.liveNotes !== saved.liveNotes;
+    if (!scheduleChanged && !liveChanged) {
+      return;
+    }
+
+    const targetEntryId = entryId;
+    const seq = ++liveSaveSeqRef.current;
     setLiveSaveState("saving");
     setLiveSaveError(null);
     try {
       const res = await updateEntryScheduleAction({
-        entryId: entry.id,
+        entryId: targetEntryId,
         ...(isAdmin
           ? {
-              day: dayDraft.trim() || null,
-              stage: stageDraft.trim() || null,
-              setTime: timeDraft.trim() || null,
+              day: normalizedDay || null,
+              stage: normalizedStage || null,
+              setTime: normalizedTime || null,
             }
           : {}),
-        liveRating: liveRatingDraft,
-        liveNotes: liveNotesDraft,
+        liveRating: next.liveRating,
+        liveNotes: next.liveNotes,
       });
       if (!res.ok) {
-        setLiveSaveState("error");
-        setLiveSaveError(res.error);
+        if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+          setLiveSaveState("error");
+          setLiveSaveError(res.error);
+        }
         return;
       }
-      onEntryUpdated(entry.id, {
+      if (activeEntryIdRef.current === targetEntryId) {
+        liveSavedRef.current = {
+          day: res.data.day ?? "",
+          stage: res.data.stage ?? "",
+          setTime: res.data.setTime ?? "",
+          liveRating: res.data.liveRating,
+          liveNotes: res.data.liveNotes,
+        };
+      }
+      onEntryUpdated(targetEntryId, {
         day: res.data.day,
         stage: res.data.stage,
         setTime: res.data.setTime,
@@ -434,8 +497,8 @@ export function ArtistDrawer({
         liveNotes: res.data.liveNotes,
       });
       setDetail((prev) => {
-        if (!prev) return prev;
-        const next = {
+        if (!prev || prev.id !== targetEntryId) return prev;
+        const updatedDetail = {
           ...prev,
           day: res.data.day,
           stage: res.data.stage,
@@ -443,14 +506,50 @@ export function ArtistDrawer({
           liveRating: res.data.liveRating,
           liveNotes: res.data.liveNotes,
         };
-        setCachedDetail(prev.id, next);
-        return next;
+        setCachedDetail(prev.id, updatedDetail);
+        return updatedDetail;
       });
-      setLiveSaveState("saved");
+      if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+        setLiveSaveState("saved");
+      }
     } catch {
-      setLiveSaveState("error");
-      setLiveSaveError(dict.common.saveError);
+      if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+        setLiveSaveState("error");
+        setLiveSaveError(dict.common.saveError);
+      }
     }
+  };
+
+  const scheduleLiveAutosave = (next: {
+    day: string;
+    stage: string;
+    setTime: string;
+    liveRating: number | null;
+    liveNotes: string;
+  }) => {
+    setLiveSaveState("idle");
+    setLiveSaveError(null);
+    if (liveDebounceRef.current) {
+      clearTimeout(liveDebounceRef.current);
+    }
+    liveDebounceRef.current = setTimeout(() => {
+      liveDebounceRef.current = null;
+      void flushLiveReview(next);
+    }, 600);
+  };
+
+  const flushLiveOnBlur = () => {
+    if (liveDebounceRef.current) {
+      clearTimeout(liveDebounceRef.current);
+      liveDebounceRef.current = null;
+    }
+    void flushLiveReview({
+      day: dayDraft,
+      stage: stageDraft,
+      setTime: timeDraft,
+      liveRating: liveRatingDraft,
+      liveNotes: liveNotesDraft,
+    });
   };
 
   const openArtistEditor = () => {
@@ -656,9 +755,17 @@ export function ArtistDrawer({
             type="text"
             value={dayDraft}
             onChange={(event) => {
-              setDayDraft(event.target.value);
-              setLiveSaveState("idle");
+              const value = event.target.value;
+              setDayDraft(value);
+              scheduleLiveAutosave({
+                day: value,
+                stage: stageDraft,
+                setTime: timeDraft,
+                liveRating: liveRatingDraft,
+                liveNotes: liveNotesDraft,
+              });
             }}
+            onBlur={flushLiveOnBlur}
             placeholder={dict.drawer.dayPlaceholder}
             aria-label={dict.drawer.dayAria}
             className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
@@ -667,9 +774,17 @@ export function ArtistDrawer({
             type="text"
             value={stageDraft}
             onChange={(event) => {
-              setStageDraft(event.target.value);
-              setLiveSaveState("idle");
+              const value = event.target.value;
+              setStageDraft(value);
+              scheduleLiveAutosave({
+                day: dayDraft,
+                stage: value,
+                setTime: timeDraft,
+                liveRating: liveRatingDraft,
+                liveNotes: liveNotesDraft,
+              });
             }}
+            onBlur={flushLiveOnBlur}
             placeholder={dict.drawer.stagePlaceholder}
             aria-label={dict.drawer.stageAria}
             className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
@@ -678,9 +793,17 @@ export function ArtistDrawer({
             type="text"
             value={timeDraft}
             onChange={(event) => {
-              setTimeDraft(event.target.value);
-              setLiveSaveState("idle");
+              const value = event.target.value;
+              setTimeDraft(value);
+              scheduleLiveAutosave({
+                day: dayDraft,
+                stage: stageDraft,
+                setTime: value,
+                liveRating: liveRatingDraft,
+                liveNotes: liveNotesDraft,
+              });
             }}
+            onBlur={flushLiveOnBlur}
             placeholder={dict.drawer.timePlaceholder}
             aria-label={dict.drawer.timeAria}
             className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
@@ -689,15 +812,34 @@ export function ArtistDrawer({
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <span className="font-mono text-[0.72rem] uppercase text-ink-muted">
-          {dict.drawer.liveRatingLabel}
-        </span>
+        <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] uppercase text-ink-muted">
+          <span>{dict.drawer.liveRatingLabel}</span>
+          <span className="text-[0.7rem]">
+            {liveSaveState === "saving"
+              ? dict.common.saving
+              : liveSaveState === "saved"
+                ? dict.common.saved
+                : liveSaveState === "error"
+                  ? (liveSaveError ?? dict.common.saveError)
+                  : ""}
+          </span>
+        </div>
         <div className="flex justify-end">
           <RatingControl
             value={liveRatingDraft}
             onRate={(value) => {
               setLiveRatingDraft(value);
-              setLiveSaveState("idle");
+              if (liveDebounceRef.current) {
+                clearTimeout(liveDebounceRef.current);
+                liveDebounceRef.current = null;
+              }
+              void flushLiveReview({
+                day: dayDraft,
+                stage: stageDraft,
+                setTime: timeDraft,
+                liveRating: value,
+                liveNotes: liveNotesDraft,
+              });
             }}
           />
         </div>
@@ -707,32 +849,21 @@ export function ArtistDrawer({
         type="text"
         value={liveNotesDraft}
         onChange={(event) => {
-          setLiveNotesDraft(event.target.value);
-          setLiveSaveState("idle");
+          const value = event.target.value;
+          setLiveNotesDraft(value);
+          scheduleLiveAutosave({
+            day: dayDraft,
+            stage: stageDraft,
+            setTime: timeDraft,
+            liveRating: liveRatingDraft,
+            liveNotes: value,
+          });
         }}
+        onBlur={flushLiveOnBlur}
         placeholder={dict.drawer.liveNotesPlaceholder}
         aria-label={dict.drawer.liveNotesAria}
         className="border border-line bg-bg px-3 py-2 font-serif text-base text-ink outline-none focus:border-acid"
       />
-
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[0.7rem] uppercase text-ink-muted">
-          {liveSaveState === "saving"
-            ? dict.common.saving
-            : liveSaveState === "saved"
-              ? dict.drawer.setSaved
-              : liveSaveState === "error"
-                ? (liveSaveError ?? dict.common.saveError)
-                : ""}
-        </span>
-        <HairlineButton
-          variant="acid"
-          disabled={liveSaveState === "saving"}
-          onClick={() => void handleSaveEntrySchedule()}
-        >
-          {dict.drawer.saveSet}
-        </HairlineButton>
-      </div>
     </div>
   );
 

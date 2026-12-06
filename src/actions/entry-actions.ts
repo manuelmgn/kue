@@ -55,17 +55,9 @@ export async function updateEntryScheduleAction(input: UpdateEntryScheduleInput)
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
-    const updated = await updateEntrySchedule(user.id, input, undefined, {
+    return updateEntrySchedule(user.id, input, undefined, {
       allowSharedSchedule: user.role === "ADMIN",
     });
-    revalidatePath("/");
-    revalidatePath("/festivals", "layout");
-    revalidatePath("/lineup");
-    revalidatePath("/festival-mode");
-    revalidatePath("/admin", "layout");
-    revalidatePath("/manage");
-    revalidatePath("/social");
-    return updated;
   }, dict.errors.saveSchedule);
 }
 
@@ -79,9 +71,7 @@ export async function setEntryPreRatingAction(input: UpdateEntryPreRatingInput):
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
-    const updated = await updateEntryPreRating(user.id, input);
-    revalidateEntryViews();
-    return updated;
+    return updateEntryPreRating(user.id, input);
   }, dict.errors.saveRating);
 }
 
@@ -91,9 +81,7 @@ export async function setEntryStatusAction(
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
-    const updated = await updateEntryStatus(user.id, input);
-    revalidateEntryViews();
-    return updated;
+    return updateEntryStatus(user.id, input);
   }, dict.errors.changeStatus);
 }
 
@@ -103,9 +91,7 @@ export async function saveEntryPreNotesAction(
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
-    const updated = await updateEntryPreNotes(user.id, input);
-    revalidateEntryViews();
-    return updated;
+    return updateEntryPreNotes(user.id, input);
   }, dict.errors.saveNotes);
 }
 

@@ -82,6 +82,7 @@ export function LineupWorkspace({
   const [rating, setRating] = useState<RatingFilter>(initialRating);
   const [view, setView] = useState<ViewMode>(initialView);
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [keyboardFocusSeq, setKeyboardFocusSeq] = useState(0);
   const [isWideViewport, setIsWideViewport] = useState(false);
 
   // Update URL search params via native History API (integrated with Next.js 16 router)
@@ -154,6 +155,7 @@ export function LineupWorkspace({
     initialEntries,
     initialOpenEntryId: initialEntryId,
     onOpenEntryChange: (nextId) => syncUrlParams({ entry: nextId }),
+    onCloseAfterMutation: () => router.refresh(),
   });
 
   useEffect(() => {
@@ -244,9 +246,11 @@ export function LineupWorkspace({
       if (event.key === "ArrowDown" || event.key === "j") {
         event.preventDefault();
         setFocusedIndex((prev) => Math.min(visibleEntries.length - 1, prev + 1));
+        setKeyboardFocusSeq((prev) => prev + 1);
       } else if (event.key === "ArrowUp" || event.key === "k") {
         event.preventDefault();
         setFocusedIndex((prev) => Math.max(0, prev - 1));
+        setKeyboardFocusSeq((prev) => prev + 1);
       } else if (
         inMyFestivals &&
         !event.repeat &&
@@ -386,6 +390,7 @@ export function LineupWorkspace({
             <LineupIndex
               entries={visibleEntries}
               focusedIndex={Math.min(focusedIndex, visibleEntries.length - 1)}
+              keyboardFocusSeq={keyboardFocusSeq}
               isPastFestival={isPastFestival}
               canRateEntry={inMyFestivals}
               onFocusIndex={setFocusedIndex}

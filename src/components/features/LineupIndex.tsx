@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/context";
 interface LineupIndexProps {
   entries: LineupEntryDTO[];
   focusedIndex: number;
+  keyboardFocusSeq?: number;
   isPastFestival?: boolean;
   canRateEntry?: boolean;
   onFocusIndex: (index: number) => void;
@@ -18,6 +19,7 @@ interface LineupIndexProps {
 export function LineupIndex({
   entries,
   focusedIndex,
+  keyboardFocusSeq = 0,
   isPastFestival = false,
   canRateEntry = true,
   onFocusIndex,
@@ -26,11 +28,16 @@ export function LineupIndex({
 }: LineupIndexProps) {
   const { dict } = useI18n();
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const lastKeyboardSeqRef = useRef(keyboardFocusSeq);
 
   useEffect(() => {
+    if (keyboardFocusSeq === lastKeyboardSeqRef.current) {
+      return;
+    }
+    lastKeyboardSeqRef.current = keyboardFocusSeq;
     const row = rowRefs.current.get(focusedIndex);
     row?.scrollIntoView({ block: "nearest" });
-  }, [focusedIndex]);
+  }, [focusedIndex, keyboardFocusSeq]);
 
   return (
     <section aria-label={dict.workspace.indexAria} className="w-full">
@@ -133,7 +140,10 @@ export function LineupIndex({
                 <RatingControl
                   compact
                   value={rating}
-                  onRate={(value) => onQuickRate(entry.id, value)}
+                  onRate={(value) => {
+                    onFocusIndex(idx);
+                    onQuickRate(entry.id, value);
+                  }}
                 />
               </div>
             ) : (
