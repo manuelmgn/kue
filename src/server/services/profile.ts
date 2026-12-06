@@ -510,7 +510,7 @@ async function collectPostsForAuthors(
         festival: festivalDTO,
         entry: entryDTO,
         rating: state.liveRating,
-        preRating: state.preRating,
+        preRating: normalizedState.preRating,
         notes: null,
       });
     }

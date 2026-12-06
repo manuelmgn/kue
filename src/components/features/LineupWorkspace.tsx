@@ -235,7 +235,7 @@ export function LineupWorkspace({
       } else if (event.key === "ArrowUp" || event.key === "k") {
         event.preventDefault();
         setFocusedIndex((prev) => Math.max(0, prev - 1));
-      } else if (["1", "2", "3", "4", "5"].includes(event.key) && current) {
+      } else if (!event.repeat && ["1", "2", "3", "4", "5"].includes(event.key) && current) {
         event.preventDefault();
         const value = Number(event.key);
         actionsRef.current.rateEntry(current.id, current.preRating === value ? null : value);
