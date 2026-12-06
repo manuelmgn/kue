@@ -31,14 +31,14 @@ describe("domain/rating", () => {
     expect(resolveStatusOnRating("RATED", null)).toBe("LISTENING");
   });
 
-  it("normalizes legacy DISCARDED states to RATED with 1/5 rating", () => {
+  it("normalizes legacy DISCARDED states to unrated PENDING", () => {
     expect(normalizeLegacyEntryState("DISCARDED", null)).toEqual({
-      status: "RATED",
-      preRating: 1,
+      status: "PENDING",
+      preRating: null,
     });
     expect(normalizeLegacyEntryState("DISCARDED", 4)).toEqual({
-      status: "RATED",
-      preRating: 1,
+      status: "PENDING",
+      preRating: null,
     });
     expect(normalizeLegacyEntryState("LISTENING", null)).toEqual({
       status: "LISTENING",

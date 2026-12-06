@@ -592,7 +592,7 @@ describe("integration: services against real database", () => {
     });
   });
 
-  it("excludes private friends, normalizes legacy DISCARDED pre-ratings to 1/5 in friendReviews, and returns real artist IDs on updateEntryArtists", async () => {
+  it("excludes private friends, drops legacy DISCARDED pre-ratings in friendReviews, and returns real artist IDs on updateEntryArtists", async () => {
     const festival = await createFestival(
       { name: "Privacy Entry Fest", year: 2027, location: "Porto" },
       testUserId,
@@ -659,9 +659,7 @@ describe("integration: services against real database", () => {
     });
 
     const detail = await getEntryDetail(testUserId, entryId, db);
-    expect(detail?.friendReviews).toHaveLength(1);
-    expect(detail?.friendReviews[0]?.username).toBe("public_friend");
-    expect(detail?.friendReviews[0]?.preRating).toBe(1);
+    expect(detail?.friendReviews).toHaveLength(0);
 
     const rewired = await updateEntryArtists(
       {

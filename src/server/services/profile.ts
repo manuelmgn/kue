@@ -324,8 +324,7 @@ async function collectPostsForAuthors(
           where: {
             userId: { in: liveReviewAuthorIds },
             OR: [
-              { preRating: { not: null } },
-              { status: "DISCARDED" },
+              { preRating: { not: null }, status: { not: "DISCARDED" } },
               { liveRating: { not: null } },
             ],
           },
@@ -825,7 +824,8 @@ export async function getSocialInsights(
           where: {
             userId: { in: ratingFriendlyIds },
             entryId: { in: targetEntryIds },
-            OR: [{ preRating: { not: null } }, { status: "DISCARDED" }],
+            preRating: { not: null },
+            status: { not: "DISCARDED" },
           },
           select: { userId: true, entryId: true, preRating: true, status: true },
         })

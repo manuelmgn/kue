@@ -898,10 +898,7 @@ export function ArtistDrawer({
             >
               {entry.artists.map((artist) => {
                 const artistDetail = detail?.artists.find((item) => item.id === artist.id);
-                const rating =
-                  entry.artists.find((item) => item.id === artist.id)?.rating ??
-                  artistDetail?.rating ??
-                  null;
+                const rating = artist.rating;
                 const notes = artistNotesDraft[artist.id] ?? artistDetail?.notes ?? artist.notes;
                 const externalLinks = getArtistExternalLinks(artist.name);
                 const state = artistNotesState[artist.id] ?? "idle";

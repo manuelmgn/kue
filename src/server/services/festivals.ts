@@ -1265,7 +1265,7 @@ export async function listHomeEntriesForEditions(
         select: { entryId: true, updatedAt: true },
       }),
       db.userEntryState.findMany({
-        where: { userId, status: "PENDING", entry: entryInEditions },
+        where: { userId, status: { in: ["PENDING", "DISCARDED"] }, entry: entryInEditions },
         orderBy: { updatedAt: "desc" },
         take: HOME_QUEUE_LIMIT,
         select: { entryId: true, updatedAt: true },
@@ -1280,10 +1280,11 @@ export async function listHomeEntriesForEditions(
       db.userEntryState.findMany({
         where: {
           userId,
-          OR: [{ preRating: { not: null } }, { status: "DISCARDED" }],
+          preRating: { not: null },
+          status: { not: "DISCARDED" },
           entry: entryInEditions,
         },
-        orderBy: { preRatedAt: "desc" },
+        orderBy: [{ preRatedAt: "desc" }, { updatedAt: "desc" }],
         take: HOME_RECENTLY_RATED_LIMIT,
         select: { entryId: true, updatedAt: true },
       }),
@@ -1294,7 +1295,7 @@ export async function listHomeEntriesForEditions(
             userStates: {
               some: {
                 userId,
-                status: { in: ["RATED", "DISCARDED"] },
+                status: "RATED",
               },
             },
           },

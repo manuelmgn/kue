@@ -212,7 +212,7 @@ export function LineupWorkspace({
         return;
       }
 
-      if (isTyping || openEntry !== null) {
+      if (isTyping || openEntry !== null || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
 

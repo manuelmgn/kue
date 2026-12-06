@@ -59,14 +59,15 @@ export interface IndividualDiscographyShelf<T extends DiscographyAlbum> {
 
 /**
  * Normalizes legacy persisted entry states where `DISCARDED` existed as a
- * separate status. `DISCARDED` is now equivalent to `RATED` with a 1/5 score.
+ * separate status. Legacy `DISCARDED` rows are treated as unrated `PENDING`
+ * rather than fabricating a rating.
  */
 export function normalizeLegacyEntryState(
   status: string | null | undefined,
   preRating: number | null | undefined,
 ): { status: ArtistStatus; preRating: number | null } {
   if (status === "DISCARDED") {
-    return { status: "RATED", preRating: 1 };
+    return { status: "PENDING", preRating: null };
   }
   const normalizedStatus: ArtistStatus =
     status === "LISTENING" || status === "RATED" ? status : "PENDING";
