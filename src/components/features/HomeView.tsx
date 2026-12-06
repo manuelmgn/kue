@@ -15,6 +15,7 @@ import {
 } from "@/components/features/useLineupEntryState";
 import { Artwork } from "@/components/ui/Artwork";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { formatDateRange } from "@/domain/date-format";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
@@ -36,40 +37,6 @@ interface HomeViewProps {
   friendsPosts: SocialPostItemDTO[];
 }
 
-function formatDateRange(
-  startDate: string | null,
-  endDate: string | null,
-  year: number,
-  locale: string,
-): string {
-  if (!startDate && !endDate) {
-    return String(year);
-  }
-  const fmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  const shortFmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-
-  if (startDate && endDate && startDate !== endDate) {
-    const start = new Date(`${startDate}T00:00:00.000Z`);
-    const end = new Date(`${endDate}T00:00:00.000Z`);
-    if (start.getUTCFullYear() === end.getUTCFullYear()) {
-      return `${shortFmt.format(start)} – ${fmt.format(end)}`;
-    }
-    return `${fmt.format(start)} – ${fmt.format(end)}`;
-  }
-
-  const single = new Date(`${startDate ?? endDate}T00:00:00.000Z`);
-  return fmt.format(single);
-}
-
 export function HomeView({
   isAdmin = false,
   upcomingFestivals,
@@ -78,7 +45,7 @@ export function HomeView({
   recentlyRatedEntries,
   friendsPosts,
 }: HomeViewProps) {
-  const { locale, dict } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
 
   const mergedEntries = useMemo(
@@ -129,7 +96,7 @@ export function HomeView({
         <div className={`grid ${gridColsClass}`}>
           {upcomingFestivals.map((fest, idx) => {
             const isClosest = idx === 0;
-            const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year, locale);
+            const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year);
             const href = festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year });
             return (
               <IntentLink

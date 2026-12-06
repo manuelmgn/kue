@@ -3,23 +3,13 @@
 import type { SocialPostItemDTO } from "@/components/features/types";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { formatShortDate } from "@/domain/date-format";
 import { festivalCartelPath, festivalEntryPath, festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface SocialPostListProps {
   posts: SocialPostItemDTO[];
   showAuthor?: boolean;
-}
-
-function formatShortDate(iso: string, locale: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  return new Intl.DateTimeFormat(locale, {
-    day: "2-digit",
-    month: "short",
-  }).format(date);
 }
 
 function HeroScoreBlock({ rating }: { rating: number }) {
@@ -41,12 +31,12 @@ function HeroScoreBlock({ rating }: { rating: number }) {
 }
 
 export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps) {
-  const { dict, locale } = useI18n();
+  const { dict } = useI18n();
 
   return (
     <ul>
       {posts.map((post) => {
-        const formattedDate = formatShortDate(post.createdAt, locale);
+        const formattedDate = formatShortDate(post.createdAt);
 
         const targetHref =
           post.kind === "FESTIVAL_ADDED" && post.festival

@@ -10,6 +10,7 @@ import {
 } from "@/actions/festival-actions";
 import type { FestivalEditDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { formatDateTime } from "@/domain/date-format";
 import type { PendingLineupDiff } from "@/domain/lineup-diff";
 import type { LineupSyncMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -31,7 +32,7 @@ export function FestivalAutoSyncPanel({
   hasGeminiApiKey,
   isAdmin,
 }: FestivalAutoSyncPanelProps) {
-  const { dict, locale } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
   const t = dict.manage.autoSync;
@@ -245,12 +246,7 @@ export function FestivalAutoSyncPanel({
 
   const selectedChangesCount = selectedAdded.size + selectedUpdated.size;
 
-  const formattedLastCheck = lastCheckAt
-    ? new Intl.DateTimeFormat(locale, {
-        dateStyle: "short",
-        timeStyle: "short",
-      }).format(new Date(lastCheckAt))
-    : t.neverChecked;
+  const formattedLastCheck = lastCheckAt ? formatDateTime(lastCheckAt) : t.neverChecked;
 
   return (
     <section className="flex flex-col gap-6 px-5 py-6 sm:px-6">
@@ -443,10 +439,7 @@ export function FestivalAutoSyncPanel({
               >
                 {pendingDiff.method}
                 {isAdmin && pendingDiff.checkedAt
-                  ? ` · ${new Intl.DateTimeFormat(locale, {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    }).format(new Date(pendingDiff.checkedAt))}`
+                  ? ` · ${formatDateTime(pendingDiff.checkedAt)}`
                   : ""}
               </p>
             </div>

@@ -7,6 +7,7 @@ import { loginAction, registerAction } from "@/actions/auth-actions";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { KueLogo } from "@/components/ui/KueLogo";
 import { sanitizeNextPath } from "@/domain/auth-redirect";
+import { formatDateTime } from "@/domain/date-format";
 import { useI18n } from "@/i18n/context";
 import type { InviteValidationResult } from "@/server/services/invitations";
 
@@ -25,7 +26,7 @@ export function AuthForm({
   inviteState,
   nextPath,
 }: AuthFormProps) {
-  const { locale, dict } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
 
@@ -113,15 +114,7 @@ export function AuthForm({
 
   const blockedCopy = registrationBlocked ? getBlockedCopy() : null;
   const formattedInviteExpires =
-    inviteState?.status === "valid"
-      ? new Intl.DateTimeFormat(locale, {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(new Date(inviteState.expiresAt))
-      : null;
+    inviteState?.status === "valid" ? formatDateTime(inviteState.expiresAt) : null;
 
   return (
     <div className="flex min-h-dvh w-full flex-col overflow-x-clip bg-bg text-ink">

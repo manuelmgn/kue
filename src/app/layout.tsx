@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { type ReactNode, Suspense } from "react";
 import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppShell";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
+import { formatCompactDateRange } from "@/domain/date-format";
 import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
@@ -84,26 +85,6 @@ export const viewport: Viewport = {
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("kue-theme");var v=t==="light"||t==="dark"?t:"light dark";var m=document.querySelector('meta[name="color-scheme"]');if(m)m.content=v;if(t==="light"||t==="dark"){var c=t==="light"?"#f4f4ef":"#000000";document.querySelectorAll('meta[name="theme-color"]').forEach(function(el){el.setAttribute("content",c);});}}catch(e){}})();`;
 
-function formatCompactDates(
-  startDate: Date | null,
-  endDate: Date | null,
-  year: number,
-  locale: string,
-): string {
-  if (!startDate && !endDate) {
-    return String(year);
-  }
-  const shortFmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-  if (startDate && endDate && startDate.getTime() !== endDate.getTime()) {
-    return `${shortFmt.format(startDate)} – ${shortFmt.format(endDate)}`;
-  }
-  return shortFmt.format(startDate ?? endDate ?? new Date(Date.UTC(year, 0, 1)));
-}
-
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -153,7 +134,7 @@ export default async function RootLayout({
         name: ed.festival.name,
         year: ed.year,
         location: ed.location,
-        datesLabel: formatCompactDates(ed.startDate, ed.endDate, ed.year, locale),
+        datesLabel: formatCompactDateRange(ed.startDate, ed.endDate, ed.year),
       }));
   }
 

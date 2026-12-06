@@ -25,6 +25,7 @@ import type {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { formatDateRange } from "@/domain/date-format";
 import { adminCatalogPath, festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import type { PlaceCandidate } from "@/domain/schemas";
@@ -49,40 +50,6 @@ function isPastFestival(festival: FestivalArchiveItemDTO, todayIso: string): boo
   }
   const currentYear = Number(todayIso.slice(0, 4));
   return festival.year < currentYear;
-}
-
-function formatDateRange(
-  startDate: string | null,
-  endDate: string | null,
-  year: number,
-  locale: string,
-): string {
-  if (!startDate && !endDate) {
-    return String(year);
-  }
-  const fmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  const shortFmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-
-  if (startDate && endDate && startDate !== endDate) {
-    const start = new Date(`${startDate}T00:00:00.000Z`);
-    const end = new Date(`${endDate}T00:00:00.000Z`);
-    if (start.getUTCFullYear() === end.getUTCFullYear()) {
-      return `${shortFmt.format(start)} – ${fmt.format(end)}`;
-    }
-    return `${fmt.format(start)} – ${fmt.format(end)}`;
-  }
-
-  const single = new Date(`${startDate ?? endDate}T00:00:00.000Z`);
-  return fmt.format(single);
 }
 
 interface GroupedFestival {
@@ -119,7 +86,7 @@ export function FestivalsView({
   todayIso,
   isAdmin = false,
 }: FestivalsViewProps) {
-  const { locale, dict } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
 
@@ -477,7 +444,7 @@ export function FestivalsView({
             const fest = group.editions[0];
             if (!fest) return null;
             const isActive = fest.slug === activeFestivalSlug;
-            const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year, locale);
+            const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year);
             return (
               <li key={fest.id} className="border-b border-line">
                 <div
@@ -582,7 +549,7 @@ export function FestivalsView({
               <ul className="border-t border-line bg-surface">
                 {group.editions.map((ed) => {
                   const isActive = ed.slug === activeFestivalSlug;
-                  const formattedDates = formatDateRange(ed.startDate, ed.endDate, ed.year, locale);
+                  const formattedDates = formatDateRange(ed.startDate, ed.endDate, ed.year);
                   return (
                     <li
                       key={ed.id}

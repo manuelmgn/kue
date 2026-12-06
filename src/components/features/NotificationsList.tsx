@@ -12,6 +12,7 @@ import {
 import type { NotificationItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { formatShortDateTime } from "@/domain/date-format";
 import { festivalCartelPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
@@ -24,26 +25,13 @@ interface NotificationsListProps {
 
 type NotifFilter = "all" | "unread" | "festivals" | "social";
 
-function formatShortTime(iso: string, locale: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  return new Intl.DateTimeFormat(locale, {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
 export function NotificationsList({
   initialItems,
   initialUnreadCount,
   showPageHeader = false,
   onSelectLink,
 }: NotificationsListProps) {
-  const { dict, locale } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const [items, setItems] = useState<NotificationItemDTO[]>(initialItems);
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
@@ -330,7 +318,7 @@ export function NotificationsList({
                     {getTag(item)}
                   </span>
                   <span suppressHydrationWarning className="shrink-0 text-ink-muted">
-                    {formatShortTime(item.createdAt, locale)}
+                    {formatShortDateTime(item.createdAt)}
                   </span>
                 </div>
 

@@ -14,6 +14,7 @@ import {
 import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { formatDateRange } from "@/domain/date-format";
 import {
   deriveFestivalExternalLinks,
   festivalAgendaPath,
@@ -37,40 +38,6 @@ interface FestivalHomeViewProps {
   recentlyRatedEntries: HomeEntryItemDTO[];
 }
 
-function formatDateRange(
-  startDate: string | null,
-  endDate: string | null,
-  year: number,
-  locale: string,
-): string {
-  if (!startDate && !endDate) {
-    return String(year);
-  }
-  const fmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  const shortFmt = new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-
-  if (startDate && endDate && startDate !== endDate) {
-    const start = new Date(`${startDate}T00:00:00.000Z`);
-    const end = new Date(`${endDate}T00:00:00.000Z`);
-    if (start.getUTCFullYear() === end.getUTCFullYear()) {
-      return `${shortFmt.format(start)} – ${fmt.format(end)}`;
-    }
-    return `${fmt.format(start)} – ${fmt.format(end)}`;
-  }
-
-  const single = new Date(`${startDate ?? endDate}T00:00:00.000Z`);
-  return fmt.format(single);
-}
-
 export function FestivalHomeView({
   festival,
   isInMyFestivals,
@@ -81,7 +48,7 @@ export function FestivalHomeView({
   upNextTotal,
   recentlyRatedEntries,
 }: FestivalHomeViewProps) {
-  const { locale, dict } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const [inMine, setInMine] = useState(isInMyFestivals);
   const [adding, setAdding] = useState(false);
@@ -108,12 +75,7 @@ export function FestivalHomeView({
     [optimisticEntries],
   );
 
-  const formattedDates = formatDateRange(
-    festival.startDate,
-    festival.endDate,
-    festival.year,
-    locale,
-  );
+  const formattedDates = formatDateRange(festival.startDate, festival.endDate, festival.year);
   const routeTarget = { brandSlug: festival.brandSlug, year: festival.year };
   const externalLinks = deriveFestivalExternalLinks(festival.name, festival.lineupSourceUrl);
 

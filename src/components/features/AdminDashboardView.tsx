@@ -27,6 +27,7 @@ import {
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { CatalogFestivalDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { formatDateRange, formatDateTime } from "@/domain/date-format";
 import { adminEditionEditPath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import {
@@ -83,7 +84,7 @@ export function AdminDashboardView({
   initialTab = "users",
   initialEditFestivalId,
 }: AdminDashboardViewProps) {
-  const { locale, dict } = useI18n();
+  const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
 
@@ -165,13 +166,7 @@ export function AdminDashboardView({
 
   const formatDate = (iso: string | null) => {
     if (!iso) return dict.admin.neverLoggedIn;
-    return new Intl.DateTimeFormat(locale, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    return formatDateTime(iso);
   };
 
   const buildInviteUrl = (token: string) => {
@@ -1834,9 +1829,9 @@ export function AdminDashboardView({
                       <div className="mt-3 flex flex-col border-t border-line">
                         {festival.editions.map((ed) => {
                           const dateRangeLabel =
-                            ed.startDate && ed.endDate && ed.startDate !== ed.endDate
-                              ? `${ed.startDate} – ${ed.endDate}`
-                              : (ed.startDate ?? ed.endDate);
+                            ed.startDate || ed.endDate
+                              ? formatDateRange(ed.startDate, ed.endDate, ed.year)
+                              : null;
 
                           return (
                             <div
