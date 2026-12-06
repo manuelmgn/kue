@@ -1455,12 +1455,17 @@ export async function listHomeEntriesForEditions(
 export async function listHomeEntries(userId: string, db: PrismaClient = getDb()) {
   const myEditions = await db.userFestivalEdition.findMany({
     where: { userId },
-    select: { editionId: true },
+    select: {
+      editionId: true,
+      edition: { select: { startDate: true, endDate: true, year: true } },
+    },
   });
+  const upcomingIds = myEditions.filter((m) => !isEditionPast(m.edition)).map((m) => m.editionId);
   return listHomeEntriesForEditions(
     userId,
     myEditions.map((m) => m.editionId),
     db,
+    upcomingIds,
   );
 }
 
@@ -1469,5 +1474,10 @@ export async function listEditionHomeEntries(
   editionId: string,
   db: PrismaClient = getDb(),
 ) {
-  return listHomeEntriesForEditions(userId, [editionId], db);
+  const edition = await db.festivalEdition.findUnique({
+    where: { id: editionId },
+    select: { startDate: true, endDate: true, year: true },
+  });
+  const queueEditionIds = edition && isEditionPast(edition) ? [] : [editionId];
+  return listHomeEntriesForEditions(userId, [editionId], db, queueEditionIds);
 }

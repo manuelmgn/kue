@@ -11,6 +11,7 @@ interface FilterBarProps {
   rating: RatingFilter;
   view: ViewMode;
   isPastFestival?: boolean;
+  showPostFestivalHint?: boolean;
   onQueryChange: (value: string) => void;
   onStatusChange: (value: StatusFilter) => void;
   onRatingChange: (value: RatingFilter) => void;
@@ -24,6 +25,7 @@ export function FilterBar({
   rating,
   view,
   isPastFestival = false,
+  showPostFestivalHint = false,
   onQueryChange,
   onStatusChange,
   onRatingChange,
@@ -93,28 +95,34 @@ export function FilterBar({
         </div>
       </div>
 
-      <div className="grid h-[42px] grid-cols-2 items-stretch sm:flex sm:h-auto sm:shrink-0">
-        <div className="flex min-w-0 items-center border-r border-line px-3 sm:px-3.5">
-          <select
-            aria-label={dict.filters.statusAria}
-            value={status}
-            onChange={(event) => onStatusChange(event.target.value as StatusFilter)}
-            className="w-full min-w-0 cursor-pointer truncate bg-bg pr-1.5 font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink outline-none sm:w-auto"
-          >
-            <option value="ALL" className="bg-bg text-ink">
-              {dict.filters.statusAll}
-            </option>
-            <option value="PENDING" className="bg-bg text-ink">
-              {dict.filters.statusPending}
-            </option>
-            <option value="LISTENING" className="bg-bg text-ink">
-              {dict.filters.statusListening}
-            </option>
-            <option value="RATED" className="bg-bg text-ink">
-              {dict.filters.statusRated}
-            </option>
-          </select>
-        </div>
+      <div
+        className={`grid h-[42px] items-stretch sm:flex sm:h-auto sm:shrink-0 ${
+          isPastFestival ? "grid-cols-1" : "grid-cols-2"
+        }`}
+      >
+        {!isPastFestival ? (
+          <div className="flex min-w-0 items-center border-r border-line px-3 sm:px-3.5">
+            <select
+              aria-label={dict.filters.statusAria}
+              value={status}
+              onChange={(event) => onStatusChange(event.target.value as StatusFilter)}
+              className="w-full min-w-0 cursor-pointer truncate bg-bg pr-1.5 font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink outline-none sm:w-auto"
+            >
+              <option value="ALL" className="bg-bg text-ink">
+                {dict.filters.statusAll}
+              </option>
+              <option value="PENDING" className="bg-bg text-ink">
+                {dict.filters.statusPending}
+              </option>
+              <option value="LISTENING" className="bg-bg text-ink">
+                {dict.filters.statusListening}
+              </option>
+              <option value="RATED" className="bg-bg text-ink">
+                {dict.filters.statusRated}
+              </option>
+            </select>
+          </div>
+        ) : null}
 
         <div className="flex min-w-0 items-center px-3 sm:border-r sm:border-line sm:px-3.5">
           <select
@@ -148,7 +156,7 @@ export function FilterBar({
         </div>
       </div>
 
-      {isPastFestival ? (
+      {showPostFestivalHint ? (
         <div className="flex min-w-0 items-center border-t border-line bg-surface px-4 py-1.5 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-ink-muted sm:border-t-0 sm:border-r sm:bg-transparent sm:px-3.5 sm:py-0">
           <span className="truncate whitespace-nowrap">{dict.filters.postFestivalHint}</span>
         </div>

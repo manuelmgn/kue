@@ -10,6 +10,7 @@ import type {
 } from "@/components/features/types";
 import { normalizeUsername } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
+import { isEditionPast } from "@/domain/festival-dates";
 import { normalizeLegacyEntryState } from "@/domain/rating";
 import {
   type UpdatePrivacyInput,
@@ -911,7 +912,7 @@ export async function getSocialInsights(
       const entry = entryById.get(entryId);
       if (!entry) return null;
       const edition = editionById.get(entry.editionId);
-      if (!edition) return null;
+      if (!edition || isEditionPast(edition, todayIso)) return null;
       const myState = myStateByEntry.get(entryId);
       return {
         entryId,

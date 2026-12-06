@@ -256,53 +256,59 @@ export function FestivalHomeView({
         </div>
       ) : null}
 
-      {/* Festival-scoped Personal Activity (2-column split on Tablet H / Desktop / Wide) */}
-      <div className="grid grid-cols-1 tablet-h:grid-cols-[1.2fr_1fr] wide:grid-cols-[1.5fr_1fr]">
-        {/* Up Next in this Festival */}
-        <section
-          aria-labelledby="fest-home-up-next-heading"
-          className="border-b border-line tablet-h:border-r tablet-h:border-b-0"
-        >
-          <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-            <h2 id="fest-home-up-next-heading" className="font-semibold text-ink">
-              {dict.home.upNextTitle}
-            </h2>
-            <span className="text-ink-muted">{upNextTotal}</span>
-          </div>
+      {/* Festival-scoped Personal Activity (2-column split on Tablet H / Desktop / Wide for upcoming editions) */}
+      <div
+        className={
+          isUpcoming
+            ? "grid grid-cols-1 tablet-h:grid-cols-[1.2fr_1fr] wide:grid-cols-[1.5fr_1fr]"
+            : "grid grid-cols-1"
+        }
+      >
+        {/* Up Next in this Festival (upcoming editions only; past editions have no listening queue) */}
+        {isUpcoming ? (
+          <section
+            aria-labelledby="fest-home-up-next-heading"
+            className="border-b border-line tablet-h:border-r tablet-h:border-b-0"
+          >
+            <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
+              <h2 id="fest-home-up-next-heading" className="font-semibold text-ink">
+                {dict.home.upNextTitle}
+              </h2>
+              <span className="text-ink-muted">{upNextTotal}</span>
+            </div>
 
-          {upNextEntries.length === 0 ? (
-            <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
-              {dict.home.upNextEmpty}
-            </p>
-          ) : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2 wide:grid-cols-3">
-              {upNextEntries.map((entry, idx) => {
-                const live = optimisticById.get(entry.entryId);
-                const status = live?.status ?? entry.status;
-                const artists = live?.artists ?? entry.artists;
-                const imageUrl = toMediaApiUrl(entry.imagePath);
-                const isListening = status === "LISTENING";
-                const responsiveVisibilityClass =
-                  idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
-                return (
-                  <li
-                    key={entry.entryId}
-                    className={`border-b border-line transition-colors hover:bg-surface sm:border-r ${responsiveVisibilityClass}`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenEntryId(entry.entryId)}
-                      className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left sm:px-5"
+            {upNextEntries.length === 0 ? (
+              <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
+                {dict.home.upNextEmpty}
+              </p>
+            ) : (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 wide:grid-cols-3">
+                {upNextEntries.map((entry, idx) => {
+                  const live = optimisticById.get(entry.entryId);
+                  const status = live?.status ?? entry.status;
+                  const artists = live?.artists ?? entry.artists;
+                  const imageUrl = toMediaApiUrl(entry.imagePath);
+                  const isListening = status === "LISTENING";
+                  const responsiveVisibilityClass =
+                    idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
+                  return (
+                    <li
+                      key={entry.entryId}
+                      className={`border-b border-line transition-colors hover:bg-surface sm:border-r ${responsiveVisibilityClass}`}
                     >
-                      <Artwork
-                        src={imageUrl}
-                        alt={entry.billingName}
-                        seedText={entry.billingName}
-                        variant="artist"
-                        className="h-12 w-12 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        {isUpcoming ? (
+                      <button
+                        type="button"
+                        onClick={() => setOpenEntryId(entry.entryId)}
+                        className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left sm:px-5"
+                      >
+                        <Artwork
+                          src={imageUrl}
+                          alt={entry.billingName}
+                          seedText={entry.billingName}
+                          variant="artist"
+                          className="h-12 w-12 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
                           <span
                             className={`inline-block px-1.5 py-0.5 font-mono text-[0.6rem] uppercase tracking-[0.08em] ${
                               isListening
@@ -312,25 +318,25 @@ export function FestivalHomeView({
                           >
                             {isListening ? dict.drawer.statusListening : dict.drawer.statusPending}
                           </span>
-                        ) : null}
-                        <div className="mt-1 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                          {entry.billingName}
-                        </div>
-                        {artists.length > 0 ? (
-                          <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
-                            {artists
-                              .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
-                              .join(" · ")}
+                          <div className="mt-1 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                            {entry.billingName}
                           </div>
-                        ) : null}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                          {artists.length > 0 ? (
+                            <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
+                              {artists
+                                .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
+                                .join(" · ")}
+                            </div>
+                          ) : null}
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ) : null}
 
         {/* Recently Rated in this Festival */}
         <section aria-labelledby="fest-home-recently-rated-heading">

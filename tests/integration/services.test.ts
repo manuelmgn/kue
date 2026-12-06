@@ -732,6 +732,16 @@ describe("integration: services against real database", () => {
     const detail = await getEntryDetail(testUserId, entryId, db);
     expect(detail?.isFestivalPast).toBe(true);
     expect(detail?.liveRating).toBe(5);
+
+    // Past editions never populate listening/pending queues on edition or global home.
+    const editionHome = await listEditionHomeEntries(testUserId, pastFest.id, db);
+    expect(editionHome.queue).toHaveLength(0);
+    expect(editionHome.queueTotal).toBe(0);
+    expect(editionHome.recentlyRated.map((e) => e.entryId)).toContain(entryId);
+
+    const globalHome = await listHomeEntries(testUserId, db);
+    expect(globalHome.queue.some((e) => e.festivalId === pastFest.id)).toBe(false);
+    expect(globalHome.queueTotal).toBe(0);
   });
 
   it("blocks pre/live performance ratings for festivals the user does not follow while still allowing global artist ratings", async () => {

@@ -178,7 +178,12 @@ export function LineupWorkspace({
         liveNotes: entry.liveNotes,
         artists: entry.artists,
       },
-      { query: deferredQuery, status, rating, useLiveRating: isPastFestival },
+      {
+        query: deferredQuery,
+        status: isPastFestival ? "ALL" : status,
+        rating,
+        useLiveRating: isPastFestival,
+      },
     ),
   );
 
@@ -303,7 +308,8 @@ export function LineupWorkspace({
         status={status}
         rating={rating}
         view={view}
-        isPastFestival={isPastFestival && inMyFestivals}
+        isPastFestival={isPastFestival}
+        showPostFestivalHint={isPastFestival && inMyFestivals}
         onQueryChange={(next) => {
           setQuery(next);
           setFocusedIndex(0);
