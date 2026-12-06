@@ -12,6 +12,8 @@ describe("PWA manifest (iOS & Android)", () => {
     expect(data.start_url).toBe("/");
     expect(data.scope).toBe("/");
     expect(data.display).toBe("standalone");
+    expect(data.orientation).toBe("any");
+    expect(data.dir).toBe("ltr");
     expect(data.prefer_related_applications).toBe(false);
 
     const icons = data.icons ?? [];

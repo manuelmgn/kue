@@ -920,4 +920,26 @@ export const gl: Dictionary = {
     subscribeError: "Non se puideron activar as notificacións push neste dispositivo.",
     unsubscribeError: "Non se puideron desactivar as notificacións push.",
   },
+  pwa: {
+    offlineBanner: "Sen conexión · Mostrando datos gardados neste dispositivo.",
+    offlinePageTitle: "Sen conexión",
+    offlinePageDescription:
+      "Non hai cobertura neste momento. Podes reintentar ou abrir as páxinas que xa visitaches con conexión.",
+    offlineRetryAction: "Reintentar",
+    offlineOpenScheduleAction: "Abrir axenda",
+    offlineGoHomeAction: "Ir ao inicio",
+    updateAvailableBanner: "Hai unha nova versión de KUE lista.",
+    updateReloadAction: "Actualizar",
+    installSectionTitle: "Aplicación (PWA)",
+    installSectionDescription:
+      "Instala KUE na túa pantalla de inicio para abrila a pantalla completa, usala sen cobertura e recibir notificacións.",
+    installStatusInstalled: "APP INSTALADA NESTE DISPOSITIVO",
+    installStatusAvailable: "LISTA PARA INSTALAR",
+    installStatusIos: "INSTALACIÓN EN IPHONE / IPAD",
+    installAction: "Instalar KUE",
+    installingAction: "Instalando...",
+    installSuccessNotice: "KUE instalouse correctamente.",
+    installCanceledNotice: "Instalación cancelada. Podes tentalo cando queiras.",
+    installErrorNotice: "Non se puido iniciar a instalación neste navegador.",
+  },
 };

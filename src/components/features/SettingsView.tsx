@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { changePasswordAction, logoutAction } from "@/actions/auth-actions";
 import { updatePrivacyAction } from "@/actions/social-actions";
 import { PushNotificationsSettings } from "@/components/features/PushNotificationsSettings";
+import { PwaInstallSettings } from "@/components/features/PwaInstallSettings";
 import type {
   AuthUserDTO,
   PushStatusDTO,
@@ -490,6 +491,9 @@ export function SettingsView({
 
       {/* Push Notifications Section */}
       {initialPushStatus ? <PushNotificationsSettings initialStatus={initialPushStatus} /> : null}
+
+      {/* PWA Install Section */}
+      <PwaInstallSettings />
 
       {/* Privacy Section */}
       <section

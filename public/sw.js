@@ -1,6 +1,7 @@
-const CACHE_NAME = "kue-shell-v10";
+const CACHE_NAME = "kue-shell-v11";
 const MEDIA_CACHE_NAME = "kue-media-v1";
 const STATIC_SHELL_URLS = [
+  "/offline",
   "/manifest.webmanifest",
   "/favicon.ico",
   "/apple-touch-icon.png?v=2",
@@ -18,7 +19,12 @@ self.addEventListener("install", (event) => {
       .then((cache) => cache.addAll(STATIC_SHELL_URLS))
       .catch(() => undefined),
   );
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "KUE_SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
@@ -73,13 +79,17 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response.ok && response.type === "basic" && !response.redirected) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => undefined);
           }
           return response;
         })
         .catch(async () => {
           const cached =
             (await caches.match(request)) ??
+            (await caches.match("/offline")) ??
             (await caches.match("/festival-mode")) ??
             (await caches.match("/"));
           return (
@@ -105,12 +115,15 @@ self.addEventListener("fetch", (event) => {
         const response = await fetch(request);
         if (response.ok && response.type === "basic") {
           const copy = response.clone();
-          void cache.put(request, copy).then(async () => {
-            const keys = await cache.keys();
-            if (keys.length > 300) {
-              await cache.delete(keys[0]);
-            }
-          });
+          void cache
+            .put(request, copy)
+            .then(async () => {
+              const keys = await cache.keys();
+              if (keys.length > 300) {
+                await cache.delete(keys[0]);
+              }
+            })
+            .catch(() => undefined);
         }
         return response;
       }),
@@ -132,7 +145,10 @@ self.addEventListener("fetch", (event) => {
           fetch(request).then((response) => {
             if (response.ok && response.type === "basic") {
               const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => undefined);
             }
             return response;
           }),

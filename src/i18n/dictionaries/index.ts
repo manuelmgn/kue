@@ -843,6 +843,26 @@ export interface Dictionary {
     subscribeError: string;
     unsubscribeError: string;
   };
+  pwa: {
+    offlineBanner: string;
+    offlinePageTitle: string;
+    offlinePageDescription: string;
+    offlineRetryAction: string;
+    offlineOpenScheduleAction: string;
+    offlineGoHomeAction: string;
+    updateAvailableBanner: string;
+    updateReloadAction: string;
+    installSectionTitle: string;
+    installSectionDescription: string;
+    installStatusInstalled: string;
+    installStatusAvailable: string;
+    installStatusIos: string;
+    installAction: string;
+    installingAction: string;
+    installSuccessNotice: string;
+    installCanceledNotice: string;
+    installErrorNotice: string;
+  };
 }
 
 const DICTIONARIES: Record<Locale, Dictionary> = {

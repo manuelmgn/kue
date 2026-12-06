@@ -17,10 +17,11 @@ export function buildManifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],
-    orientation: "portrait-primary",
+    orientation: "any",
     background_color: "#000000",
     theme_color: "#000000",
     lang: DEFAULT_LOCALE,
+    dir: "ltr",
     categories: ["music", "entertainment"],
     prefer_related_applications: false,
     icons: [

@@ -1,19 +1,86 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { type BeforeInstallPromptEvent, setDeferredInstallPrompt } from "@/domain/pwa-client";
+import { useI18n } from "@/i18n/context";
+
+const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 export function ServiceWorkerRegistrar() {
   const router = useRouter();
+  const { dict } = useI18n();
+  const [isOffline, setIsOffline] = useState(false);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const lastUpdateCheckRef = useRef<number>(0);
 
+  // Track online/offline status for in-venue festival usage
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const syncOnline = () => setIsOffline(!navigator.onLine);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
+  }, []);
+
+  // Capture beforeinstallprompt early so Settings can trigger installation on demand
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  // Register Service Worker, listen for push navigation, and surface clean SW updates
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
       return;
     }
 
+    let registration: ServiceWorkerRegistration | null = null;
+    let refreshing = false;
+
+    const watchInstalling = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          setWaitingWorker(worker);
+        }
+      });
+    };
+
     const register = () => {
       void navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then((reg) => {
+          registration = reg;
+          lastUpdateCheckRef.current = Date.now();
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            setWaitingWorker(reg.waiting);
+          }
+          reg.addEventListener("updatefound", () => {
+            watchInstalling(reg.installing);
+          });
+        })
         .catch(() => undefined);
     };
 
@@ -29,7 +96,23 @@ export function ServiceWorkerRegistrar() {
       }
     };
 
+    const handleControllerChange = () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden || !registration) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckRef.current < UPDATE_CHECK_INTERVAL_MS) return;
+      lastUpdateCheckRef.current = now;
+      void registration.update().catch(() => undefined);
+    };
+
     navigator.serviceWorker.addEventListener("message", handleMessage);
+    navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     if (document.readyState === "complete") {
       register();
@@ -40,8 +123,48 @@ export function ServiceWorkerRegistrar() {
     return () => {
       window.removeEventListener("load", register);
       navigator.serviceWorker.removeEventListener("message", handleMessage);
+      navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [router]);
 
-  return null;
+  const handleApplyUpdate = () => {
+    if (!waitingWorker || updating) return;
+    setUpdating(true);
+    waitingWorker.postMessage({ type: "KUE_SKIP_WAITING" });
+  };
+
+  if (!isOffline && !waitingWorker) {
+    return null;
+  }
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-col items-center gap-2 px-3 sm:bottom-4 sm:items-end sm:px-5">
+      {isOffline ? (
+        <div
+          role="status"
+          className="pointer-events-auto border border-line-strong bg-surface px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink shadow-sm"
+        >
+          {dict.pwa.offlineBanner}
+        </div>
+      ) : null}
+
+      {waitingWorker ? (
+        <div
+          role="status"
+          className="pointer-events-auto flex items-center gap-3 border border-acid bg-bg px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink shadow-sm"
+        >
+          <span>{dict.pwa.updateAvailableBanner}</span>
+          <button
+            type="button"
+            disabled={updating}
+            onClick={handleApplyUpdate}
+            className="cursor-pointer bg-acid px-2.5 py-1 font-semibold text-acid-ink transition-opacity disabled:opacity-60"
+          >
+            {dict.pwa.updateReloadAction}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }

@@ -2,7 +2,58 @@
 
 type NavigatorWithPwa = Navigator & {
   standalone?: boolean;
+  install?: (options?: { manifest?: string; manifestId?: string }) => Promise<void>;
 };
+
+export interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+const installListeners = new Set<() => void>();
+
+export function supportsWebInstallApi(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return typeof (navigator as NavigatorWithPwa).install === "function";
+}
+
+export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
+  return deferredInstallPrompt;
+}
+
+export function setDeferredInstallPrompt(event: BeforeInstallPromptEvent | null): void {
+  deferredInstallPrompt = event;
+  for (const listener of installListeners) {
+    listener();
+  }
+}
+
+export function consumeDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
+  const current = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  for (const listener of installListeners) {
+    listener();
+  }
+  return current;
+}
+
+export function subscribeInstallPromptChange(listener: () => void): () => void {
+  installListeners.add(listener);
+  return () => {
+    installListeners.delete(listener);
+  };
+}
+
+export async function triggerWebInstallApi(): Promise<void> {
+  const nav = navigator as NavigatorWithPwa;
+  if (typeof nav.install !== "function") {
+    throw new Error("Web Install API not supported");
+  }
+  await nav.install();
+}
 
 export function isIosDevice(): boolean {
   if (typeof navigator === "undefined") {

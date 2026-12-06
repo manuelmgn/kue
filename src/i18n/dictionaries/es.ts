@@ -920,4 +920,26 @@ export const es: Dictionary = {
     subscribeError: "No se pudo activar las notificaciones push en este dispositivo.",
     unsubscribeError: "No se pudo desactivar las notificaciones push.",
   },
+  pwa: {
+    offlineBanner: "Sin conexión · Mostrando datos guardados en este dispositivo.",
+    offlinePageTitle: "Sin conexión",
+    offlinePageDescription:
+      "No hay cobertura en este momento. Puedes reintentar o abrir las páginas que ya visitaste con conexión.",
+    offlineRetryAction: "Reintentar",
+    offlineOpenScheduleAction: "Abrir agenda",
+    offlineGoHomeAction: "Ir al inicio",
+    updateAvailableBanner: "Hay una nueva versión de KUE lista.",
+    updateReloadAction: "Actualizar",
+    installSectionTitle: "Aplicación (PWA)",
+    installSectionDescription:
+      "Instala KUE en tu pantalla de inicio para abrirla a pantalla completa, usarla sin cobertura y recibir notificaciones.",
+    installStatusInstalled: "APP INSTALADA EN ESTE DISPOSITIVO",
+    installStatusAvailable: "LISTA PARA INSTALAR",
+    installStatusIos: "INSTALACIÓN EN IPHONE / IPAD",
+    installAction: "Instalar KUE",
+    installingAction: "Instalando...",
+    installSuccessNotice: "KUE se ha instalado correctamente.",
+    installCanceledNotice: "Instalación cancelada. Puedes intentarlo cuando quieras.",
+    installErrorNotice: "No se pudo iniciar la instalación en este navegador.",
+  },
 };

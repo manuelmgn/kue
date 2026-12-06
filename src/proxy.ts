@@ -10,6 +10,7 @@ function isPublicPath(pathname: string): boolean {
   }
   if (
     pathname === "/api/health" ||
+    pathname === "/offline" ||
     pathname === "/robots.txt" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
