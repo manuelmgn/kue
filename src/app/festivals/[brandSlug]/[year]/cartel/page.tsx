@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LineupWorkspace } from "@/components/features/LineupWorkspace";
+import { isEditionPast } from "@/domain/festival-dates";
 import { ratingFilterSchema, statusFilterSchema, viewModeSchema } from "@/domain/schemas";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
@@ -48,6 +49,7 @@ export default async function FestivalCartelPage({
     listFestivalEntries(user.id, edition.id),
   ]);
   const isInMyFestivals = myEditions.some((ed) => ed.id === edition.id);
+  const isPastFestival = isEditionPast(edition);
 
   const initialQuery = queryParams.q ?? "";
   const initialEntryId = queryParams.entry?.trim() || null;
@@ -64,6 +66,7 @@ export default async function FestivalCartelPage({
         festival={festival}
         isInMyFestivals={isInMyFestivals}
         isAdmin={user.role === "ADMIN"}
+        isPastFestival={isPastFestival}
         initialEntries={rawEntries.map(toLineupEntryDTO)}
         initialQuery={initialQuery}
         initialStatus={initialStatus}

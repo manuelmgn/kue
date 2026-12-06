@@ -10,6 +10,7 @@ interface LineupGridProps {
   onSelectEntry: (entryId: string) => void;
   selectedEntryId?: string | null;
   compactForPane?: boolean;
+  isPastFestival?: boolean;
 }
 
 export function LineupGrid({
@@ -17,6 +18,7 @@ export function LineupGrid({
   onSelectEntry,
   selectedEntryId = null,
   compactForPane = false,
+  isPastFestival = false,
 }: LineupGridProps) {
   const { dict } = useI18n();
 
@@ -29,11 +31,16 @@ export function LineupGrid({
     >
       {entries.map((entry, idx) => {
         const lead = entry.artists[0];
-        const rating = entry.preRating;
+        const rating = isPastFestival ? entry.liveRating : entry.preRating;
         const isSelected = selectedEntryId === entry.id;
         const imageUrl = toMediaApiUrl(lead?.imagePath);
-        const noteText =
-          entry.preNotes.trim().length > 0
+        const noteText = isPastFestival
+          ? entry.liveNotes.trim().length > 0
+            ? entry.liveNotes
+            : entry.preNotes.trim().length > 0
+              ? entry.preNotes
+              : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "")
+          : entry.preNotes.trim().length > 0
             ? entry.preNotes
             : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
         const isCollaboration = entry.artists.length > 1;

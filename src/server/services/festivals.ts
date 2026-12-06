@@ -5,6 +5,7 @@ import {
   slugifyFestivalBrand,
 } from "@/domain/artist-matching";
 import { DomainError, ForbiddenError } from "@/domain/errors";
+import { isEditionPast } from "@/domain/festival-dates";
 import { normalizeLegacyEntryState } from "@/domain/rating";
 import {
   type ArtistStatus,
@@ -1241,6 +1242,7 @@ export async function listHomeEntriesForEditions(
     festivalBrandSlug: string;
     festivalName: string;
     festivalYear: number;
+    isFestivalPast: boolean;
   };
 
   if (canUseRuntimeCache) {
@@ -1280,11 +1282,13 @@ export async function listHomeEntriesForEditions(
       db.userEntryState.findMany({
         where: {
           userId,
-          preRating: { not: null },
-          status: { not: "DISCARDED" },
+          OR: [
+            { preRating: { not: null }, status: { not: "DISCARDED" } },
+            { liveRating: { not: null } },
+          ],
           entry: entryInEditions,
         },
-        orderBy: [{ preRatedAt: "desc" }, { updatedAt: "desc" }],
+        orderBy: { updatedAt: "desc" },
         take: HOME_RECENTLY_RATED_LIMIT,
         select: { entryId: true, updatedAt: true },
       }),
@@ -1334,6 +1338,8 @@ export async function listHomeEntriesForEditions(
           id: true,
           slug: true,
           year: true,
+          startDate: true,
+          endDate: true,
           festival: { select: { slug: true, name: true } },
         },
       },
@@ -1407,6 +1413,7 @@ export async function listHomeEntriesForEditions(
       festivalBrandSlug: entry.edition.festival.slug,
       festivalName: entry.edition.festival.name,
       festivalYear: Number(entry.edition.year),
+      isFestivalPast: isEditionPast(entry.edition),
     };
   };
 

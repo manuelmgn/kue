@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError, ForbiddenError } from "@/domain/errors";
+import { isEditionPast } from "@/domain/festival-dates";
 import {
   type EntryFilterCriteria,
   matchesEntryFilters,
@@ -219,12 +220,26 @@ export async function listFestivalEntries(
 async function assertEntryExists(entryId: string, db: PrismaClient) {
   const entry = await db.festivalEntry.findUnique({
     where: { id: entryId },
-    select: { id: true, editionId: true },
+    select: {
+      id: true,
+      editionId: true,
+      edition: { select: { startDate: true, endDate: true, year: true } },
+    },
   });
   if (!entry) {
     throw new DomainError("Entrada de cartel no encontrada");
   }
   return entry;
+}
+
+function assertPreFestivalEditable(edition: {
+  startDate: Date | null;
+  endDate: Date | null;
+  year: number;
+}) {
+  if (isEditionPast(edition)) {
+    throw new DomainError("El festival ya ha terminado; la valoración previa es solo lectura");
+  }
 }
 
 /** Values a performance ("ganas de verla") with a 1..5 pre-rating or clears it. */
@@ -234,7 +249,8 @@ export async function updateEntryPreRating(
   db: PrismaClient = getDb(),
 ) {
   const input = updateEntryPreRatingSchema.parse(rawInput);
-  await assertEntryExists(input.entryId, db);
+  const entry = await assertEntryExists(input.entryId, db);
+  assertPreFestivalEditable(entry.edition);
 
   const existing = await db.userEntryState.findUnique({
     where: { userId_entryId: { userId, entryId: input.entryId } },
@@ -275,7 +291,8 @@ export async function updateEntryStatus(
   db: PrismaClient = getDb(),
 ) {
   const input = updateEntryStatusSchema.parse(rawInput);
-  await assertEntryExists(input.entryId, db);
+  const entry = await assertEntryExists(input.entryId, db);
+  assertPreFestivalEditable(entry.edition);
 
   const updated = await db.userEntryState.upsert({
     where: { userId_entryId: { userId, entryId: input.entryId } },
@@ -296,7 +313,8 @@ export async function updateEntryPreNotes(
   db: PrismaClient = getDb(),
 ) {
   const input = updateEntryPreNotesSchema.parse(rawInput);
-  await assertEntryExists(input.entryId, db);
+  const entry = await assertEntryExists(input.entryId, db);
+  assertPreFestivalEditable(entry.edition);
 
   const updated = await db.userEntryState.upsert({
     where: { userId_entryId: { userId, entryId: input.entryId } },
@@ -598,6 +616,8 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
           id: true,
           slug: true,
           year: true,
+          startDate: true,
+          endDate: true,
           festival: { select: { slug: true, name: true } },
         },
       },
@@ -857,6 +877,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     festivalBrandSlug: entry.edition.festival.slug,
     festivalName: entry.edition.festival.name,
     festivalYear: Number(entry.edition.year),
+    isFestivalPast: isEditionPast(entry.edition),
     billingName: entry.billingName,
     subtitle: entry.subtitle,
     day: entry.day,

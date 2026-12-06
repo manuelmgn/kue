@@ -123,6 +123,11 @@ describe("domain/rating", () => {
     };
     expect(matchesEntryFilters(unratedEntry, { rating: "MUST" })).toBe(false);
     expect(matchesEntryFilters(unratedEntry, { rating: "UNRATED" })).toBe(true);
+
+    // Post-festival mode filters by liveRating instead of preRating.
+    const pastEntry = { ...entry, preRating: 5, liveRating: 2 };
+    expect(matchesEntryFilters(pastEntry, { rating: "MUST", useLiveRating: true })).toBe(false);
+    expect(matchesEntryFilters(pastEntry, { rating: "LOW", useLiveRating: true })).toBe(true);
   });
 
   it("partitions joint albums by shared MBID, credited MBIDs and artistCredit", () => {

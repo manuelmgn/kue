@@ -2,7 +2,11 @@
 
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { setArtistRatingAction } from "@/actions/artist-actions";
-import { setEntryPreRatingAction, setEntryStatusAction } from "@/actions/entry-actions";
+import {
+  setEntryPreRatingAction,
+  setEntryStatusAction,
+  updateEntryScheduleAction,
+} from "@/actions/entry-actions";
 import type { HomeEntryItemDTO, LineupEntryDTO } from "@/components/features/types";
 import { resolveStatusOnRating } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
@@ -24,6 +28,7 @@ type OptimisticAction =
       preRating: number | null;
       status: ArtistStatus;
     }
+  | { type: "rateEntryLive"; entryId: string; liveRating: number | null }
   | { type: "statusEntry"; entryId: string; status: ArtistStatus }
   | { type: "notesEntry"; entryId: string; preNotes: string }
   | {
@@ -47,6 +52,12 @@ export function applyOptimisticEntryAction(
       entry.id === action.entryId
         ? { ...entry, preRating: action.preRating, status: action.status }
         : entry,
+    );
+  }
+
+  if (action.type === "rateEntryLive") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, liveRating: action.liveRating } : entry,
     );
   }
 
@@ -90,6 +101,7 @@ export function homeEntryToLineupEntry(entry: HomeEntryItemDTO): LineupEntryDTO 
     preNotes: entry.preNotes,
     liveRating: entry.liveRating,
     liveNotes: entry.liveNotes,
+    ...(entry.isFestivalPast !== undefined ? { isFestivalPast: entry.isFestivalPast } : {}),
     artists: entry.artists,
   };
 }
@@ -223,6 +235,26 @@ export function useLineupEntryState({
     });
   };
 
+  const handleRateEntryLive = (entryId: string, value: number | null) => {
+    setActionError(null);
+    startTransition(async () => {
+      addOptimistic({ type: "rateEntryLive", entryId, liveRating: value });
+      const res = await updateEntryScheduleAction({ entryId, liveRating: value });
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      markMutated();
+      setBaseEntries((prev) =>
+        applyOptimisticEntryAction(prev, {
+          type: "rateEntryLive",
+          entryId: res.data.id,
+          liveRating: res.data.liveRating,
+        }),
+      );
+    });
+  };
+
   const handleStatusEntry = (entryId: string, nextStatus: ArtistStatus) => {
     setActionError(null);
     startTransition(async () => {
@@ -269,6 +301,7 @@ export function useLineupEntryState({
     handleRateArtist,
     handleNotesSaved,
     handleRateEntry,
+    handleRateEntryLive,
     handleStatusEntry,
     handlePreNotesSaved,
     handleEntryUpdated,

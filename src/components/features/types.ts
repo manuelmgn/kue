@@ -116,6 +116,7 @@ export interface HomeEntryItemDTO {
   festivalBrandSlug: string;
   festivalName: string;
   festivalYear: number;
+  isFestivalPast?: boolean;
 }
 
 export interface LineupArtistSummary {
@@ -141,6 +142,7 @@ export interface LineupEntryDTO {
   preNotes: string;
   liveRating: number | null;
   liveNotes: string;
+  isFestivalPast?: boolean;
   artists: LineupArtistSummary[];
 }
 
@@ -223,6 +225,7 @@ export interface EntryDetailDTO {
   festivalBrandSlug: string;
   festivalName: string;
   festivalYear: number;
+  isFestivalPast: boolean;
   billingName: string;
   subtitle: string | null;
   day: string | null;

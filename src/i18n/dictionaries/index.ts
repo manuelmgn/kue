@@ -212,6 +212,7 @@ export interface Dictionary {
     ratingUnrated: string;
     viewGrid: string;
     viewIndex: string;
+    postFestivalHint: string;
   };
   ratingControl: {
     rateAria: (step: number) => string;
@@ -275,6 +276,8 @@ export interface Dictionary {
     editArtistsPlaceholder: string;
     reparseArtists: string;
     postFestivalTitle: string;
+    noPreRatingBeforeFestival: string;
+    preRatingAria: (rating: number | null) => string;
   };
   disambiguate: {
     title: string;

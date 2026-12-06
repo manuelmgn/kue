@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/context";
 interface LineupIndexProps {
   entries: LineupEntryDTO[];
   focusedIndex: number;
+  isPastFestival?: boolean;
   onFocusIndex: (index: number) => void;
   onSelectEntry: (entryId: string) => void;
   onQuickRate: (entryId: string, rating: number | null) => void;
@@ -16,6 +17,7 @@ interface LineupIndexProps {
 export function LineupIndex({
   entries,
   focusedIndex,
+  isPastFestival = false,
   onFocusIndex,
   onSelectEntry,
   onQuickRate,
@@ -35,10 +37,15 @@ export function LineupIndex({
         if (!lead) {
           return null;
         }
-        const rating = entry.preRating;
+        const rating = isPastFestival ? entry.liveRating : entry.preRating;
         const isFocused = idx === focusedIndex;
-        const noteText =
-          entry.preNotes.trim().length > 0
+        const noteText = isPastFestival
+          ? entry.liveNotes.trim().length > 0
+            ? entry.liveNotes
+            : entry.preNotes.trim().length > 0
+              ? entry.preNotes
+              : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "—")
+          : entry.preNotes.trim().length > 0
             ? entry.preNotes
             : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "—");
         const artistRefs =
@@ -76,23 +83,35 @@ export function LineupIndex({
               onMouseEnter={() => onFocusIndex(idx)}
               onFocus={() => onFocusIndex(idx)}
               onClick={() => onSelectEntry(entry.id)}
-              className="flex min-w-0 cursor-pointer flex-wrap items-baseline gap-x-2 px-2 py-1 text-left md:px-3 md:py-2.5"
+              className="flex min-w-0 cursor-pointer flex-col gap-0.5 px-2 py-1 text-left md:px-3 md:py-2.5"
             >
-              <span className="font-display text-[1.08rem] font-bold leading-snug md:text-[1.05rem]">
-                {entry.billingName}
-              </span>
-              {entry.subtitle ? (
-                <span className="font-serif text-[0.98rem] italic text-ink-muted md:text-[1rem]">
-                  {entry.subtitle}
-                </span>
-              ) : null}
-              {entry.artists.length > 1 ? (
-                <span className="border border-line px-1.5 py-0.5 font-mono text-[0.65rem] uppercase text-ink-muted">
-                  {dict.workspace.artistsBadgeShort(entry.artists.length)}
-                </span>
-              ) : null}
+              <div className="flex w-full min-w-0 items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span className="font-display text-[1.08rem] font-bold leading-snug md:text-[1.05rem]">
+                    {entry.billingName}
+                  </span>
+                  {entry.subtitle ? (
+                    <span className="font-serif text-[0.98rem] italic text-ink-muted md:text-[1rem]">
+                      {entry.subtitle}
+                    </span>
+                  ) : null}
+                  {entry.artists.length > 1 ? (
+                    <span className="border border-line px-1.5 py-0.5 font-mono text-[0.65rem] uppercase text-ink-muted">
+                      {dict.workspace.artistsBadgeShort(entry.artists.length)}
+                    </span>
+                  ) : null}
+                </div>
+                {isPastFestival ? (
+                  <span
+                    title={dict.drawer.preRatingAria(entry.preRating)}
+                    className="shrink-0 border border-line px-1.5 py-0.5 font-mono text-[0.68rem] text-ink-muted"
+                  >
+                    {entry.preRating !== null ? `${entry.preRating}/5` : "—"}
+                  </span>
+                ) : null}
+              </div>
               {artistRefs ? (
-                <span className="basis-full truncate font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+                <span className="w-full truncate font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
                   {artistRefs}
                 </span>
               ) : null}

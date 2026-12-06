@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
+import { computeDaysUntil, isEditionPast, isPastDate } from "@/domain/festival-dates";
 
 describe("isPastDate", () => {
   const today = "2026-12-01";
@@ -34,5 +34,17 @@ describe("computeDaysUntil", () => {
   it("returns null for missing or invalid input", () => {
     expect(computeDaysUntil(null, "2026-12-01")).toBeNull();
     expect(computeDaysUntil("not-a-date", "2026-12-01")).toBeNull();
+  });
+});
+
+describe("isEditionPast", () => {
+  it("stays false on the final day and becomes true the next day", () => {
+    const edition = {
+      startDate: new Date("2026-07-10T00:00:00.000Z"),
+      endDate: new Date("2026-07-12T00:00:00.000Z"),
+      year: 2026,
+    };
+    expect(isEditionPast(edition, "2026-07-12")).toBe(false);
+    expect(isEditionPast(edition, "2026-07-13")).toBe(true);
   });
 });

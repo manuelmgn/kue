@@ -10,6 +10,7 @@ interface FilterBarProps {
   status: StatusFilter;
   rating: RatingFilter;
   view: ViewMode;
+  isPastFestival?: boolean;
   onQueryChange: (value: string) => void;
   onStatusChange: (value: StatusFilter) => void;
   onRatingChange: (value: RatingFilter) => void;
@@ -22,6 +23,7 @@ export function FilterBar({
   status,
   rating,
   view,
+  isPastFestival = false,
   onQueryChange,
   onStatusChange,
   onRatingChange,
@@ -145,6 +147,12 @@ export function FilterBar({
           </select>
         </div>
       </div>
+
+      {isPastFestival ? (
+        <div className="flex min-w-0 items-center border-t border-line bg-surface px-4 py-1.5 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-ink-muted sm:border-t-0 sm:border-r sm:bg-transparent sm:px-3.5 sm:py-0">
+          <span className="truncate whitespace-nowrap">{dict.filters.postFestivalHint}</span>
+        </div>
+      ) : null}
 
       {/* Desktop Grid/Index toggle */}
       <div className="hidden shrink-0 items-stretch sm:flex">

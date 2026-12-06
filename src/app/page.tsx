@@ -77,7 +77,7 @@ export default async function HomePage() {
     }),
   );
 
-  const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue;
+  const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue.filter((e) => !e.isFestivalPast);
   const recentlyRatedEntries: HomeEntryItemDTO[] = homeEntries.recentlyRated;
 
   if (upcomingCards.length === 0 && friendsPosts.length === 0) {

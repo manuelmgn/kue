@@ -225,6 +225,7 @@ export const ptPT: Dictionary = {
     ratingUnrated: "Sem nota",
     viewGrid: "GRELHA",
     viewIndex: "ÍNDICE",
+    postFestivalHint: "Avalia agora o que achaste das atuações",
   },
   ratingControl: {
     rateAria: (step: number) => `Avaliar ${step} de 5`,
@@ -288,6 +289,9 @@ export const ptPT: Dictionary = {
     editArtistsPlaceholder: "Nomes separados por vírgulas",
     reparseArtists: "Reanalisar",
     postFestivalTitle: "AVALIAÇÃO AO VIVO",
+    noPreRatingBeforeFestival: "Não chegou a ser avaliado antes do festival.",
+    preRatingAria: (rating: number | null) =>
+      rating !== null ? `Nota prévia: ${rating} de 5` : "Sem nota prévia",
   },
   disambiguate: {
     title: "Desambiguar no MusicBrainz",

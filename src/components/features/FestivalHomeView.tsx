@@ -340,15 +340,17 @@ export function FestivalHomeView({
                         className="h-12 w-12 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <span
-                          className={`inline-block px-1.5 py-0.5 font-mono text-[0.6rem] uppercase tracking-[0.08em] ${
-                            isListening
-                              ? "bg-acid font-semibold text-acid-ink"
-                              : "border border-line text-ink-muted"
-                          }`}
-                        >
-                          {isListening ? dict.drawer.statusListening : dict.drawer.statusPending}
-                        </span>
+                        {isUpcoming ? (
+                          <span
+                            className={`inline-block px-1.5 py-0.5 font-mono text-[0.6rem] uppercase tracking-[0.08em] ${
+                              isListening
+                                ? "bg-acid font-semibold text-acid-ink"
+                                : "border border-line text-ink-muted"
+                            }`}
+                          >
+                            {isListening ? dict.drawer.statusListening : dict.drawer.statusPending}
+                          </span>
+                        ) : null}
                         <div className="mt-1 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
                           {entry.billingName}
                         </div>
@@ -385,9 +387,21 @@ export function FestivalHomeView({
             <ul>
               {recentlyRatedEntries.map((entry, idx) => {
                 const live = optimisticById.get(entry.entryId);
-                const preRating = live ? live.preRating : entry.preRating;
-                const preNotes = live ? live.preNotes : entry.preNotes;
-                const isHigh = preRating !== null && preRating >= 4;
+                const displayRating = isUpcoming
+                  ? live
+                    ? live.preRating
+                    : entry.preRating
+                  : live
+                    ? live.liveRating
+                    : entry.liveRating;
+                const displayNotes = isUpcoming
+                  ? live
+                    ? live.preNotes
+                    : entry.preNotes
+                  : live
+                    ? live.liveNotes
+                    : entry.liveNotes;
+                const isHigh = displayRating !== null && displayRating >= 4;
                 return (
                   <li
                     key={entry.entryId}
@@ -408,9 +422,9 @@ export function FestivalHomeView({
                         <div className="mt-0.5 truncate font-display text-[1.1rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
                           {entry.billingName}
                         </div>
-                        {preNotes.trim() ? (
+                        {displayNotes.trim() ? (
                           <p className="mt-0.5 line-clamp-1 font-serif text-[0.98rem] italic text-ink-muted">
-                            {preNotes}
+                            {displayNotes}
                           </p>
                         ) : null}
                       </div>
@@ -421,7 +435,7 @@ export function FestivalHomeView({
                             : "border-line text-ink"
                         }`}
                       >
-                        {preRating !== null ? `${preRating}/5` : "—"}
+                        {displayRating !== null ? `${displayRating}/5` : "—"}
                       </span>
                     </button>
                   </li>
@@ -437,6 +451,7 @@ export function FestivalHomeView({
           mode="drawer"
           entry={openEntry}
           isAdmin={isAdmin}
+          isPastFestival={!isUpcoming}
           onClose={() => setOpenEntryId(null)}
           {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}

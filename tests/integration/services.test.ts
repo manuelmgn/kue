@@ -19,6 +19,7 @@ import {
   getEntryDetail,
   listFestivalEntries,
   updateEntryArtists,
+  updateEntryPreNotes,
   updateEntryPreRating,
   updateEntrySchedule,
   updateEntryStatus,
@@ -677,5 +678,59 @@ describe("integration: services against real database", () => {
       select: { id: true },
     });
     expect(dbArtists).toHaveLength(2);
+  });
+
+  it("locks pre-festival ratings/status/notes for past festivals while allowing post-festival live ratings", async () => {
+    const pastFest = await createFestival(
+      {
+        name: "Past Fest",
+        year: 2024,
+        location: "Madrid",
+        startDate: new Date("2024-06-10T00:00:00.000Z"),
+        endDate: new Date("2024-06-12T00:00:00.000Z"),
+      },
+      testUserId,
+      db,
+    );
+    await importFestivalLineup(
+      {
+        festivalId: pastFest.id,
+        rows: [
+          {
+            billingName: "Past Headliner",
+            artistNames: ["Past Headliner"],
+            subtitle: null,
+            day: null,
+            stage: null,
+            setTime: null,
+            included: true,
+          },
+        ],
+      },
+      { db, enqueueSync: false },
+    );
+
+    const [entry] = await listFestivalEntries(testUserId, pastFest.id, {}, db);
+    const entryId = entry?.id as string;
+
+    await expect(updateEntryPreRating(testUserId, { entryId, preRating: 4 }, db)).rejects.toThrow();
+    await expect(
+      updateEntryStatus(testUserId, { entryId, status: "LISTENING" }, db),
+    ).rejects.toThrow();
+    await expect(
+      updateEntryPreNotes(testUserId, { entryId, preNotes: "Too late" }, db),
+    ).rejects.toThrow();
+
+    const liveUpdated = await updateEntrySchedule(
+      testUserId,
+      { entryId, liveRating: 5, liveNotes: "Increíble en directo" },
+      db,
+    );
+    expect(liveUpdated.liveRating).toBe(5);
+    expect(liveUpdated.liveNotes).toBe("Increíble en directo");
+
+    const detail = await getEntryDetail(testUserId, entryId, db);
+    expect(detail?.isFestivalPast).toBe(true);
+    expect(detail?.liveRating).toBe(5);
   });
 });

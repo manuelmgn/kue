@@ -18,8 +18,10 @@ export interface FilterableEntry {
   day: string | null;
   stage: string | null;
   preRating: number | null;
+  liveRating?: number | null;
   status: ArtistStatus;
   preNotes: string;
+  liveNotes?: string;
   artists: ReadonlyArray<RateableArtist>;
 }
 
@@ -27,6 +29,7 @@ export interface EntryFilterCriteria {
   query?: string;
   status?: StatusFilter;
   rating?: RatingFilter;
+  useLiveRating?: boolean;
 }
 
 export interface ShelfAlbum {
@@ -127,7 +130,8 @@ export function matchesEntryFilters(
     return false;
   }
 
-  if (!matchesRatingFilter(entry.preRating, ratingFilter)) {
+  const ratingToMatch = criteria.useLiveRating ? (entry.liveRating ?? null) : entry.preRating;
+  if (!matchesRatingFilter(ratingToMatch, ratingFilter)) {
     return false;
   }
 
@@ -139,6 +143,7 @@ export function matchesEntryFilters(
       entry.day ?? "",
       entry.stage ?? "",
       entry.preNotes,
+      entry.liveNotes ?? "",
       ...entry.artists.flatMap((artist) => [artist.name, artist.notes]),
     ]
       .map(normalizeArtistName)

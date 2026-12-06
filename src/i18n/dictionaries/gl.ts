@@ -224,6 +224,7 @@ export const gl: Dictionary = {
     ratingUnrated: "Sen nota",
     viewGrid: "GRELLA",
     viewIndex: "ÍNDICE",
+    postFestivalHint: "Valora agora que che pareceron as actuacións",
   },
   ratingControl: {
     rateAria: (step: number) => `Puntuar ${step} de 5`,
@@ -287,6 +288,9 @@ export const gl: Dictionary = {
     editArtistsPlaceholder: "Nomes separados por comas",
     reparseArtists: "Reanalizar",
     postFestivalTitle: "VALORACIÓN DO DIRECTO",
+    noPreRatingBeforeFestival: "Non se chegou a valorar antes do festival.",
+    preRatingAria: (rating: number | null) =>
+      rating !== null ? `Nota previa: ${rating} de 5` : "Sen nota previa",
   },
   disambiguate: {
     title: "Desambiguar en MusicBrainz",

@@ -353,8 +353,14 @@ export function HomeView({
               <ul>
                 {recentlyRatedEntries.slice(0, 5).map((entry) => {
                   const live = optimisticById.get(entry.entryId);
-                  const preRating = live ? live.preRating : entry.preRating;
-                  const isHigh = preRating !== null && preRating >= 4;
+                  const displayRating = entry.isFestivalPast
+                    ? live
+                      ? live.liveRating
+                      : entry.liveRating
+                    : live
+                      ? live.preRating
+                      : entry.preRating;
+                  const isHigh = displayRating !== null && displayRating >= 4;
                   return (
                     <li
                       key={entry.entryId}
@@ -383,7 +389,7 @@ export function HomeView({
                               : "border-line-strong text-ink"
                           }`}
                         >
-                          {preRating !== null ? `${preRating}/5` : "—"}
+                          {displayRating !== null ? `${displayRating}/5` : "—"}
                         </span>
                       </button>
                     </li>
@@ -400,6 +406,7 @@ export function HomeView({
           mode="drawer"
           entry={openEntry}
           isAdmin={isAdmin}
+          isPastFestival={openEntry?.isFestivalPast ?? false}
           onClose={() => setOpenEntryId(null)}
           {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}
