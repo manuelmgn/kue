@@ -23,6 +23,7 @@ interface SettingsViewProps {
   initialProfile?: UserProfileSummaryDTO;
   initialPrivacy?: UserPrivacySettingsDTO;
   unreadNotificationsCount?: number;
+  appVersion?: string;
 }
 
 function readStoredTheme(): ThemePreference {
@@ -80,6 +81,7 @@ export function SettingsView({
   initialProfile,
   initialPrivacy,
   unreadNotificationsCount = 0,
+  appVersion,
 }: SettingsViewProps) {
   const { locale, dict, setLocale } = useI18n();
   const router = useRouter();
@@ -692,6 +694,12 @@ export function SettingsView({
         >
           {dict.settings.savedNotice}
         </p>
+      ) : null}
+
+      {appVersion ? (
+        <footer className="border-t border-line pt-4 text-right font-mono text-[0.68rem] tracking-[0.08em] text-ink-muted/70">
+          KUE v{appVersion}
+        </footer>
       ) : null}
     </main>
   );
