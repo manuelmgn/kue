@@ -26,6 +26,7 @@ import {
   type FestivalEdition,
   Prisma,
   type PrismaClient,
+  type SyncStatus,
 } from "@/generated/prisma/client";
 import {
   CATALOG_CACHE_TAG,
@@ -1209,18 +1210,32 @@ export async function listHomeEntriesForEditions(
     .update([...editionIds].sort().join(","))
     .digest("hex")
     .slice(0, 12);
-  const cacheKey = `user:${userId}:home-entries:${scopeHash}:v1`;
+  const cacheKey = `user:${userId}:home-entries:${scopeHash}:v2`;
 
   type CachedHomeEntry = {
     entryId: string;
+    festivalId: string;
     billingName: string;
     subtitle: string | null;
+    day: string | null;
+    stage: string | null;
+    setTime: string | null;
     isCollaboration: boolean;
     preRating: number | null;
     status: ArtistStatus;
     preNotes: string;
+    liveRating: number | null;
+    liveNotes: string;
     imagePath: string | null;
-    artists: Array<{ id: string; name: string; rating: number | null }>;
+    artists: Array<{
+      id: string;
+      name: string;
+      country: string | null;
+      imagePath: string | null;
+      rating: number | null;
+      notes: string;
+      syncStatus: SyncStatus;
+    }>;
     festivalSlug: string;
     festivalBrandSlug: string;
     festivalName: string;
@@ -1307,8 +1322,12 @@ export async function listHomeEntriesForEditions(
     where: { id: { in: winnerIds } },
     select: {
       id: true,
+      editionId: true,
       billingName: true,
       subtitle: true,
+      day: true,
+      stage: true,
+      setTime: true,
       edition: {
         select: {
           id: true,
@@ -1324,11 +1343,13 @@ export async function listHomeEntriesForEditions(
             select: {
               id: true,
               name: true,
+              country: true,
               imagePath: true,
+              syncStatus: true,
               userStates: {
                 where: { userId },
                 take: 1,
-                select: { rating: true },
+                select: { rating: true, notes: true },
               },
             },
           },
@@ -1342,6 +1363,8 @@ export async function listHomeEntriesForEditions(
           preRating: true,
           preNotes: true,
           preRatedAt: true,
+          liveRating: true,
+          liveNotes: true,
         },
       },
     },
@@ -1356,16 +1379,26 @@ export async function listHomeEntriesForEditions(
     const artists = entry.artists.map((link) => ({
       id: link.artist.id,
       name: link.artist.name,
+      country: link.artist.country,
+      imagePath: link.artist.imagePath,
       rating: link.artist.userStates[0]?.rating ?? null,
+      notes: link.artist.userStates[0]?.notes ?? "",
+      syncStatus: link.artist.syncStatus,
     }));
     return {
       entryId: entry.id,
+      festivalId: entry.editionId,
       billingName: entry.billingName,
       subtitle: entry.subtitle,
+      day: entry.day,
+      stage: entry.stage,
+      setTime: entry.setTime,
       isCollaboration: artists.length > 1,
       preRating: state?.preRating ?? null,
       status: state?.status ?? ("PENDING" as const),
       preNotes: state?.preNotes ?? "",
+      liveRating: state?.liveRating ?? null,
+      liveNotes: state?.liveNotes ?? "",
       imagePath: entry.artists.find((link) => link.artist.imagePath)?.artist.imagePath ?? null,
       artists,
       festivalSlug: entry.edition.slug,

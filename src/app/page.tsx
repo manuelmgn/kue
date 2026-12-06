@@ -103,6 +103,7 @@ export default async function HomePage() {
 
   return (
     <HomeView
+      isAdmin={user.role === "ADMIN"}
       upcomingFestivals={upcomingCards}
       upNextEntries={upNextEntries}
       upNextTotal={homeEntries.queueTotal}

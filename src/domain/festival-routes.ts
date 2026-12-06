@@ -25,6 +25,10 @@ export function festivalCartelPath(
   return qs ? `${base}?${qs}` : base;
 }
 
+export function festivalEntryPath(target: FestivalRouteTarget, entryId: string): string {
+  return festivalCartelPath(target, { entry: entryId });
+}
+
 export function festivalAgendaPath(target: FestivalRouteTarget): string {
   return `${festivalHomePath(target)}/agenda`;
 }

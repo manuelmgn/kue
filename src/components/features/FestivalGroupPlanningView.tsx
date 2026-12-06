@@ -21,7 +21,7 @@ import type { FestivalSummary } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
-import { festivalCartelPath } from "@/domain/festival-routes";
+import { festivalEntryPath } from "@/domain/festival-routes";
 import {
   type CoincidingFriendDTO,
   type ComparisonEntryRowDTO,
@@ -560,7 +560,7 @@ export function FestivalGroupPlanningView({
             </div>
 
             <Link
-              href={festivalCartelPath(festival, { q: item.billingName })}
+              href={festivalEntryPath(festival, item.entryId)}
               className="mt-1 block truncate font-display text-[1.1rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
             >
               {item.billingName}
@@ -1076,7 +1076,7 @@ export function FestivalGroupPlanningView({
                                 ) : null}
                               </div>
                               <Link
-                                href={festivalCartelPath(festival, { q: row.billingName })}
+                                href={festivalEntryPath(festival, row.entryId)}
                                 className="mt-1 block truncate font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em] text-ink"
                               >
                                 {row.billingName}
@@ -1195,7 +1195,7 @@ export function FestivalGroupPlanningView({
                                     {consensusLabel(row.consensusTag)}
                                   </span>
                                   <Link
-                                    href={festivalCartelPath(festival, { q: row.billingName })}
+                                    href={festivalEntryPath(festival, row.entryId)}
                                     className="truncate font-display text-[1.02rem] font-extrabold tracking-[-0.02em] text-ink hover:underline"
                                   >
                                     {row.billingName}

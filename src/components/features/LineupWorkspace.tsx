@@ -3,20 +3,19 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useDeferredValue, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
-import { setArtistRatingAction } from "@/actions/artist-actions";
-import { setEntryPreRatingAction, setEntryStatusAction } from "@/actions/entry-actions";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { FilterBar } from "@/components/features/FilterBar";
 import { LineupGrid } from "@/components/features/LineupGrid";
 import { LineupIndex } from "@/components/features/LineupIndex";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
+import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { adminEditionEditPath, festivalCartelPath } from "@/domain/festival-routes";
-import { matchesEntryFilters, resolveStatusOnRating } from "@/domain/rating";
-import type { ArtistStatus, RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
+import { matchesEntryFilters } from "@/domain/rating";
+import type { RatingFilter, StatusFilter, ViewMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
 const ArtistDrawer = dynamic(() =>
@@ -32,70 +31,7 @@ interface LineupWorkspaceProps {
   initialStatus: StatusFilter;
   initialRating: RatingFilter;
   initialView: ViewMode;
-}
-
-type OptimisticAction =
-  | { type: "rateArtist"; artistId: string; rating: number | null }
-  | { type: "notesArtist"; artistId: string; notes: string }
-  | {
-      type: "rateEntry";
-      entryId: string;
-      preRating: number | null;
-      status: ArtistStatus;
-    }
-  | { type: "statusEntry"; entryId: string; status: ArtistStatus }
-  | { type: "notesEntry"; entryId: string; preNotes: string }
-  | {
-      type: "entry";
-      entryId: string;
-      patch: {
-        day: string | null;
-        stage: string | null;
-        setTime: string | null;
-        liveRating: number | null;
-        liveNotes: string;
-      };
-    };
-
-function applyOptimistic(entries: LineupEntryDTO[], action: OptimisticAction): LineupEntryDTO[] {
-  if (action.type === "entry") {
-    return entries.map((entry) =>
-      entry.id === action.entryId ? { ...entry, ...action.patch } : entry,
-    );
-  }
-
-  if (action.type === "rateEntry") {
-    return entries.map((entry) =>
-      entry.id === action.entryId
-        ? { ...entry, preRating: action.preRating, status: action.status }
-        : entry,
-    );
-  }
-
-  if (action.type === "statusEntry") {
-    return entries.map((entry) =>
-      entry.id === action.entryId ? { ...entry, status: action.status } : entry,
-    );
-  }
-
-  if (action.type === "notesEntry") {
-    return entries.map((entry) =>
-      entry.id === action.entryId ? { ...entry, preNotes: action.preNotes } : entry,
-    );
-  }
-
-  return entries.map((entry) => ({
-    ...entry,
-    artists: entry.artists.map((artist) => {
-      if (artist.id !== action.artistId) {
-        return artist;
-      }
-      if (action.type === "rateArtist") {
-        return { ...artist, rating: action.rating };
-      }
-      return { ...artist, notes: action.notes };
-    }),
-  }));
+  initialEntryId?: string | null;
 }
 
 export function LineupWorkspace({
@@ -107,6 +43,7 @@ export function LineupWorkspace({
   initialStatus,
   initialRating,
   initialView,
+  initialEntryId = null,
 }: LineupWorkspaceProps) {
   const { dict } = useI18n();
   const router = useRouter();
@@ -137,46 +74,22 @@ export function LineupWorkspace({
     }
   };
 
-  const [baseEntries, setBaseEntries] = useState<LineupEntryDTO[]>(initialEntries);
-  const [optimisticEntries, addOptimistic] = useOptimistic(baseEntries, applyOptimistic);
-  const [, startTransition] = useTransition();
-  const [actionError, setActionError] = useState<string | null>(null);
-
   const [query, setQuery] = useState(initialQuery);
   const deferredQuery = useDeferredValue(query);
   const [status, setStatus] = useState<StatusFilter>(initialStatus);
   const [rating, setRating] = useState<RatingFilter>(initialRating);
   const [view, setView] = useState<ViewMode>(initialView);
   const [focusedIndex, setFocusedIndex] = useState(0);
-  const [openEntryId, setOpenEntryId] = useState<string | null>(null);
-  const [hasOpenedDrawer, setHasOpenedDrawer] = useState(false);
   const [isWideViewport, setIsWideViewport] = useState(false);
 
-  useEffect(() => {
-    if (openEntryId !== null) {
-      setHasOpenedDrawer(true);
-    }
-  }, [openEntryId]);
-
-  useEffect(() => {
-    setBaseEntries(initialEntries);
-  }, [initialEntries]);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 100rem)");
-    const sync = () => setIsWideViewport(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, []);
-
   // Update URL search params via native History API (integrated with Next.js 16 router)
-  // so typing in the search bar or toggling filters never triggers a server RSC roundtrip.
+  // so typing in the search bar, toggling filters, or opening an entry never triggers a server RSC roundtrip.
   const syncUrlParams = (patch: {
     q?: string;
     status?: StatusFilter;
     rating?: RatingFilter;
     view?: ViewMode;
+    entry?: string | null;
   }) => {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("festival");
@@ -185,6 +98,7 @@ export function LineupWorkspace({
     const nextStatus = patch.status ?? status;
     const nextRating = patch.rating ?? rating;
     const nextView = patch.view ?? view;
+    const nextEntry = patch.entry !== undefined ? patch.entry : openEntryId;
 
     if (nextQ.trim()) {
       params.set("q", nextQ.trim());
@@ -210,10 +124,42 @@ export function LineupWorkspace({
       params.delete("view");
     }
 
+    if (nextEntry && nextEntry.trim().length > 0) {
+      params.set("entry", nextEntry.trim());
+    } else {
+      params.delete("entry");
+    }
+
     const basePath = festivalCartelPath(festival);
     const qs = params.toString();
     window.history.replaceState(null, "", qs ? `${basePath}?${qs}` : basePath);
   };
+
+  const {
+    baseEntries,
+    optimisticEntries,
+    openEntryId,
+    setOpenEntryId,
+    openEntry,
+    hasOpenedDrawer,
+    actionError,
+    setActionError,
+    handleRateEntry,
+    handleStatusEntry,
+    drawerHandlers,
+  } = useLineupEntryState({
+    initialEntries,
+    initialOpenEntryId: initialEntryId,
+    onOpenEntryChange: (nextId) => syncUrlParams({ entry: nextId }),
+  });
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 100rem)");
+    const sync = () => setIsWideViewport(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const visibleEntries = optimisticEntries.filter((entry) =>
     matchesEntryFilters(
@@ -231,96 +177,17 @@ export function LineupWorkspace({
     ),
   );
 
-  const handleRateArtist = (artistId: string, value: number | null) => {
-    setActionError(null);
-    startTransition(async () => {
-      addOptimistic({ type: "rateArtist", artistId, rating: value });
-      const res = await setArtistRatingAction({ artistId, rating: value });
-      if (!res.ok) {
-        setActionError(res.error);
-        return;
-      }
-      setBaseEntries((prev) =>
-        applyOptimistic(prev, {
-          type: "rateArtist",
-          artistId: res.data.id,
-          rating: res.data.rating,
-        }),
-      );
-    });
-  };
-
-  const handleNotesSaved = (artistId: string, notes: string) => {
-    setBaseEntries((prev) => applyOptimistic(prev, { type: "notesArtist", artistId, notes }));
-  };
-
-  const handleRateEntry = (entryId: string, value: number | null) => {
-    setActionError(null);
-    startTransition(async () => {
-      const current = optimisticEntries.find((entry) => entry.id === entryId);
-      const nextStatus = resolveStatusOnRating(current?.status ?? "PENDING", value);
-      addOptimistic({ type: "rateEntry", entryId, preRating: value, status: nextStatus });
-      const res = await setEntryPreRatingAction({ entryId, preRating: value });
-      if (!res.ok) {
-        setActionError(res.error);
-        return;
-      }
-      setBaseEntries((prev) =>
-        applyOptimistic(prev, {
-          type: "rateEntry",
-          entryId: res.data.id,
-          preRating: res.data.preRating,
-          status: res.data.status,
-        }),
-      );
-    });
-  };
-
-  const handleStatusEntry = (entryId: string, nextStatus: ArtistStatus) => {
-    setActionError(null);
-    startTransition(async () => {
-      addOptimistic({ type: "statusEntry", entryId, status: nextStatus });
-      const res = await setEntryStatusAction({ entryId, status: nextStatus });
-      if (!res.ok) {
-        setActionError(res.error);
-        return;
-      }
-      setBaseEntries((prev) =>
-        applyOptimistic(prev, {
-          type: "statusEntry",
-          entryId: res.data.id,
-          status: res.data.status,
-        }),
-      );
-    });
-  };
-
-  const handlePreNotesSaved = (entryId: string, preNotes: string) => {
-    setBaseEntries((prev) => applyOptimistic(prev, { type: "notesEntry", entryId, preNotes }));
-  };
-
-  const handleEntryUpdated = (
-    entryId: string,
-    patch: {
-      day: string | null;
-      stage: string | null;
-      setTime: string | null;
-      liveRating: number | null;
-      liveNotes: string;
-    },
-  ) => {
-    setBaseEntries((prev) => applyOptimistic(prev, { type: "entry", entryId, patch }));
-  };
-
   const actionsRef = useRef({
     rateEntry: handleRateEntry,
     statusEntry: handleStatusEntry,
+    setOpenEntryId,
   });
 
   useEffect(() => {
     actionsRef.current = {
       rateEntry: handleRateEntry,
       statusEntry: handleStatusEntry,
+      setOpenEntryId,
     };
   });
 
@@ -340,7 +207,7 @@ export function LineupWorkspace({
           return;
         }
         if (openEntryId && isWideViewport) {
-          setOpenEntryId(null);
+          actionsRef.current.setOpenEntryId(null);
         }
         return;
       }
@@ -377,7 +244,7 @@ export function LineupWorkspace({
         actionsRef.current.statusEntry(current.id, "DISCARDED");
       } else if (event.key === "Enter" && current) {
         event.preventDefault();
-        setOpenEntryId(current.id);
+        actionsRef.current.setOpenEntryId(current.id);
       }
     };
 
@@ -385,7 +252,6 @@ export function LineupWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [view, visibleEntries, focusedIndex, openEntryId, isWideViewport]);
 
-  const openEntry = optimisticEntries.find((entry) => entry.id === openEntryId) ?? null;
   const showInlinePane = isWideViewport && openEntry !== null;
 
   return (
@@ -505,12 +371,7 @@ export function LineupWorkspace({
             entry={openEntry}
             isAdmin={isAdmin}
             onClose={() => setOpenEntryId(null)}
-            onRateArtist={handleRateArtist}
-            onNotesSaved={handleNotesSaved}
-            onRateEntry={handleRateEntry}
-            onStatusEntry={handleStatusEntry}
-            onPreNotesSaved={handlePreNotesSaved}
-            onEntryUpdated={handleEntryUpdated}
+            {...drawerHandlers}
             onEntryArtistsSaved={() => router.refresh()}
           />
         ) : null}
@@ -522,12 +383,7 @@ export function LineupWorkspace({
           entry={openEntry}
           isAdmin={isAdmin}
           onClose={() => setOpenEntryId(null)}
-          onRateArtist={handleRateArtist}
-          onNotesSaved={handleNotesSaved}
-          onRateEntry={handleRateEntry}
-          onStatusEntry={handleStatusEntry}
-          onPreNotesSaved={handlePreNotesSaved}
-          onEntryUpdated={handleEntryUpdated}
+          {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}
         />
       ) : null}

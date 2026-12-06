@@ -1,0 +1,271 @@
+"use client";
+
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { setArtistRatingAction } from "@/actions/artist-actions";
+import { setEntryPreRatingAction, setEntryStatusAction } from "@/actions/entry-actions";
+import type { HomeEntryItemDTO, LineupEntryDTO } from "@/components/features/types";
+import { resolveStatusOnRating } from "@/domain/rating";
+import type { ArtistStatus } from "@/domain/schemas";
+
+export interface EntrySchedulePatch {
+  day: string | null;
+  stage: string | null;
+  setTime: string | null;
+  liveRating: number | null;
+  liveNotes: string;
+}
+
+type OptimisticAction =
+  | { type: "rateArtist"; artistId: string; rating: number | null }
+  | { type: "notesArtist"; artistId: string; notes: string }
+  | {
+      type: "rateEntry";
+      entryId: string;
+      preRating: number | null;
+      status: ArtistStatus;
+    }
+  | { type: "statusEntry"; entryId: string; status: ArtistStatus }
+  | { type: "notesEntry"; entryId: string; preNotes: string }
+  | {
+      type: "entry";
+      entryId: string;
+      patch: EntrySchedulePatch;
+    };
+
+export function applyOptimisticEntryAction(
+  entries: LineupEntryDTO[],
+  action: OptimisticAction,
+): LineupEntryDTO[] {
+  if (action.type === "entry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, ...action.patch } : entry,
+    );
+  }
+
+  if (action.type === "rateEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId
+        ? { ...entry, preRating: action.preRating, status: action.status }
+        : entry,
+    );
+  }
+
+  if (action.type === "statusEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, status: action.status } : entry,
+    );
+  }
+
+  if (action.type === "notesEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, preNotes: action.preNotes } : entry,
+    );
+  }
+
+  return entries.map((entry) => ({
+    ...entry,
+    artists: entry.artists.map((artist) => {
+      if (artist.id !== action.artistId) {
+        return artist;
+      }
+      if (action.type === "rateArtist") {
+        return { ...artist, rating: action.rating };
+      }
+      return { ...artist, notes: action.notes };
+    }),
+  }));
+}
+
+export function homeEntryToLineupEntry(entry: HomeEntryItemDTO): LineupEntryDTO {
+  return {
+    id: entry.entryId,
+    festivalId: entry.festivalId,
+    billingName: entry.billingName,
+    subtitle: entry.subtitle,
+    day: entry.day,
+    stage: entry.stage,
+    setTime: entry.setTime,
+    status: entry.status,
+    preRating: entry.preRating,
+    preNotes: entry.preNotes,
+    liveRating: entry.liveRating,
+    liveNotes: entry.liveNotes,
+    artists: entry.artists,
+  };
+}
+
+export function mergeHomeEntriesAsLineup(
+  upNextEntries: HomeEntryItemDTO[],
+  recentlyRatedEntries: HomeEntryItemDTO[],
+): LineupEntryDTO[] {
+  const seen = new Set<string>();
+  const merged: LineupEntryDTO[] = [];
+  for (const entry of [...upNextEntries, ...recentlyRatedEntries]) {
+    if (seen.has(entry.entryId)) {
+      continue;
+    }
+    seen.add(entry.entryId);
+    merged.push(homeEntryToLineupEntry(entry));
+  }
+  return merged;
+}
+
+interface UseLineupEntryStateOptions {
+  initialEntries: LineupEntryDTO[];
+  initialOpenEntryId?: string | null;
+  onOpenEntryChange?: (entryId: string | null) => void;
+  onCloseAfterMutation?: () => void;
+}
+
+export function useLineupEntryState({
+  initialEntries,
+  initialOpenEntryId = null,
+  onOpenEntryChange,
+  onCloseAfterMutation,
+}: UseLineupEntryStateOptions) {
+  const [baseEntries, setBaseEntries] = useState<LineupEntryDTO[]>(initialEntries);
+  const [optimisticEntries, addOptimistic] = useOptimistic(baseEntries, applyOptimisticEntryAction);
+  const [, startTransition] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [openEntryId, setOpenEntryIdState] = useState<string | null>(initialOpenEntryId);
+  const [hasOpenedDrawer, setHasOpenedDrawer] = useState<boolean>(initialOpenEntryId !== null);
+  const mutatedWhileOpenRef = useRef(false);
+
+  useEffect(() => {
+    setBaseEntries(initialEntries);
+  }, [initialEntries]);
+
+  useEffect(() => {
+    setOpenEntryIdState(initialOpenEntryId);
+    if (initialOpenEntryId !== null) {
+      setHasOpenedDrawer(true);
+    }
+  }, [initialOpenEntryId]);
+
+  useEffect(() => {
+    if (openEntryId !== null) {
+      setHasOpenedDrawer(true);
+    }
+  }, [openEntryId]);
+
+  const setOpenEntryId = (nextId: string | null) => {
+    const wasOpen = openEntryId !== null;
+    setOpenEntryIdState(nextId);
+    onOpenEntryChange?.(nextId);
+    if (nextId === null && wasOpen && mutatedWhileOpenRef.current) {
+      mutatedWhileOpenRef.current = false;
+      onCloseAfterMutation?.();
+    } else if (nextId !== null) {
+      mutatedWhileOpenRef.current = false;
+    }
+  };
+
+  const handleRateArtist = (artistId: string, value: number | null) => {
+    setActionError(null);
+    startTransition(async () => {
+      addOptimistic({ type: "rateArtist", artistId, rating: value });
+      const res = await setArtistRatingAction({ artistId, rating: value });
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      mutatedWhileOpenRef.current = true;
+      setBaseEntries((prev) =>
+        applyOptimisticEntryAction(prev, {
+          type: "rateArtist",
+          artistId: res.data.id,
+          rating: res.data.rating,
+        }),
+      );
+    });
+  };
+
+  const handleNotesSaved = (artistId: string, notes: string) => {
+    mutatedWhileOpenRef.current = true;
+    setBaseEntries((prev) =>
+      applyOptimisticEntryAction(prev, { type: "notesArtist", artistId, notes }),
+    );
+  };
+
+  const handleRateEntry = (entryId: string, value: number | null) => {
+    setActionError(null);
+    startTransition(async () => {
+      const current = optimisticEntries.find((entry) => entry.id === entryId);
+      const nextStatus = resolveStatusOnRating(current?.status ?? "PENDING", value);
+      addOptimistic({ type: "rateEntry", entryId, preRating: value, status: nextStatus });
+      const res = await setEntryPreRatingAction({ entryId, preRating: value });
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      mutatedWhileOpenRef.current = true;
+      setBaseEntries((prev) =>
+        applyOptimisticEntryAction(prev, {
+          type: "rateEntry",
+          entryId: res.data.id,
+          preRating: res.data.preRating,
+          status: res.data.status,
+        }),
+      );
+    });
+  };
+
+  const handleStatusEntry = (entryId: string, nextStatus: ArtistStatus) => {
+    setActionError(null);
+    startTransition(async () => {
+      addOptimistic({ type: "statusEntry", entryId, status: nextStatus });
+      const res = await setEntryStatusAction({ entryId, status: nextStatus });
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      mutatedWhileOpenRef.current = true;
+      setBaseEntries((prev) =>
+        applyOptimisticEntryAction(prev, {
+          type: "statusEntry",
+          entryId: res.data.id,
+          status: res.data.status,
+        }),
+      );
+    });
+  };
+
+  const handlePreNotesSaved = (entryId: string, preNotes: string) => {
+    mutatedWhileOpenRef.current = true;
+    setBaseEntries((prev) =>
+      applyOptimisticEntryAction(prev, { type: "notesEntry", entryId, preNotes }),
+    );
+  };
+
+  const handleEntryUpdated = (entryId: string, patch: EntrySchedulePatch) => {
+    mutatedWhileOpenRef.current = true;
+    setBaseEntries((prev) => applyOptimisticEntryAction(prev, { type: "entry", entryId, patch }));
+  };
+
+  const openEntry = optimisticEntries.find((entry) => entry.id === openEntryId) ?? null;
+
+  return {
+    baseEntries,
+    optimisticEntries,
+    openEntryId,
+    setOpenEntryId,
+    openEntry,
+    hasOpenedDrawer,
+    actionError,
+    setActionError,
+    handleRateArtist,
+    handleNotesSaved,
+    handleRateEntry,
+    handleStatusEntry,
+    handlePreNotesSaved,
+    handleEntryUpdated,
+    drawerHandlers: {
+      onRateArtist: handleRateArtist,
+      onNotesSaved: handleNotesSaved,
+      onRateEntry: handleRateEntry,
+      onStatusEntry: handleStatusEntry,
+      onPreNotesSaved: handlePreNotesSaved,
+      onEntryUpdated: handleEntryUpdated,
+    },
+  };
+}

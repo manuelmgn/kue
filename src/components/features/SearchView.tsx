@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { RatingControl } from "@/components/ui/RatingControl";
 import { getArtistExternalLinks } from "@/domain/external-links";
-import { festivalCartelPath } from "@/domain/festival-routes";
+import { festivalEntryPath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
 
@@ -375,9 +375,9 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
               </div>
               <div className="border-t border-line">
                 {detail.festivals.map((appearance) => {
-                  const href = festivalCartelPath(
+                  const href = festivalEntryPath(
                     { brandSlug: appearance.festivalBrandSlug, year: appearance.festivalYear },
-                    { q: detail.name },
+                    appearance.entryId,
                   );
                   return (
                     <IntentLink

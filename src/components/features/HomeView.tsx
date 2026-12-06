@@ -1,22 +1,34 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useMemo } from "react";
 import { SocialPostList } from "@/components/features/SocialPostList";
 import type {
   FestivalArchiveItemDTO,
   HomeEntryItemDTO,
   SocialPostItemDTO,
 } from "@/components/features/types";
+import {
+  mergeHomeEntriesAsLineup,
+  useLineupEntryState,
+} from "@/components/features/useLineupEntryState";
 import { Artwork } from "@/components/ui/Artwork";
 import { IntentLink } from "@/components/ui/IntentLink";
-import { festivalCartelPath, festivalHomePath } from "@/domain/festival-routes";
+import { festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
+
+const ArtistDrawer = dynamic(() =>
+  import("@/components/features/ArtistDrawer").then((mod) => mod.ArtistDrawer),
+);
 
 export interface HomeUpcomingCard extends FestivalArchiveItemDTO {
   daysUntil: number | null;
 }
 
 interface HomeViewProps {
+  isAdmin?: boolean;
   upcomingFestivals: HomeUpcomingCard[];
   upNextEntries: HomeEntryItemDTO[];
   upNextTotal: number;
@@ -59,6 +71,7 @@ function formatDateRange(
 }
 
 export function HomeView({
+  isAdmin = false,
   upcomingFestivals,
   upNextEntries,
   upNextTotal,
@@ -66,6 +79,28 @@ export function HomeView({
   friendsPosts,
 }: HomeViewProps) {
   const { locale, dict } = useI18n();
+  const router = useRouter();
+
+  const mergedEntries = useMemo(
+    () => mergeHomeEntriesAsLineup(upNextEntries, recentlyRatedEntries),
+    [upNextEntries, recentlyRatedEntries],
+  );
+  const {
+    optimisticEntries,
+    setOpenEntryId,
+    openEntry,
+    hasOpenedDrawer,
+    actionError,
+    setActionError,
+    drawerHandlers,
+  } = useLineupEntryState({
+    initialEntries: mergedEntries,
+    onCloseAfterMutation: () => router.refresh(),
+  });
+  const optimisticById = useMemo(
+    () => new Map(optimisticEntries.map((entry) => [entry.id, entry])),
+    [optimisticEntries],
+  );
 
   const gridColsClass =
     upcomingFestivals.length <= 1
@@ -179,6 +214,22 @@ export function HomeView({
         </div>
       </section>
 
+      {actionError ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-xs text-ink sm:px-6"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="cursor-pointer font-mono text-xs uppercase text-ink-muted hover:text-ink"
+          >
+            {dict.common.close}
+          </button>
+        </div>
+      ) : null}
+
       {/* Main Split: Friends Activity (Left) + Your Queue & Recently Rated (Right) */}
       <div className="grid grid-cols-1 tablet-h:grid-cols-[1.15fr_1fr]">
         {/* Friends Recent Ratings (all scores 1–5, no private text notes) */}
@@ -221,8 +272,11 @@ export function HomeView({
             ) : (
               <ul className="grid grid-cols-1 sm:grid-cols-2 tablet-h:grid-cols-1 desktop:grid-cols-2">
                 {upNextEntries.map((entry, idx) => {
+                  const live = optimisticById.get(entry.entryId);
+                  const status = live?.status ?? entry.status;
+                  const artists = live?.artists ?? entry.artists;
                   const imageUrl = toMediaApiUrl(entry.imagePath);
-                  const isListening = entry.status === "LISTENING";
+                  const isListening = status === "LISTENING";
                   const responsiveVisibilityClass =
                     idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
                   return (
@@ -230,12 +284,10 @@ export function HomeView({
                       key={entry.entryId}
                       className={`border-b border-line transition-colors hover:bg-surface sm:border-r tablet-h:border-r-0 desktop:border-r ${responsiveVisibilityClass}`}
                     >
-                      <IntentLink
-                        href={festivalCartelPath(
-                          { brandSlug: entry.festivalBrandSlug, year: entry.festivalYear },
-                          { q: entry.billingName },
-                        )}
-                        className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5"
+                      <button
+                        type="button"
+                        onClick={() => setOpenEntryId(entry.entryId)}
+                        className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3.5 text-left sm:px-5"
                       >
                         <Artwork
                           src={imageUrl}
@@ -269,15 +321,15 @@ export function HomeView({
                           <div className="mt-1 truncate font-display text-[1.02rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
                             {entry.billingName}
                           </div>
-                          {entry.artists.length > 0 ? (
+                          {artists.length > 0 ? (
                             <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
-                              {entry.artists
+                              {artists
                                 .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
                                 .join(" · ")}
                             </div>
                           ) : null}
                         </div>
-                      </IntentLink>
+                      </button>
                     </li>
                   );
                 })}
@@ -300,18 +352,18 @@ export function HomeView({
             ) : (
               <ul>
                 {recentlyRatedEntries.slice(0, 5).map((entry) => {
-                  const isHigh = entry.preRating !== null && entry.preRating >= 4;
+                  const live = optimisticById.get(entry.entryId);
+                  const preRating = live ? live.preRating : entry.preRating;
+                  const isHigh = preRating !== null && preRating >= 4;
                   return (
                     <li
                       key={entry.entryId}
                       className="border-b border-line transition-colors hover:bg-surface"
                     >
-                      <IntentLink
-                        href={festivalCartelPath(
-                          { brandSlug: entry.festivalBrandSlug, year: entry.festivalYear },
-                          { q: entry.billingName },
-                        )}
-                        className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
+                      <button
+                        type="button"
+                        onClick={() => setOpenEntryId(entry.entryId)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
@@ -331,9 +383,9 @@ export function HomeView({
                               : "border-line-strong text-ink"
                           }`}
                         >
-                          {entry.preRating}/5
+                          {preRating !== null ? `${preRating}/5` : "—"}
                         </span>
-                      </IntentLink>
+                      </button>
                     </li>
                   );
                 })}
@@ -342,6 +394,17 @@ export function HomeView({
           </section>
         </div>
       </div>
+
+      {hasOpenedDrawer || openEntry !== null ? (
+        <ArtistDrawer
+          mode="drawer"
+          entry={openEntry}
+          isAdmin={isAdmin}
+          onClose={() => setOpenEntryId(null)}
+          {...drawerHandlers}
+          onEntryArtistsSaved={() => router.refresh()}
+        />
+      ) : null}
     </main>
   );
 }

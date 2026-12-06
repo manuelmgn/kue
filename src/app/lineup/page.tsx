@@ -13,6 +13,7 @@ interface LegacyLineupPageProps {
     status?: string;
     rating?: string;
     view?: string;
+    entry?: string;
   }>;
 }
 
@@ -38,6 +39,7 @@ export default async function LegacyLineupRedirectPage({ searchParams }: LegacyL
         status: params.status,
         rating: params.rating,
         view: params.view,
+        entry: params.entry,
       },
     ),
   );

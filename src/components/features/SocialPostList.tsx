@@ -3,7 +3,7 @@
 import type { SocialPostItemDTO } from "@/components/features/types";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { UserAvatar } from "@/components/ui/UserAvatar";
-import { festivalCartelPath, festivalHomePath } from "@/domain/festival-routes";
+import { festivalCartelPath, festivalEntryPath, festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface SocialPostListProps {
@@ -55,9 +55,9 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 year: post.festival.year,
               })
             : post.festival && post.entry
-              ? festivalCartelPath(
+              ? festivalEntryPath(
                   { brandSlug: post.festival.brandSlug, year: post.festival.year },
-                  { q: post.entry.billingName },
+                  post.entry.id,
                 )
               : post.festival && post.artist
                 ? festivalCartelPath(

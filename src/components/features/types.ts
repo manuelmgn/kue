@@ -98,14 +98,20 @@ export interface FestivalEditDTO extends FestivalSummary {
 
 export interface HomeEntryItemDTO {
   entryId: string;
+  festivalId: string;
   billingName: string;
   subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  setTime: string | null;
   isCollaboration: boolean;
   preRating: number | null;
   status: ArtistStatus;
   preNotes: string;
+  liveRating: number | null;
+  liveNotes: string;
   imagePath: string | null;
-  artists: Array<{ id: string; name: string; rating: number | null }>;
+  artists: LineupArtistSummary[];
   festivalSlug: string;
   festivalBrandSlug: string;
   festivalName: string;

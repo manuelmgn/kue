@@ -20,6 +20,7 @@ interface FestivalCartelPageProps {
     status?: string;
     rating?: string;
     view?: string;
+    entry?: string;
   }>;
 }
 
@@ -49,6 +50,7 @@ export default async function FestivalCartelPage({
   const isInMyFestivals = myEditions.some((ed) => ed.id === edition.id);
 
   const initialQuery = queryParams.q ?? "";
+  const initialEntryId = queryParams.entry?.trim() || null;
   const parsedStatus = statusFilterSchema.safeParse(queryParams.status);
   const initialStatus = parsedStatus.success ? parsedStatus.data : "ALL";
   const parsedRating = ratingFilterSchema.safeParse(queryParams.rating);
@@ -67,6 +69,7 @@ export default async function FestivalCartelPage({
         initialStatus={initialStatus}
         initialRating={initialRating}
         initialView={initialView}
+        initialEntryId={initialEntryId}
       />
     </Suspense>
   );

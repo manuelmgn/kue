@@ -21,7 +21,7 @@ import type {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
-import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
+import { festivalComparisonPath, festivalEntryPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface SocialHubViewProps {
@@ -514,9 +514,9 @@ export function SocialHubView({
         {radarPicks.map((pick, idx) => (
           <Link
             key={`${pick.entryId}-${pick.editionId}`}
-            href={festivalCartelPath(
+            href={festivalEntryPath(
               { brandSlug: pick.festivalBrandSlug, year: pick.festivalYear },
-              { q: pick.billingName },
+              pick.entryId,
             )}
             className={`border-b border-line px-4 py-3 transition-colors hover:bg-surface ${
               compact && idx % 2 === 0 ? "sm:border-r" : ""
