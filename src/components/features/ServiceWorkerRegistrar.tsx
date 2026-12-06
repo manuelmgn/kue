@@ -3,6 +3,13 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  countPendingMutations,
+  flushOfflineQueue,
+  OFFLINE_QUEUE_CHANGE_EVENT,
+  OFFLINE_QUEUE_SYNCED_EVENT,
+  subscribePendingQueue,
+} from "@/domain/offline-queue";
+import {
   type BeforeInstallPromptEvent,
   setDeferredInstallPrompt,
   syncAppBadge,
@@ -19,6 +26,8 @@ export function ServiceWorkerRegistrar() {
   const [isOffline, setIsOffline] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncingPending, setSyncingPending] = useState(false);
   const lastUpdateCheckRef = useRef<number>(0);
   const lastResumeRefreshRef = useRef<number>(Date.now());
 
@@ -36,6 +45,60 @@ export function ServiceWorkerRegistrar() {
       window.removeEventListener("offline", syncOnline);
     };
   }, []);
+
+  // Track pending offline mutations and replay them as soon as coverage returns
+  useEffect(() => {
+    let mounted = true;
+    const refreshPending = () => {
+      void countPendingMutations().then((count) => {
+        if (mounted) {
+          setPendingCount(count);
+        }
+      });
+    };
+    const syncPending = async () => {
+      if (typeof navigator === "undefined" || navigator.onLine === false) {
+        return;
+      }
+      const count = await countPendingMutations();
+      if (count === 0) {
+        return;
+      }
+      setSyncingPending(true);
+      try {
+        const result = await flushOfflineQueue();
+        if (result.applied > 0) {
+          router.refresh();
+        }
+      } finally {
+        const remaining = await countPendingMutations();
+        if (mounted) {
+          setPendingCount(remaining);
+          setSyncingPending(false);
+        }
+      }
+    };
+
+    refreshPending();
+    void syncPending();
+    const unsubscribe = subscribePendingQueue(refreshPending);
+    const onQueueChange = () => refreshPending();
+    const onQueueSynced = () => {
+      refreshPending();
+      router.refresh();
+    };
+    window.addEventListener(OFFLINE_QUEUE_CHANGE_EVENT, onQueueChange);
+    window.addEventListener(OFFLINE_QUEUE_SYNCED_EVENT, onQueueSynced);
+    window.addEventListener("online", syncPending);
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+      window.removeEventListener(OFFLINE_QUEUE_CHANGE_EVENT, onQueueChange);
+      window.removeEventListener(OFFLINE_QUEUE_SYNCED_EVENT, onQueueSynced);
+      window.removeEventListener("online", syncPending);
+    };
+  }, [router]);
 
   // Capture beforeinstallprompt early so Settings can trigger installation on demand
   useEffect(() => {
@@ -107,6 +170,11 @@ export function ServiceWorkerRegistrar() {
           syncAppBadge(data.badgeCount);
         }
         router.refresh();
+        return;
+      }
+      if (data?.type === "KUE_OFFLINE_SYNCED") {
+        void countPendingMutations().then(setPendingCount);
+        router.refresh();
       }
     };
 
@@ -155,7 +223,7 @@ export function ServiceWorkerRegistrar() {
 
   const showOfflineBanner = isOffline && pathname !== "/offline";
 
-  if (!showOfflineBanner && !waitingWorker) {
+  if (!showOfflineBanner && !waitingWorker && pendingCount === 0) {
     return null;
   }
 
@@ -167,6 +235,19 @@ export function ServiceWorkerRegistrar() {
           className="pointer-events-auto border border-line-strong bg-surface px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink shadow-sm"
         >
           {dict.pwa.offlineBanner}
+        </div>
+      ) : null}
+
+      {pendingCount > 0 ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto flex items-center gap-2 border border-line-strong bg-surface px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink shadow-sm"
+        >
+          <span className="inline-block h-2 w-2 shrink-0 bg-acid" aria-hidden="true" />
+          <span>
+            {syncingPending ? dict.pwa.syncingChanges : dict.pwa.pendingChanges(pendingCount)}
+          </span>
         </div>
       ) : null}
 

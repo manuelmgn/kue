@@ -1,7 +1,12 @@
-const CACHE_NAME = "kue-shell-v12";
+const CACHE_NAME = "kue-shell-v13";
 const PAGES_CACHE_NAME = "kue-pages-v1";
 const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";
+const OFFLINE_DB_NAME = "kue-offline";
+const OFFLINE_DB_VERSION = 1;
+const OFFLINE_STORE_NAME = "entry-mutations";
+const OFFLINE_SYNC_TAG = "kue-offline-sync";
+const PRECACHE_IMAGE_LIMIT = 80;
 const ACTIVE_CACHES = new Set([CACHE_NAME, PAGES_CACHE_NAME, RSC_CACHE_NAME, MEDIA_CACHE_NAME]);
 const STATIC_SHELL_URLS = [
   "/offline",
@@ -33,10 +38,169 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "KUE_SKIP_WAITING") {
+  const data = event.data;
+  if (!data || typeof data !== "object") {
+    return;
+  }
+  if (data.type === "KUE_SKIP_WAITING") {
     self.skipWaiting();
+    return;
+  }
+  if (data.type === "KUE_PRECACHE_FESTIVAL") {
+    const port = event.ports[0] ?? null;
+    const task = precacheFestival(data, port);
+    if (typeof event.waitUntil === "function") {
+      event.waitUntil(task);
+    }
   }
 });
+
+function replyToPort(port, payload) {
+  if (!port) {
+    return;
+  }
+  try {
+    port.postMessage(payload);
+  } catch {
+    // Ignore closed MessagePorts
+  }
+}
+
+function uniqueSameOriginUrls(rawUrls) {
+  const seen = new Set();
+  const urls = [];
+  for (const value of Array.isArray(rawUrls) ? rawUrls : []) {
+    if (typeof value !== "string") continue;
+    try {
+      const url = new URL(value, self.location.origin);
+      if (url.origin !== self.location.origin) continue;
+      if (seen.has(url.href)) continue;
+      seen.add(url.href);
+      urls.push(url.href);
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
+  return urls;
+}
+
+async function precacheFestivalPage(url, pagesCache, rscCache) {
+  const response = await fetch(url, { credentials: "same-origin", cache: "reload" });
+  if (!response.ok || response.type !== "basic" || response.redirected) {
+    throw new Error("Document fetch failed");
+  }
+  await pagesCache.put(new Request(url), response.clone());
+
+  try {
+    const rscResponse = await fetch(url, {
+      credentials: "same-origin",
+      headers: { RSC: "1" },
+    });
+    const contentType = rscResponse.headers.get("content-type") ?? "";
+    if (
+      rscResponse.ok &&
+      rscResponse.type === "basic" &&
+      !rscResponse.redirected &&
+      contentType.includes("text/x-component")
+    ) {
+      const parsed = new URL(url);
+      const cleanParams = new URLSearchParams(parsed.search);
+      cleanParams.delete("_rsc");
+      const qs = cleanParams.toString();
+      const rscKey = new Request(`${parsed.origin}${parsed.pathname}${qs ? `?${qs}` : ""}`, {
+        method: "GET",
+        headers: { RSC: "1" },
+      });
+      await rscCache.put(rscKey, rscResponse.clone());
+    }
+  } catch {
+    // RSC payloads are an optimization; documents still work offline without them
+  }
+}
+
+async function precacheImage(url) {
+  const parsed = new URL(url);
+  if (
+    !parsed.pathname.startsWith("/api/media/") &&
+    !parsed.pathname.startsWith("/icons/") &&
+    parsed.pathname !== "/apple-touch-icon.png"
+  ) {
+    return;
+  }
+  const cache = await caches.open(MEDIA_CACHE_NAME);
+  const cached = await cache.match(new Request(parsed.href));
+  if (cached) {
+    return;
+  }
+  const response = await fetch(parsed.href, { credentials: "same-origin", cache: "reload" });
+  if (response.ok && response.type === "basic") {
+    await cache.put(new Request(parsed.href), response.clone());
+  }
+}
+
+async function precacheFestival(data, port) {
+  const festivalSlug = typeof data.festivalSlug === "string" ? data.festivalSlug : "";
+  const urls = uniqueSameOriginUrls(data.urls);
+  const images = uniqueSameOriginUrls(data.images).slice(0, PRECACHE_IMAGE_LIMIT);
+  const total = urls.length + images.length;
+  let completed = 0;
+  let failed = 0;
+
+  const [pagesCache, rscCache] = await Promise.all([
+    caches.open(PAGES_CACHE_NAME),
+    caches.open(RSC_CACHE_NAME),
+  ]);
+
+  replyToPort(port, {
+    type: "KUE_PRECACHE_PROGRESS",
+    festivalSlug,
+    completed,
+    total,
+    failed,
+  });
+
+  for (const url of urls) {
+    try {
+      await precacheFestivalPage(url, pagesCache, rscCache);
+    } catch {
+      failed += 1;
+    }
+    completed += 1;
+    replyToPort(port, {
+      type: "KUE_PRECACHE_PROGRESS",
+      festivalSlug,
+      completed,
+      total,
+      failed,
+    });
+  }
+
+  for (const image of images) {
+    try {
+      await precacheImage(image);
+    } catch {
+      failed += 1;
+    }
+    completed += 1;
+    replyToPort(port, {
+      type: "KUE_PRECACHE_PROGRESS",
+      festivalSlug,
+      completed,
+      total,
+      failed,
+    });
+  }
+
+  await Promise.all([trimCache(pagesCache, 60), trimCache(rscCache, 60)]).catch(() => undefined);
+
+  replyToPort(port, {
+    type: "KUE_PRECACHE_DONE",
+    festivalSlug,
+    completed,
+    total,
+    failed,
+  });
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -144,8 +308,12 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(async () => {
+          const pagesCache = await caches.open(PAGES_CACHE_NAME).catch(() => null);
           const cached =
             (await caches.match(request)) ??
+            (pagesCache
+              ? await pagesCache.match(url.pathname, { ignoreSearch: true }).catch(() => undefined)
+              : undefined) ??
             (await caches.match("/offline")) ??
             (await caches.match("/festival-mode")) ??
             (await caches.match("/"));
@@ -379,4 +547,97 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       }
     })(),
   );
+});
+
+function openOfflineDatabase() {
+  return new Promise((resolve) => {
+    let request;
+    try {
+      request = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION);
+    } catch {
+      resolve(null);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(OFFLINE_STORE_NAME)) {
+        db.createObjectStore(OFFLINE_STORE_NAME, { keyPath: "entryId" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+function offlineRequestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+async function flushOfflineMutationsInBackground() {
+  const db = await openOfflineDatabase();
+  if (!db) {
+    return;
+  }
+  try {
+    const readTransaction = db.transaction(OFFLINE_STORE_NAME, "readonly");
+    const pending = await offlineRequestResult(
+      readTransaction.objectStore(OFFLINE_STORE_NAME).getAll(),
+    );
+    if (!Array.isArray(pending) || pending.length === 0) {
+      return;
+    }
+
+    const response = await fetch(new URL("/api/offline-sync", self.location.origin).href, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mutations: pending }),
+    });
+    if (!response.ok) {
+      return;
+    }
+    const payload = await response.json();
+    const applied = Array.isArray(payload?.applied)
+      ? payload.applied.filter((id) => typeof id === "string")
+      : [];
+    const failedIds = Array.isArray(payload?.failed)
+      ? payload.failed
+          .map((item) => (item && typeof item.entryId === "string" ? item.entryId : null))
+          .filter((id) => typeof id === "string")
+      : [];
+
+    if (applied.length > 0 || failedIds.length > 0) {
+      const writeTransaction = db.transaction(OFFLINE_STORE_NAME, "readwrite");
+      const store = writeTransaction.objectStore(OFFLINE_STORE_NAME);
+      for (const entryId of [...applied, ...failedIds]) {
+        store.delete(entryId);
+      }
+      await new Promise((resolve, reject) => {
+        writeTransaction.oncomplete = () => resolve();
+        writeTransaction.onerror = () => reject(writeTransaction.error);
+        writeTransaction.onabort = () => reject(writeTransaction.error);
+      });
+    }
+
+    const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clientList) {
+      if (new URL(client.url).origin === self.location.origin) {
+        client.postMessage({ type: "KUE_OFFLINE_SYNCED", applied: applied.length });
+      }
+    }
+  } catch {
+    // Keep queued mutations for the next sync attempt
+  } finally {
+    db.close();
+  }
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === OFFLINE_SYNC_TAG) {
+    event.waitUntil(flushOfflineMutationsInBackground());
+  }
 });

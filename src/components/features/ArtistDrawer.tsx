@@ -25,6 +25,7 @@ import { billingNameIncludesAllArtists } from "@/domain/artist-matching";
 import { getAlbumExternalLinks, getArtistExternalLinks } from "@/domain/external-links";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import { toMediaApiUrl } from "@/domain/media-url";
+import { isOnline, queueEntryMutation } from "@/domain/offline-queue";
 import { sortAlbumsForShelf } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -98,7 +99,9 @@ export function ArtistDrawer({
   const [detail, setDetail] = useState<EntryDetailDTO | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [preNotesDraft, setPreNotesDraft] = useState(entry?.preNotes ?? "");
-  const [preNotesState, setPreNotesState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [preNotesState, setPreNotesState] = useState<
+    "idle" | "saving" | "saved" | "queued" | "error"
+  >("idle");
   const [artistNotesDraft, setArtistNotesDraft] = useState<Record<string, string>>({});
   const [artistNotesState, setArtistNotesState] = useState<
     Record<string, "idle" | "saving" | "saved" | "error">
@@ -114,7 +117,9 @@ export function ArtistDrawer({
   const [timeDraft, setTimeDraft] = useState("");
   const [liveRatingDraft, setLiveRatingDraft] = useState<number | null>(null);
   const [liveNotesDraft, setLiveNotesDraft] = useState("");
-  const [liveSaveState, setLiveSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [liveSaveState, setLiveSaveState] = useState<
+    "idle" | "saving" | "saved" | "queued" | "error"
+  >("idle");
   const [liveSaveError, setLiveSaveError] = useState<string | null>(null);
 
   // Admin: edit linked artists
@@ -365,24 +370,37 @@ export function ArtistDrawer({
     if (!entryId || text === preNotesSavedRef.current) {
       return;
     }
+    const targetEntryId = entryId;
     setPreNotesState("saving");
+
+    const commitPreNotes = (savedText: string, queued: boolean) => {
+      preNotesSavedRef.current = savedText;
+      setDetail((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, preNotes: savedText };
+        setCachedDetail(prev.id, next);
+        return next;
+      });
+      onPreNotesSaved(targetEntryId, savedText);
+      setPreNotesState(queued ? "queued" : "saved");
+    };
+
+    if (!isOnline()) {
+      await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+      commitPreNotes(text, true);
+      return;
+    }
+
     try {
-      const res = await saveEntryPreNotesAction({ entryId, preNotes: text });
+      const res = await saveEntryPreNotesAction({ entryId: targetEntryId, preNotes: text });
       if (!res.ok) {
         setPreNotesState("error");
         return;
       }
-      preNotesSavedRef.current = res.data.preNotes;
-      setDetail((prev) => {
-        if (!prev) return prev;
-        const next = { ...prev, preNotes: res.data.preNotes };
-        setCachedDetail(prev.id, next);
-        return next;
-      });
-      onPreNotesSaved(entryId, res.data.preNotes);
-      setPreNotesState("saved");
+      commitPreNotes(res.data.preNotes, false);
     } catch {
-      setPreNotesState("error");
+      await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+      commitPreNotes(text, true);
     }
   };
 
@@ -470,6 +488,83 @@ export function ArtistDrawer({
     const seq = ++liveSaveSeqRef.current;
     setLiveSaveState("saving");
     setLiveSaveError(null);
+
+    const commitLiveReview = (
+      patch: {
+        day: string | null;
+        stage: string | null;
+        setTime: string | null;
+        liveRating: number | null;
+        liveNotes: string;
+      },
+      queued: boolean,
+    ) => {
+      if (activeEntryIdRef.current === targetEntryId) {
+        liveSavedRef.current = {
+          day: patch.day ?? "",
+          stage: patch.stage ?? "",
+          setTime: patch.setTime ?? "",
+          liveRating: patch.liveRating,
+          liveNotes: patch.liveNotes,
+        };
+      }
+      onEntryUpdated(targetEntryId, {
+        day: patch.day,
+        stage: patch.stage,
+        setTime: patch.setTime,
+        liveRating: patch.liveRating,
+        liveNotes: patch.liveNotes,
+      });
+      setDetail((prev) => {
+        if (!prev || prev.id !== targetEntryId) return prev;
+        const updatedDetail = {
+          ...prev,
+          day: patch.day,
+          stage: patch.stage,
+          setTime: patch.setTime,
+          liveRating: patch.liveRating,
+          liveNotes: patch.liveNotes,
+        };
+        setCachedDetail(prev.id, updatedDetail);
+        return updatedDetail;
+      });
+      if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+        setLiveSaveState(queued ? "queued" : "saved");
+      }
+    };
+
+    const queueLocally = async () => {
+      if (!liveChanged) {
+        if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+          setLiveSaveState("error");
+          setLiveSaveError(dict.common.saveError);
+        }
+        return;
+      }
+      await queueEntryMutation({
+        entryId: targetEntryId,
+        liveRating: next.liveRating,
+        liveNotes: next.liveNotes,
+      });
+      // Shared schedule edits require an admin connection; keep the last saved
+      // schedule locally and only queue the private live review.
+      commitLiveReview(
+        {
+          day: saved.day || null,
+          stage: saved.stage || null,
+          setTime: saved.setTime || null,
+          liveRating: next.liveRating,
+          liveNotes: next.liveNotes,
+        },
+        true,
+      );
+    };
+
+    if (!isOnline()) {
+      await queueLocally();
+      return;
+    }
+
     try {
       const res = await updateEntryScheduleAction({
         entryId: targetEntryId,
@@ -490,43 +585,9 @@ export function ArtistDrawer({
         }
         return;
       }
-      if (activeEntryIdRef.current === targetEntryId) {
-        liveSavedRef.current = {
-          day: res.data.day ?? "",
-          stage: res.data.stage ?? "",
-          setTime: res.data.setTime ?? "",
-          liveRating: res.data.liveRating,
-          liveNotes: res.data.liveNotes,
-        };
-      }
-      onEntryUpdated(targetEntryId, {
-        day: res.data.day,
-        stage: res.data.stage,
-        setTime: res.data.setTime,
-        liveRating: res.data.liveRating,
-        liveNotes: res.data.liveNotes,
-      });
-      setDetail((prev) => {
-        if (!prev || prev.id !== targetEntryId) return prev;
-        const updatedDetail = {
-          ...prev,
-          day: res.data.day,
-          stage: res.data.stage,
-          setTime: res.data.setTime,
-          liveRating: res.data.liveRating,
-          liveNotes: res.data.liveNotes,
-        };
-        setCachedDetail(prev.id, updatedDetail);
-        return updatedDetail;
-      });
-      if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
-        setLiveSaveState("saved");
-      }
+      commitLiveReview(res.data, false);
     } catch {
-      if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
-        setLiveSaveState("error");
-        setLiveSaveError(dict.common.saveError);
-      }
+      await queueLocally();
     }
   };
 
@@ -829,9 +890,11 @@ export function ArtistDrawer({
               ? dict.common.saving
               : liveSaveState === "saved"
                 ? dict.common.saved
-                : liveSaveState === "error"
-                  ? (liveSaveError ?? dict.common.saveError)
-                  : ""}
+                : liveSaveState === "queued"
+                  ? dict.pwa.changeQueued
+                  : liveSaveState === "error"
+                    ? (liveSaveError ?? dict.common.saveError)
+                    : ""}
           </span>
         </div>
         <div className="flex justify-end">
@@ -1157,9 +1220,11 @@ export function ArtistDrawer({
                         ? dict.common.saving
                         : preNotesState === "saved"
                           ? dict.common.saved
-                          : preNotesState === "error"
-                            ? dict.common.saveError
-                            : ""}
+                          : preNotesState === "queued"
+                            ? dict.pwa.changeQueued
+                            : preNotesState === "error"
+                              ? dict.common.saveError
+                              : ""}
                     </span>
                   </div>
                   <textarea

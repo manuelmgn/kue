@@ -1019,5 +1019,16 @@ export const gl: Dictionary = {
     installSuccessNotice: "KUE instalouse correctamente.",
     installCanceledNotice: "Instalación cancelada. Podes tentalo cando queiras.",
     installErrorNotice: "Non se puido iniciar a instalación neste navegador.",
+    offlinePrepAction: "Preparar sen conexión",
+    offlinePrepPreparing: "Preparando...",
+    offlinePrepProgress: (done, total) => `Descargando ${done}/${total}`,
+    offlinePrepLast: (date) => `Descargado ${date}`,
+    offlinePrepUnsupported: "Este navegador non permite preparar contido sen conexión.",
+    offlinePrepError: "Non se puido preparar o festival sen conexión.",
+    offlinePrepPartial: (count) =>
+      `${count} ficheiro${count === 1 ? "" : "s"} non se puido${count === 1 ? "" : "eron"} gardar.`,
+    pendingChanges: (count) => (count === 1 ? "1 cambio pendente" : `${count} cambios pendentes`),
+    syncingChanges: "Sincronizando cambios…",
+    changeQueued: "Gardado sen conexión",
   },
 };

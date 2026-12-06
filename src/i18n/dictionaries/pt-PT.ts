@@ -1020,5 +1020,17 @@ export const ptPT: Dictionary = {
     installSuccessNotice: "A KUE foi instalada corretamente.",
     installCanceledNotice: "Instalação cancelada. Podes tentar novamente quando quiseres.",
     installErrorNotice: "Não foi possível iniciar a instalação neste navegador.",
+    offlinePrepAction: "Preparar sem ligação",
+    offlinePrepPreparing: "A preparar...",
+    offlinePrepProgress: (done, total) => `A transferir ${done}/${total}`,
+    offlinePrepLast: (date) => `Transferido ${date}`,
+    offlinePrepUnsupported: "Este navegador não permite preparar conteúdo sem ligação.",
+    offlinePrepError: "Não foi possível preparar o festival sem ligação.",
+    offlinePrepPartial: (count) =>
+      `${count} ficheiro${count === 1 ? "" : "s"} não ${count === 1 ? "pôde" : "puderam"} ser guardado${count === 1 ? "" : "s"}.`,
+    pendingChanges: (count) =>
+      count === 1 ? "1 alteração pendente" : `${count} alterações pendentes`,
+    syncingChanges: "A sincronizar alterações…",
+    changeQueued: "Guardado sem ligação",
   },
 };

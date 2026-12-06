@@ -934,6 +934,16 @@ export interface Dictionary {
     installSuccessNotice: string;
     installCanceledNotice: string;
     installErrorNotice: string;
+    offlinePrepAction: string;
+    offlinePrepPreparing: string;
+    offlinePrepProgress: (done: number, total: number) => string;
+    offlinePrepLast: (date: string) => string;
+    offlinePrepUnsupported: string;
+    offlinePrepError: string;
+    offlinePrepPartial: (count: number) => string;
+    pendingChanges: (count: number) => string;
+    syncingChanges: string;
+    changeQueued: string;
   };
 }
 

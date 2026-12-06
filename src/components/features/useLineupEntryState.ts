@@ -8,6 +8,7 @@ import {
   updateEntryScheduleAction,
 } from "@/actions/entry-actions";
 import type { HomeEntryItemDTO, LineupEntryDTO } from "@/components/features/types";
+import { isOnline, queueEntryMutation } from "@/domain/offline-queue";
 import { resolveStatusOnRating } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
 
@@ -218,7 +219,33 @@ export function useLineupEntryState({
       const current = optimisticEntries.find((entry) => entry.id === entryId);
       const nextStatus = resolveStatusOnRating(current?.status ?? "PENDING", value);
       addOptimistic({ type: "rateEntry", entryId, preRating: value, status: nextStatus });
-      const res = await setEntryPreRatingAction({ entryId, preRating: value });
+
+      const applyLocally = () => {
+        markMutated();
+        setBaseEntries((prev) =>
+          applyOptimisticEntryAction(prev, {
+            type: "rateEntry",
+            entryId,
+            preRating: value,
+            status: nextStatus,
+          }),
+        );
+      };
+
+      if (!isOnline()) {
+        await queueEntryMutation({ entryId, preRating: value });
+        applyLocally();
+        return;
+      }
+
+      let res: Awaited<ReturnType<typeof setEntryPreRatingAction>>;
+      try {
+        res = await setEntryPreRatingAction({ entryId, preRating: value });
+      } catch {
+        await queueEntryMutation({ entryId, preRating: value });
+        applyLocally();
+        return;
+      }
       if (!res.ok) {
         setActionError(res.error);
         return;
@@ -239,7 +266,32 @@ export function useLineupEntryState({
     setActionError(null);
     startTransition(async () => {
       addOptimistic({ type: "rateEntryLive", entryId, liveRating: value });
-      const res = await updateEntryScheduleAction({ entryId, liveRating: value });
+
+      const applyLocally = () => {
+        markMutated();
+        setBaseEntries((prev) =>
+          applyOptimisticEntryAction(prev, {
+            type: "rateEntryLive",
+            entryId,
+            liveRating: value,
+          }),
+        );
+      };
+
+      if (!isOnline()) {
+        await queueEntryMutation({ entryId, liveRating: value });
+        applyLocally();
+        return;
+      }
+
+      let res: Awaited<ReturnType<typeof updateEntryScheduleAction>>;
+      try {
+        res = await updateEntryScheduleAction({ entryId, liveRating: value });
+      } catch {
+        await queueEntryMutation({ entryId, liveRating: value });
+        applyLocally();
+        return;
+      }
       if (!res.ok) {
         setActionError(res.error);
         return;

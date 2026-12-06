@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
+import { OfflineFestivalPreparation } from "@/components/features/OfflineFestivalPreparation";
 import type { FestivalArchiveItemDTO, HomeEntryItemDTO } from "@/components/features/types";
 import {
   mergeHomeEntriesAsLineup,
@@ -230,6 +231,7 @@ export function FestivalHomeView({
           >
             {dict.home.viewSchedule}
           </IntentLink>
+          <OfflineFestivalPreparation brandSlug={festival.brandSlug} year={festival.year} />
         </div>
       </section>
 

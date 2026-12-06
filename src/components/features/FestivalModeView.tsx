@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
+import { OfflineFestivalPreparation } from "@/components/features/OfflineFestivalPreparation";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
 import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -248,6 +249,7 @@ export function FestivalModeView({
         activeTab="agenda"
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
+            <OfflineFestivalPreparation brandSlug={festival.brandSlug} year={festival.year} />
             <IntentLink
               href={festivalComparisonPath(festival, { tab: "agenda" })}
               className="inline-flex border border-line px-3 py-1.5 font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
