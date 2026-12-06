@@ -2,7 +2,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import { AppleMusicShortLabel, ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
 import { ScoreBadge } from "@/components/ui/ScoreBadge";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { useDebouncedSave } from "@/components/ui/useDebouncedSave";
@@ -55,6 +55,12 @@ describe("shared UI primitives", () => {
     expect(screen.getByRole("link", { name: /Apple Music/ })).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: /^YouTube ↗$/ })).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: /YouTube Live/ })).toHaveAttribute("target", "_blank");
+  });
+
+  it("renders AppleMusicShortLabel with an inline SVG icon and M ↗ text", () => {
+    const { container } = render(<AppleMusicShortLabel />);
+    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("M ↗")).toBeInTheDocument();
   });
 
   it("supports dismissible StatusBanner", () => {
