@@ -264,6 +264,7 @@ export interface Dictionary {
     friendStudioBadge: (rating: number) => string;
     artistGlobalShort: (rating: number) => string;
     artistRatingGlobal: string;
+    artistRatingGlobalHint: string;
     jointBadge: string;
     preBadge: (rating: number) => string;
     entrySectionTitle: string;
@@ -535,6 +536,7 @@ export interface Dictionary {
     sharedFestivalsBadge: (count: number) => string;
     postRatedArtist: string;
     postNotedArtist: string;
+    postArtistReview: string;
     postLiveReview: string;
     postEntryPreReview: string;
     postAddedFestival: string;

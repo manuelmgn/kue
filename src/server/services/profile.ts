@@ -252,15 +252,6 @@ async function collectPostsForAuthors(
     .filter((a) => a.id === viewerId || a.festivalsVisibility === "FRIENDS")
     .map((a) => a.id);
 
-  const authorMemberships =
-    festivalAuthorIds.length > 0
-      ? await db.userFestivalEdition.findMany({
-          where: { userId: { in: festivalAuthorIds } },
-          select: { userId: true, editionId: true },
-        })
-      : [];
-  const allFollowedEditionIds = Array.from(new Set(authorMemberships.map((m) => m.editionId)));
-
   const [artistStates, entryStates, editionFollows] = await Promise.all([
     artistReviewAuthorIds.length > 0
       ? db.userArtistState.findMany({
@@ -276,45 +267,6 @@ async function collectPostsForAuthors(
                 id: true,
                 name: true,
                 imagePath: true,
-                entries:
-                  allFollowedEditionIds.length > 0
-                    ? {
-                        where: { entry: { editionId: { in: allFollowedEditionIds } } },
-                        orderBy: { entry: { edition: { year: "desc" } } },
-                        select: {
-                          entry: {
-                            select: {
-                              edition: {
-                                select: {
-                                  id: true,
-                                  slug: true,
-                                  year: true,
-                                  location: true,
-                                  festival: { select: { slug: true, name: true } },
-                                },
-                              },
-                            },
-                          },
-                        },
-                      }
-                    : {
-                        take: 0,
-                        select: {
-                          entry: {
-                            select: {
-                              edition: {
-                                select: {
-                                  id: true,
-                                  slug: true,
-                                  year: true,
-                                  location: true,
-                                  festival: { select: { slug: true, name: true } },
-                                },
-                              },
-                            },
-                          },
-                        },
-                      },
               },
             },
           },
@@ -387,16 +339,6 @@ async function collectPostsForAuthors(
       : Promise.resolve([]),
   ]);
 
-  const followedEditionsByUser = new Map<string, Set<string>>();
-  for (const m of authorMemberships) {
-    let set = followedEditionsByUser.get(m.userId);
-    if (!set) {
-      set = new Set();
-      followedEditionsByUser.set(m.userId, set);
-    }
-    set.add(m.editionId);
-  }
-
   const posts: SocialPostItemDTO[] = [];
 
   for (const state of artistStates) {
@@ -410,12 +352,7 @@ async function collectPostsForAuthors(
       continue;
     }
 
-    const canSeeFestivals = isSelf || author.festivalsVisibility === "FRIENDS";
-    const authorSet = followedEditionsByUser.get(author.id);
-    const linkedEdition = canSeeFestivals
-      ? state.artist.entries.find((link) => authorSet?.has(link.entry.edition.id))?.entry.edition
-      : undefined;
-
+    // General artist ratings are global and independent of any festival edition.
     posts.push({
       id: `artist:${state.userId}:${state.artistId}`,
       kind: "ARTIST_REVIEW",
@@ -431,16 +368,7 @@ async function collectPostsForAuthors(
         name: state.artist.name,
         imagePath: state.artist.imagePath,
       },
-      festival: linkedEdition
-        ? {
-            id: linkedEdition.id,
-            slug: linkedEdition.slug,
-            brandSlug: linkedEdition.festival.slug,
-            name: linkedEdition.festival.name,
-            year: linkedEdition.year,
-            location: linkedEdition.location,
-          }
-        : null,
+      festival: null,
       entry: null,
       rating: visibleRating,
       notes: null,

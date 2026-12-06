@@ -4,7 +4,7 @@ import type { SocialPostItemDTO } from "@/components/features/types";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { formatShortDate } from "@/domain/date-format";
-import { festivalCartelPath, festivalEntryPath, festivalHomePath } from "@/domain/festival-routes";
+import { festivalEntryPath, festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface SocialPostListProps {
@@ -39,20 +39,17 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
         const formattedDate = formatShortDate(post.createdAt);
 
         const targetHref =
-          post.kind === "FESTIVAL_ADDED" && post.festival
-            ? festivalHomePath({
-                brandSlug: post.festival.brandSlug,
-                year: post.festival.year,
-              })
-            : post.festival && post.entry
-              ? festivalEntryPath(
-                  { brandSlug: post.festival.brandSlug, year: post.festival.year },
-                  post.entry.id,
-                )
-              : post.festival && post.artist
-                ? festivalCartelPath(
+          post.kind === "ARTIST_REVIEW" && post.artist
+            ? `/search?q=${encodeURIComponent(post.artist.name)}`
+            : post.kind === "FESTIVAL_ADDED" && post.festival
+              ? festivalHomePath({
+                  brandSlug: post.festival.brandSlug,
+                  year: post.festival.year,
+                })
+              : post.festival && post.entry
+                ? festivalEntryPath(
                     { brandSlug: post.festival.brandSlug, year: post.festival.year },
-                    { q: post.artist.name },
+                    post.entry.id,
                   )
                 : post.festival
                   ? festivalHomePath({
@@ -98,7 +95,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
 
                   {post.kind === "FESTIVAL_ADDED" ? (
                     <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
-                  ) : post.festival ? (
+                  ) : post.kind !== "ARTIST_REVIEW" && post.festival ? (
                     <IntentLink
                       href={festivalHomePath({
                         brandSlug: post.festival.brandSlug,
@@ -117,6 +114,10 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                   ) : post.kind === "ENTRY_PRE_REVIEW" ? (
                     <span className="border border-line px-1.5 py-0.5 text-ink-muted">
                       {dict.social.postEntryPreReview}
+                    </span>
+                  ) : post.kind === "ARTIST_REVIEW" ? (
+                    <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                      {dict.social.postArtistReview}
                     </span>
                   ) : null}
 

@@ -315,11 +315,18 @@ describe("integration: user profiles, friendships, privacy matrix, and notificat
     const aliceArtistPost = viewAllOpen?.posts.find(
       (p) => p.kind === "ARTIST_REVIEW" && p.artist?.id === kaliArtistId,
     );
-    expect(aliceArtistPost?.festival?.name).toBe("Primavera Sound");
+    // General artist ratings are global and must never be attributed to a festival.
+    expect(aliceArtistPost?.festival).toBeNull();
+    expect(aliceArtistPost?.entry).toBeNull();
     expect(aliceArtistPost?.rating).toBe(5);
     expect(aliceArtistPost?.notes).toBeNull();
 
+    const alicePrePost = viewAllOpen?.posts.find((p) => p.kind === "ENTRY_PRE_REVIEW");
+    expect(alicePrePost?.festival?.name).toBe("Primavera Sound");
+    expect(alicePrePost?.rating).toBe(5);
+
     const aliceLivePost = viewAllOpen?.posts.find((p) => p.kind === "LIVE_REVIEW");
+    expect(aliceLivePost?.festival?.name).toBe("Primavera Sound");
     expect(aliceLivePost?.rating).toBe(4);
     expect(aliceLivePost?.preRating).toBe(5);
     expect(aliceLivePost?.notes).toBeNull();

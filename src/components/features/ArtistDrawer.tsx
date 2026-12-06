@@ -1194,9 +1194,12 @@ export function ArtistDrawer({
 
           {/* Global artist ratings */}
           <div>
-            <div className="mb-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink-muted">
+            <div className="mb-1 font-mono text-[0.72rem] uppercase tracking-[0.1em] text-ink-muted">
               {isCollaboration ? dict.drawer.entryArtistsTitle : dict.drawer.artistRatingGlobal}
             </div>
+            <p className="mb-2.5 font-serif text-[0.94rem] italic text-ink-muted">
+              {dict.drawer.artistRatingGlobalHint}
+            </p>
             <div
               className={`grid gap-px border border-line bg-line ${
                 entry.artists.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"
@@ -1215,9 +1218,11 @@ export function ArtistDrawer({
                         <div className="truncate font-display text-[1.3rem] font-extrabold leading-tight tracking-[-0.02em]">
                           {artist.name}
                         </div>
-                        <div className="font-mono text-[0.66rem] uppercase text-ink-muted">
-                          {dict.drawer.artistRatingGlobal}
-                        </div>
+                        {isCollaboration ? (
+                          <div className="font-mono text-[0.66rem] uppercase text-ink-muted">
+                            {dict.drawer.artistRatingGlobal}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="flex justify-end">
                         <RatingControl
