@@ -15,6 +15,7 @@ import {
 } from "@/components/features/useLineupEntryState";
 import { Artwork } from "@/components/ui/Artwork";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { useMobileScrollHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange } from "@/domain/date-format";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -76,15 +77,18 @@ export function HomeView({
         ? "grid-cols-1 sm:grid-cols-2"
         : "grid-cols-1 sm:grid-cols-2 tablet-h:grid-cols-[1.35fr_1fr_1fr]";
 
+  const homeHeadingAnchorRef = useMobileScrollHeading<HTMLDivElement>(dict.nav.home);
+
   return (
     <main className="w-full min-h-[calc(100dvh-3rem)] sm:min-h-dvh">
-      <h1 data-page-heading className="sr-only">
-        {dict.nav.home}
-      </h1>
+      <h1 className="sr-only">{dict.nav.home}</h1>
 
       {/* Top Block: Up to 3 upcoming festivals (closest first) */}
       <section aria-labelledby="home-upcoming-heading" className="border-b border-line">
-        <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
+        <div
+          ref={homeHeadingAnchorRef}
+          className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6"
+        >
           <h2 id="home-upcoming-heading" className="font-semibold text-ink">
             {dict.nav.upcomingFestivals}
           </h2>

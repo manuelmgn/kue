@@ -1,6 +1,7 @@
 "use client";
 
 import { IntentLink } from "@/components/ui/IntentLink";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import {
   festivalAgendaPath,
   festivalCartelPath,
@@ -48,12 +49,9 @@ export function FestivalHeaderNav({
       {!tabsOnly ? (
         <section className="flex flex-wrap items-end justify-between gap-2 px-4 pt-5 pb-4 sm:gap-4 sm:px-6 sm:pt-7 sm:pb-5">
           <div>
-            <h1
-              data-festival-heading
-              className="font-display text-[clamp(2rem,5vw,4rem)] font-extrabold uppercase leading-[0.9] tracking-[-0.04em]"
-            >
+            <PageHeading className="font-display text-[clamp(2rem,5vw,4rem)] font-extrabold uppercase leading-[0.9] tracking-[-0.04em]">
               {name} {year}
-            </h1>
+            </PageHeading>
             {location || datesLabel ? (
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
                 {location ? (

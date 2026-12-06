@@ -20,6 +20,7 @@ import type {
 } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { festivalComparisonPath, festivalEntryPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
@@ -593,12 +594,9 @@ export function SocialHubView({
       {/* Header with prominent My Profile button */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-6 sm:py-5">
         <div>
-          <h1
-            data-page-heading
-            className="font-display text-[clamp(1.75rem,5vw,3.1rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]"
-          >
+          <PageHeading className="font-display text-[clamp(1.75rem,5vw,3.1rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]">
             {dict.social.title}
-          </h1>
+          </PageHeading>
           <p className="mt-1 hidden font-serif text-[1.1rem] italic text-ink-muted desktop:block">
             {dict.social.subtitle}
           </p>

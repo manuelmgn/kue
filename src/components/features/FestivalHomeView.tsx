@@ -14,6 +14,7 @@ import {
 import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange } from "@/domain/date-format";
 import {
   deriveFestivalExternalLinks,
@@ -139,12 +140,9 @@ export function FestivalHomeView({
               />
             </div>
           ) : null}
-          <h1
-            data-festival-heading
-            className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]"
-          >
+          <PageHeading className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]">
             {festival.name} {festival.year}
-          </h1>
+          </PageHeading>
         </div>
 
         {addError ? (

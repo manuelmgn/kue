@@ -11,6 +11,7 @@ import { Artwork } from "@/components/ui/Artwork";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { RatingControl } from "@/components/ui/RatingControl";
 import { getArtistExternalLinks } from "@/domain/external-links";
 import { festivalEntryPath } from "@/domain/festival-routes";
@@ -157,12 +158,9 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
   return (
     <main className="w-full min-h-[calc(100dvh-3rem)] sm:min-h-dvh">
       <div className="border-b border-line px-4 py-5 sm:px-6 sm:py-6">
-        <h1
-          data-page-heading
-          className="font-display text-[clamp(1.85rem,5vw,3.2rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]"
-        >
+        <PageHeading className="font-display text-[clamp(1.85rem,5vw,3.2rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]">
           {dict.search.title}
-        </h1>
+        </PageHeading>
         <p className="mt-1.5 hidden font-serif text-[1.1rem] italic text-ink-muted desktop:block">
           {dict.search.subtitle}
         </p>

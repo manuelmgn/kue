@@ -13,6 +13,7 @@ import { SocialPostList } from "@/components/features/SocialPostList";
 import type { FriendListItemDTO, UserProfileViewDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { prepareAvatarUploadFile } from "@/domain/avatar-client";
 import { festivalHomePath } from "@/domain/festival-routes";
@@ -276,12 +277,9 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
               size="xl"
             />
             <div className="min-w-0">
-              <h1
-                data-page-heading
-                className="font-display text-[clamp(1.75rem,5vw,3rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em] text-ink"
-              >
+              <PageHeading className="font-display text-[clamp(1.75rem,5vw,3rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em] text-ink">
                 {profile.user.displayName || `@${profile.user.username}`}
-              </h1>
+              </PageHeading>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-xs uppercase tracking-[0.06em] text-ink-muted">
                 <span>@{profile.user.username}</span>
                 {profile.user.location ? (

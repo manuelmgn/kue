@@ -25,6 +25,7 @@ import type {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange } from "@/domain/date-format";
 import { adminCatalogPath, festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -607,12 +608,9 @@ export function FestivalsView({
     <main className="w-full">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line px-4 py-6 sm:px-6">
         <div>
-          <h1
-            data-page-heading
-            className="font-display text-[clamp(2rem,6vw,3.4rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]"
-          >
+          <PageHeading className="font-display text-[clamp(2rem,6vw,3.4rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]">
             {dict.festivals.title}
-          </h1>
+          </PageHeading>
           <p className="mt-2 font-serif text-[1.15rem] italic text-ink-muted">
             {dict.festivals.subtitle}
           </p>

@@ -14,6 +14,7 @@ import { FestivalAutoSyncPanel } from "@/components/features/FestivalAutoSyncPan
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { FestivalEditDTO, LineupEntryDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import {
   adminCatalogPath,
   adminEditionEditPath,
@@ -458,12 +459,9 @@ export function AdminEditionEditorView({
             <p className="font-mono text-[0.68rem] uppercase tracking-[0.1em] text-ink-muted">
               {dict.admin.title} · {dict.admin.editionDetailsTitle}
             </p>
-            <h1
-              data-page-heading
-              className="mt-1 font-display text-[clamp(2rem,5vw,3.4rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]"
-            >
+            <PageHeading className="mt-1 font-display text-[clamp(2rem,5vw,3.4rem)] font-extrabold uppercase leading-[0.95] tracking-[-0.03em]">
               {edition.name} {edition.year}
-            </h1>
+            </PageHeading>
             {edition.location ? (
               <p className="mt-1 font-serif text-[1.1rem] italic text-ink-muted">
                 {edition.location}

@@ -12,6 +12,7 @@ import {
 import type { NotificationItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatShortDateTime } from "@/domain/date-format";
 import { festivalCartelPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
@@ -215,12 +216,9 @@ export function NotificationsList({
       {showPageHeader ? (
         <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-3.5 sm:px-6 sm:py-5">
           <div className="min-w-0">
-            <h1
-              data-page-heading
-              className="font-display text-[1.5rem] font-extrabold uppercase leading-[0.95] tracking-[-0.03em] sm:text-[2.2rem] desktop:text-[2.8rem]"
-            >
+            <PageHeading className="font-display text-[1.5rem] font-extrabold uppercase leading-[0.95] tracking-[-0.03em] sm:text-[2.2rem] desktop:text-[2.8rem]">
               {dict.notifications.title}
-            </h1>
+            </PageHeading>
             <p className="mt-1.5 hidden font-serif text-[1.1rem] italic text-ink-muted desktop:block">
               {dict.notifications.subtitle}
             </p>
