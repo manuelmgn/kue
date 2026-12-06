@@ -40,6 +40,15 @@ describe("RatingControl", () => {
     expect(onRate).toHaveBeenCalledWith(3);
   });
 
+  it("clears the rating by calling onRate(null) when the active step is clicked again", () => {
+    const onRate = vi.fn();
+    renderWithI18n(<RatingControl value={3} onRate={onRate} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /3/ }));
+    expect(onRate).toHaveBeenCalledTimes(1);
+    expect(onRate).toHaveBeenCalledWith(null);
+  });
+
   it("omits the discard button when onDiscard is not provided", () => {
     renderWithI18n(<RatingControl value={2} onRate={vi.fn()} />);
 

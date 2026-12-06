@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import type { LineupEntryDTO } from "@/components/features/types";
 import { RatingControl } from "@/components/ui/RatingControl";
-import { getEffectiveEntryRating, getEffectiveEntryStatus } from "@/domain/rating";
 import { useI18n } from "@/i18n/context";
 
 interface LineupIndexProps {
@@ -11,8 +10,8 @@ interface LineupIndexProps {
   focusedIndex: number;
   onFocusIndex: (index: number) => void;
   onSelectEntry: (entryId: string) => void;
-  onQuickRate: (artistId: string, rating: number) => void;
-  onQuickDiscard: (artistId: string) => void;
+  onQuickRate: (entryId: string, rating: number | null) => void;
+  onQuickDiscard: (entryId: string) => void;
 }
 
 export function LineupIndex({
@@ -38,11 +37,19 @@ export function LineupIndex({
         if (!lead) {
           return null;
         }
-        const rating = getEffectiveEntryRating(entry.artists);
-        const status = getEffectiveEntryStatus(entry.artists);
-        const isDiscarded = status === "DISCARDED";
+        const rating = entry.preRating;
+        const isDiscarded = entry.status === "DISCARDED";
         const isFocused = idx === focusedIndex;
-        const noteText = entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "—";
+        const noteText =
+          entry.preNotes.trim().length > 0
+            ? entry.preNotes
+            : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "—");
+        const artistRefs =
+          entry.artists.length > 1
+            ? entry.artists.map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`).join(" · ")
+            : lead.rating !== null
+              ? dict.drawer.artistGlobalShort(lead.rating)
+              : null;
 
         return (
           <div
@@ -91,6 +98,11 @@ export function LineupIndex({
                   {dict.workspace.artistsBadgeShort(entry.artists.length)}
                 </span>
               ) : null}
+              {artistRefs ? (
+                <span className="basis-full truncate font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+                  {artistRefs}
+                </span>
+              ) : null}
             </button>
 
             <div className="truncate font-mono text-[0.74rem] uppercase text-ink-muted max-md:hidden">
@@ -107,8 +119,8 @@ export function LineupIndex({
                 compact
                 value={rating}
                 isDiscarded={isDiscarded}
-                onRate={(value) => onQuickRate(lead.id, value)}
-                onDiscard={() => onQuickDiscard(lead.id)}
+                onRate={(value) => onQuickRate(entry.id, value)}
+                onDiscard={() => onQuickDiscard(entry.id)}
               />
             </div>
           </div>

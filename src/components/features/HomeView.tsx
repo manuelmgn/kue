@@ -3,7 +3,7 @@
 import { SocialPostList } from "@/components/features/SocialPostList";
 import type {
   FestivalArchiveItemDTO,
-  HomeArtistItemDTO,
+  HomeEntryItemDTO,
   SocialPostItemDTO,
 } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
@@ -18,9 +18,9 @@ export interface HomeUpcomingCard extends FestivalArchiveItemDTO {
 
 interface HomeViewProps {
   upcomingFestivals: HomeUpcomingCard[];
-  upNextArtists: HomeArtistItemDTO[];
+  upNextEntries: HomeEntryItemDTO[];
   upNextTotal: number;
-  recentlyRatedArtists: HomeArtistItemDTO[];
+  recentlyRatedEntries: HomeEntryItemDTO[];
   friendsPosts: SocialPostItemDTO[];
 }
 
@@ -60,9 +60,9 @@ function formatDateRange(
 
 export function HomeView({
   upcomingFestivals,
-  upNextArtists,
+  upNextEntries,
   upNextTotal,
-  recentlyRatedArtists,
+  recentlyRatedEntries,
   friendsPosts,
 }: HomeViewProps) {
   const { locale, dict } = useI18n();
@@ -214,38 +214,38 @@ export function HomeView({
               <span className="text-ink-muted">{upNextTotal}</span>
             </div>
 
-            {upNextArtists.length === 0 ? (
+            {upNextEntries.length === 0 ? (
               <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
                 {dict.home.upNextEmpty}
               </p>
             ) : (
               <ul className="grid grid-cols-1 sm:grid-cols-2 tablet-h:grid-cols-1 desktop:grid-cols-2">
-                {upNextArtists.map((artist, idx) => {
-                  const imageUrl = toMediaApiUrl(artist.imagePath);
-                  const isListening = artist.status === "LISTENING";
+                {upNextEntries.map((entry, idx) => {
+                  const imageUrl = toMediaApiUrl(entry.imagePath);
+                  const isListening = entry.status === "LISTENING";
                   const responsiveVisibilityClass =
                     idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
                   return (
                     <li
-                      key={artist.id}
+                      key={entry.entryId}
                       className={`border-b border-line transition-colors hover:bg-surface sm:border-r tablet-h:border-r-0 desktop:border-r ${responsiveVisibilityClass}`}
                     >
                       <IntentLink
                         href={festivalCartelPath(
-                          { brandSlug: artist.festivalBrandSlug, year: artist.festivalYear },
-                          { q: artist.name },
+                          { brandSlug: entry.festivalBrandSlug, year: entry.festivalYear },
+                          { q: entry.billingName },
                         )}
                         className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5"
                       >
                         <Artwork
                           src={imageUrl}
-                          alt={artist.name}
-                          seedText={artist.name}
+                          alt={entry.billingName}
+                          seedText={entry.billingName}
                           variant="artist"
                           className="h-11 w-11 shrink-0"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span
                               className={`inline-block px-1.5 py-0.5 font-mono text-[0.58rem] uppercase tracking-[0.08em] ${
                                 isListening
@@ -257,13 +257,25 @@ export function HomeView({
                                 ? dict.drawer.statusListening
                                 : dict.drawer.statusPending}
                             </span>
+                            {entry.isCollaboration ? (
+                              <span className="inline-block border border-line px-1.5 py-0.5 font-mono text-[0.58rem] uppercase tracking-[0.08em] text-ink-muted">
+                                {dict.workspace.artistsBadgeShort(entry.artists.length)}
+                              </span>
+                            ) : null}
                             <span className="truncate font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
-                              {artist.festivalName} {artist.festivalYear}
+                              {entry.festivalName} {entry.festivalYear}
                             </span>
                           </div>
                           <div className="mt-1 truncate font-display text-[1.02rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                            {artist.name}
+                            {entry.billingName}
                           </div>
+                          {entry.artists.length > 0 ? (
+                            <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
+                              {entry.artists
+                                .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
+                                .join(" · ")}
+                            </div>
+                          ) : null}
                         </div>
                       </IntentLink>
                     </li>
@@ -278,35 +290,38 @@ export function HomeView({
               <h2 id="home-recently-rated-heading" className="font-semibold text-ink">
                 {dict.home.recentlyRatedTitle}
               </h2>
-              <span className="text-ink-muted">{recentlyRatedArtists.length}</span>
+              <span className="text-ink-muted">{recentlyRatedEntries.length}</span>
             </div>
 
-            {recentlyRatedArtists.length === 0 ? (
+            {recentlyRatedEntries.length === 0 ? (
               <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
                 {dict.home.recentlyRatedEmpty}
               </p>
             ) : (
               <ul>
-                {recentlyRatedArtists.slice(0, 5).map((artist) => {
-                  const isHigh = artist.rating !== null && artist.rating >= 4;
+                {recentlyRatedEntries.slice(0, 5).map((entry) => {
+                  const isHigh = entry.preRating !== null && entry.preRating >= 4;
                   return (
                     <li
-                      key={artist.id}
+                      key={entry.entryId}
                       className="border-b border-line transition-colors hover:bg-surface"
                     >
                       <IntentLink
                         href={festivalCartelPath(
-                          { brandSlug: artist.festivalBrandSlug, year: artist.festivalYear },
-                          { q: artist.name },
+                          { brandSlug: entry.festivalBrandSlug, year: entry.festivalYear },
+                          { q: entry.billingName },
                         )}
                         className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
-                            {artist.festivalName} {artist.festivalYear}
+                            {entry.festivalName} {entry.festivalYear}
+                            {entry.isCollaboration
+                              ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
+                              : ""}
                           </div>
                           <div className="mt-0.5 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                            {artist.name}
+                            {entry.billingName}
                           </div>
                         </div>
                         <span
@@ -316,7 +331,7 @@ export function HomeView({
                               : "border-line-strong text-ink"
                           }`}
                         >
-                          {artist.rating}/5
+                          {entry.preRating}/5
                         </span>
                       </IntentLink>
                     </li>

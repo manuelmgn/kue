@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { type HomeUpcomingCard, HomeView } from "@/components/features/HomeView";
-import type { HomeArtistItemDTO } from "@/components/features/types";
+import type { HomeEntryItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
 import { getPlacesApiLanguage } from "@/i18n/config";
@@ -8,7 +8,7 @@ import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
 import { getCachedUserEditionsWithCounts } from "@/server/services/cached-queries";
-import { listHomeArtistsForEditions } from "@/server/services/festivals";
+import { listHomeEntriesForEditions } from "@/server/services/festivals";
 import { listFriendsActivityFeed } from "@/server/services/profile";
 
 export const dynamic = "force-dynamic";
@@ -17,15 +17,15 @@ export default async function HomePage() {
   const [user, { locale, dict }] = await Promise.all([requirePageUser("/"), getServerDictionary()]);
   const rawEditionsPromise = getCachedUserEditionsWithCounts(user.id);
   const friendsPostsPromise = listFriendsActivityFeed(user.id, { limit: 8 });
-  const homeArtistsPromise = rawEditionsPromise.then((editions) =>
-    listHomeArtistsForEditions(
+  const homeEntriesPromise = rawEditionsPromise.then((editions) =>
+    listHomeEntriesForEditions(
       user.id,
       editions.map((ed) => ed.id),
     ),
   );
-  const [rawEditions, homeArtists, friendsPosts] = await Promise.all([
+  const [rawEditions, homeEntries, friendsPosts] = await Promise.all([
     rawEditionsPromise,
-    homeArtistsPromise,
+    homeEntriesPromise,
     friendsPostsPromise,
   ]);
 
@@ -77,30 +77,8 @@ export default async function HomePage() {
     }),
   );
 
-  const mapArtist = (
-    artist: Awaited<ReturnType<typeof listHomeArtistsForEditions>>["queue"][number],
-  ): HomeArtistItemDTO | null => {
-    if (!artist.edition) return null;
-    return {
-      id: artist.id,
-      name: artist.name,
-      imagePath: artist.imagePath,
-      rating: artist.rating,
-      status: artist.status,
-      notes: artist.notes,
-      festivalSlug: artist.edition.slug,
-      festivalBrandSlug: artist.edition.festival.slug,
-      festivalName: artist.edition.festival.name,
-      festivalYear: artist.edition.year,
-    };
-  };
-
-  const upNextArtists = homeArtists.queue
-    .map(mapArtist)
-    .filter((item): item is HomeArtistItemDTO => item !== null);
-  const recentlyRatedArtists = homeArtists.recentlyRated
-    .map(mapArtist)
-    .filter((item): item is HomeArtistItemDTO => item !== null);
+  const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue;
+  const recentlyRatedEntries: HomeEntryItemDTO[] = homeEntries.recentlyRated;
 
   if (upcomingCards.length === 0 && friendsPosts.length === 0) {
     return (
@@ -126,9 +104,9 @@ export default async function HomePage() {
   return (
     <HomeView
       upcomingFestivals={upcomingCards}
-      upNextArtists={upNextArtists}
-      upNextTotal={homeArtists.queueTotal}
-      recentlyRatedArtists={recentlyRatedArtists}
+      upNextEntries={upNextEntries}
+      upNextTotal={homeEntries.queueTotal}
+      recentlyRatedEntries={recentlyRatedEntries}
       friendsPosts={friendsPosts}
     />
   );

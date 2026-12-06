@@ -86,6 +86,13 @@ export interface Dictionary {
     noFestivalTitle: string;
     noFestivalDescription: string;
     goToFestivals: string;
+    entryBillingName: string;
+    entrySubtitle: string;
+    linkedArtists: string;
+    linkedArtistsPlaceholder: string;
+    reparseArtists: string;
+    editArtists: string;
+    saveEntryArtists: string;
     autoSync: {
       title: string;
       description: string;
@@ -218,6 +225,14 @@ export interface Dictionary {
     collabTablistAria: string;
     artistCardFallback: string;
     notThisArtist: string;
+    photoUpload: string;
+    photoUploading: string;
+    photoForceSearch: string;
+    photoSearching: string;
+    photoRemove: string;
+    photoUpdated: string;
+    photoSearchQueued: string;
+    photoError: string;
     syncErrorPrefix: string;
     statusPending: string;
     statusListening: string;
@@ -249,6 +264,20 @@ export interface Dictionary {
     liveBadge: (rating: number) => string;
     friendReviewsTitle: string;
     friendStudioBadge: (rating: number) => string;
+    artistGlobalShort: (rating: number) => string;
+    artistRatingGlobal: string;
+    jointBadge: string;
+    preBadge: (rating: number) => string;
+    entrySectionTitle: string;
+    entryPreNotesLabel: string;
+    entryPreNotesPlaceholder: string;
+    jointAlbumsTitle: string;
+    discographyFor: (name: string) => string;
+    entryArtistsTitle: string;
+    editArtists: string;
+    editArtistsPlaceholder: string;
+    reparseArtists: string;
+    postFestivalTitle: string;
   };
   disambiguate: {
     title: string;
@@ -363,6 +392,7 @@ export interface Dictionary {
     createFestival: string;
     updateFestival: string;
     deleteEntry: string;
+    saveEntry: string;
     saveSchedule: string;
     importLineup: string;
     queryTooLong: string;
@@ -504,6 +534,7 @@ export interface Dictionary {
     postRatedArtist: string;
     postNotedArtist: string;
     postLiveReview: string;
+    postEntryPreReview: string;
     postAddedFestival: string;
     liveScoreBadge: (rating: number) => string;
     sharedFestivalsTitle: string;

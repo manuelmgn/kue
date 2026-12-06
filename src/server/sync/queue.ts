@@ -16,9 +16,14 @@ export interface SyncQueueStatus {
   totalEnqueued: number;
 }
 
+export interface SyncJobOptions {
+  /** Search the photo even if the artist already has one (admin forced refresh). */
+  forcePhoto?: boolean;
+}
+
 export interface SyncQueueOptions {
   minIntervalMs?: number;
-  processor?: (artistId: string) => Promise<void>;
+  processor?: (artistId: string, options?: SyncJobOptions) => Promise<void>;
   /** When true, `enqueue` is a no-op (used by E2E runs to avoid hitting real external APIs). */
   disabled?: boolean;
 }
@@ -29,6 +34,8 @@ export interface EnqueueOptions {
    * Needed when the artist's identity changed mid-sync (e.g. manual disambiguation).
    */
   rerunIfActive?: boolean;
+  /** Search the photo even if the artist already has one (admin forced refresh). */
+  forcePhoto?: boolean;
 }
 
 function delay(ms: number): Promise<void> {
@@ -42,7 +49,8 @@ function delay(ms: number): Promise<void> {
 
 export class SyncQueue {
   private readonly minIntervalMs: number;
-  private readonly processor: (artistId: string) => Promise<void>;
+  private readonly processor: (artistId: string, options?: SyncJobOptions) => Promise<void>;
+  private readonly forcedPhotoIds = new Set<string>();
   private readonly disabled: boolean;
   private readonly queue: string[] = [];
   private readonly queuedSet = new Set<string>();
@@ -57,10 +65,16 @@ export class SyncQueue {
   constructor(options: SyncQueueOptions = {}) {
     this.minIntervalMs = options.minIntervalMs ?? DEFAULT_RATE_LIMIT_MS;
     this.disabled = options.disabled ?? false;
-    this.processor = options.processor ?? ((artistId: string) => syncArtist(artistId));
+    this.processor =
+      options.processor ??
+      ((artistId: string, jobOptions?: SyncJobOptions) =>
+        syncArtist(artistId, jobOptions?.forcePhoto ? { forcePhoto: true } : {}));
   }
 
   enqueue(artistId: string, options: EnqueueOptions = {}): boolean {
+    if (!this.disabled && artistId && options.forcePhoto) {
+      this.forcedPhotoIds.add(artistId);
+    }
     if (this.disabled || !artistId || this.queuedSet.has(artistId)) {
       return false;
     }
@@ -145,8 +159,9 @@ export class SyncQueue {
       this.currentArtistId = nextId;
       this.lastRunStartedAt = Date.now();
 
+      const forcePhoto = this.forcedPhotoIds.delete(nextId);
       try {
-        await this.processor(nextId);
+        await this.processor(nextId, forcePhoto ? { forcePhoto: true } : undefined);
         this.processedCount += 1;
       } catch (error: unknown) {
         this.failedCount += 1;
@@ -221,6 +236,33 @@ export async function requeueArtistsWithoutPhoto(
     where: {
       imagePath: null,
       syncStatus: { in: ["SYNCED", "FAILED"] },
+    },
+    data: {
+      syncStatus: "PENDING",
+      syncError: null,
+      photoFailures: 0,
+      photoNextAttemptAt: null,
+    },
+  });
+  return recoverPendingArtists(db, queue, { staleSyncingMinutes: 5 });
+}
+
+/**
+ * Scheduled (cron) pass: re-queues artists that still have no photo, were not uploaded by an
+ * admin, and whose next allowed automatic attempt (see `computeNextPhotoAttemptAt`) is due.
+ * Returns how many artists were re-queued.
+ */
+export async function requeueDueArtistsWithoutPhoto(
+  db: PrismaClient = getDb(),
+  queue: SyncQueue = getSyncQueue(),
+  now: Date = new Date(),
+): Promise<number> {
+  await db.artist.updateMany({
+    where: {
+      imagePath: null,
+      imageLocked: false,
+      syncStatus: { in: ["SYNCED", "FAILED"] },
+      OR: [{ photoNextAttemptAt: null }, { photoNextAttemptAt: { lte: now } }],
     },
     data: { syncStatus: "PENDING", syncError: null },
   });

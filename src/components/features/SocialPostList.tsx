@@ -54,17 +54,22 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 brandSlug: post.festival.brandSlug,
                 year: post.festival.year,
               })
-            : post.festival && post.artist
+            : post.festival && post.entry
               ? festivalCartelPath(
                   { brandSlug: post.festival.brandSlug, year: post.festival.year },
-                  { q: post.artist.name },
+                  { q: post.entry.billingName },
                 )
-              : post.festival
-                ? festivalHomePath({
-                    brandSlug: post.festival.brandSlug,
-                    year: post.festival.year,
-                  })
-                : null;
+              : post.festival && post.artist
+                ? festivalCartelPath(
+                    { brandSlug: post.festival.brandSlug, year: post.festival.year },
+                    { q: post.artist.name },
+                  )
+                : post.festival
+                  ? festivalHomePath({
+                      brandSlug: post.festival.brandSlug,
+                      year: post.festival.year,
+                    })
+                  : null;
 
         const titleText =
           post.kind === "FESTIVAL_ADDED" && post.festival
@@ -118,6 +123,10 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                   {isLiveReview ? (
                     <span className="border border-line px-1.5 py-0.5 text-ink-muted">
                       {dict.social.postLiveReview}
+                    </span>
+                  ) : post.kind === "ENTRY_PRE_REVIEW" ? (
+                    <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                      {dict.social.postEntryPreReview}
                     </span>
                   ) : null}
 

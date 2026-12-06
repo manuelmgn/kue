@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { FestivalHomeView } from "@/components/features/FestivalHomeView";
-import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
+import type { FestivalArchiveItemDTO } from "@/components/features/types";
 import { computeDaysUntil, isPastDate } from "@/domain/festival-dates";
 import { parseFestivalSocialLinks } from "@/domain/schemas";
 import { getPlacesApiLanguage } from "@/i18n/config";
@@ -11,7 +11,7 @@ import {
   getCachedEditionByBrandAndYear,
   getCachedUserEditionsWithCounts,
 } from "@/server/services/cached-queries";
-import { listEditionHomeArtists } from "@/server/services/festivals";
+import { listEditionHomeEntries } from "@/server/services/festivals";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +35,7 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
   const [localizedLocation, myEditions, editionArtists] = await Promise.all([
     getLocalizedPlaceName(edition.locationPlaceId, getPlacesApiLanguage(locale), edition.location),
     getCachedUserEditionsWithCounts(user.id),
-    listEditionHomeArtists(user.id, edition.id, undefined, { includeEdition: false }),
+    listEditionHomeEntries(user.id, edition.id),
   ]);
   const inMyFestivals = myEditions.some((ed) => ed.id === edition.id);
 
@@ -59,30 +59,15 @@ export default async function FestivalHomePage({ params }: FestivalHomePageProps
     socialLinks: parseFestivalSocialLinks(edition.festival.socialLinks),
   };
 
-  const mapArtist = (
-    artist: Awaited<ReturnType<typeof listEditionHomeArtists>>["queue"][number],
-  ): HomeArtistItemDTO => ({
-    id: artist.id,
-    name: artist.name,
-    imagePath: artist.imagePath,
-    rating: artist.rating,
-    status: artist.status,
-    notes: artist.notes,
-    festivalSlug: edition.slug,
-    festivalBrandSlug: edition.festival.slug,
-    festivalName: edition.festival.name,
-    festivalYear: edition.year,
-  });
-
   return (
     <FestivalHomeView
       festival={festivalDTO}
       isInMyFestivals={inMyFestivals}
       isUpcoming={!isPastDate(startDate, endDate, edition.year, todayIso)}
       daysUntil={computeDaysUntil(startDate, todayIso)}
-      upNextArtists={editionArtists.queue.map(mapArtist)}
+      upNextEntries={editionArtists.queue}
       upNextTotal={editionArtists.queueTotal}
-      recentlyRatedArtists={editionArtists.recentlyRated.map(mapArtist)}
+      recentlyRatedEntries={editionArtists.recentlyRated}
     />
   );
 }

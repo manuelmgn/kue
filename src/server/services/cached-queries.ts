@@ -4,7 +4,7 @@ import {
   type EditionWithFestivalAndCount,
   getEditionByBrandAndYear,
   getEditionForEditByBrandAndYear,
-  listHomeArtists,
+  listHomeEntries,
   listUserEditionsWithCounts,
 } from "@/server/services/festivals";
 import { getShellBadgeCounts, getUnreadNotificationCount } from "@/server/services/notifications";
@@ -24,7 +24,7 @@ export const getCachedEditionForEditByBrandAndYear = cache(
     getEditionForEditByBrandAndYear(brandSlug, year),
 );
 
-export const getCachedHomeArtists = cache((userId: string) => listHomeArtists(userId));
+export const getCachedHomeEntries = cache((userId: string) => listHomeEntries(userId));
 
 export const getCachedUnreadNotificationCount = cache(
   (userId: string): Promise<number> => getUnreadNotificationCount(userId),

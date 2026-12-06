@@ -582,17 +582,46 @@ export const updateArtistRatingSchema = z.object({
 });
 export type UpdateArtistRatingInput = z.infer<typeof updateArtistRatingSchema>;
 
-export const updateArtistStatusSchema = z.object({
-  artistId: z.string().min(1),
-  status: artistStatusSchema,
-});
-export type UpdateArtistStatusInput = z.infer<typeof updateArtistStatusSchema>;
-
 export const updateArtistNotesSchema = z.object({
   artistId: z.string().min(1),
   notes: z.string().max(10_000),
 });
 export type UpdateArtistNotesInput = z.infer<typeof updateArtistNotesSchema>;
+
+// Entry-level (per-festival performance) rating & triage schemas
+
+export const updateEntryPreRatingSchema = z.object({
+  entryId: z.string().min(1),
+  preRating: nullableRatingSchema,
+});
+export type UpdateEntryPreRatingInput = z.infer<typeof updateEntryPreRatingSchema>;
+
+export const updateEntryStatusSchema = z.object({
+  entryId: z.string().min(1),
+  status: artistStatusSchema,
+});
+export type UpdateEntryStatusInput = z.infer<typeof updateEntryStatusSchema>;
+
+export const updateEntryPreNotesSchema = z.object({
+  entryId: z.string().min(1),
+  preNotes: z.string().max(10_000),
+});
+export type UpdateEntryPreNotesInput = z.infer<typeof updateEntryPreNotesSchema>;
+
+export const updateEntryLiveReviewSchema = z.object({
+  entryId: z.string().min(1),
+  liveRating: nullableRatingSchema.optional(),
+  liveNotes: z.string().max(4_000).optional(),
+});
+export type UpdateEntryLiveReviewInput = z.infer<typeof updateEntryLiveReviewSchema>;
+
+export const updateEntryArtistsSchema = z.object({
+  entryId: z.string().min(1),
+  billingName: z.string().trim().min(1, "El nombre en cartel es obligatorio").max(240),
+  subtitle: z.string().trim().max(240).nullable(),
+  artistNames: z.array(z.string().trim().min(1).max(160)).min(1, "Debe haber al menos un artista"),
+});
+export type UpdateEntryArtistsInput = z.infer<typeof updateEntryArtistsSchema>;
 
 export const disambiguateArtistSchema = z.object({
   artistId: z.string().min(1),
@@ -670,12 +699,24 @@ export const musicBrainzArtistSearchResponseSchema = z.object({
   artists: z.array(musicBrainzArtistCandidateSchema).default([]),
 });
 
+export const musicBrainzArtistCreditSchema = z.object({
+  name: z.string().optional(),
+  joinphrase: z.string().optional(),
+  artist: z
+    .object({
+      id: z.string().min(1),
+      name: z.string().optional(),
+    })
+    .optional(),
+});
+
 export const musicBrainzReleaseGroupSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   "primary-type": z.string().nullable().optional(),
   "secondary-types": z.array(z.string()).optional(),
   "first-release-date": z.string().optional(),
+  "artist-credit": z.array(musicBrainzArtistCreditSchema).optional(),
 });
 export type MusicBrainzReleaseGroup = z.infer<typeof musicBrainzReleaseGroupSchema>;
 

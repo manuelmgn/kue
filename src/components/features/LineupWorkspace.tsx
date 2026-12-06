@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
-import { setArtistRatingAction, setArtistStatusAction } from "@/actions/artist-actions";
+import { setArtistRatingAction } from "@/actions/artist-actions";
+import { setEntryPreRatingAction, setEntryStatusAction } from "@/actions/entry-actions";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { FilterBar } from "@/components/features/FilterBar";
@@ -34,9 +35,16 @@ interface LineupWorkspaceProps {
 }
 
 type OptimisticAction =
-  | { type: "rate"; artistId: string; rating: number | null }
-  | { type: "status"; artistId: string; status: ArtistStatus }
-  | { type: "notes"; artistId: string; notes: string }
+  | { type: "rateArtist"; artistId: string; rating: number | null }
+  | { type: "notesArtist"; artistId: string; notes: string }
+  | {
+      type: "rateEntry";
+      entryId: string;
+      preRating: number | null;
+      status: ArtistStatus;
+    }
+  | { type: "statusEntry"; entryId: string; status: ArtistStatus }
+  | { type: "notesEntry"; entryId: string; preNotes: string }
   | {
       type: "entry";
       entryId: string;
@@ -56,21 +64,34 @@ function applyOptimistic(entries: LineupEntryDTO[], action: OptimisticAction): L
     );
   }
 
+  if (action.type === "rateEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId
+        ? { ...entry, preRating: action.preRating, status: action.status }
+        : entry,
+    );
+  }
+
+  if (action.type === "statusEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, status: action.status } : entry,
+    );
+  }
+
+  if (action.type === "notesEntry") {
+    return entries.map((entry) =>
+      entry.id === action.entryId ? { ...entry, preNotes: action.preNotes } : entry,
+    );
+  }
+
   return entries.map((entry) => ({
     ...entry,
     artists: entry.artists.map((artist) => {
       if (artist.id !== action.artistId) {
         return artist;
       }
-      if (action.type === "rate") {
-        return {
-          ...artist,
-          rating: action.rating,
-          status: resolveStatusOnRating(artist.status, action.rating),
-        };
-      }
-      if (action.type === "status") {
-        return { ...artist, status: action.status };
+      if (action.type === "rateArtist") {
+        return { ...artist, rating: action.rating };
       }
       return { ...artist, notes: action.notes };
     }),
@@ -201,16 +222,19 @@ export function LineupWorkspace({
         subtitle: entry.subtitle,
         day: entry.day,
         stage: entry.stage,
+        preRating: entry.preRating,
+        status: entry.status,
+        preNotes: entry.preNotes,
         artists: entry.artists,
       },
       { query: deferredQuery, status, rating },
     ),
   );
 
-  const handleRateArtist = (artistId: string, value: number) => {
+  const handleRateArtist = (artistId: string, value: number | null) => {
     setActionError(null);
     startTransition(async () => {
-      addOptimistic({ type: "rate", artistId, rating: value });
+      addOptimistic({ type: "rateArtist", artistId, rating: value });
       const res = await setArtistRatingAction({ artistId, rating: value });
       if (!res.ok) {
         setActionError(res.error);
@@ -218,7 +242,7 @@ export function LineupWorkspace({
       }
       setBaseEntries((prev) =>
         applyOptimistic(prev, {
-          type: "rate",
+          type: "rateArtist",
           artistId: res.data.id,
           rating: res.data.rating,
         }),
@@ -226,27 +250,53 @@ export function LineupWorkspace({
     });
   };
 
-  const handleStatusArtist = (artistId: string, nextStatus: ArtistStatus) => {
+  const handleNotesSaved = (artistId: string, notes: string) => {
+    setBaseEntries((prev) => applyOptimistic(prev, { type: "notesArtist", artistId, notes }));
+  };
+
+  const handleRateEntry = (entryId: string, value: number | null) => {
     setActionError(null);
     startTransition(async () => {
-      addOptimistic({ type: "status", artistId, status: nextStatus });
-      const res = await setArtistStatusAction({ artistId, status: nextStatus });
+      const current = optimisticEntries.find((entry) => entry.id === entryId);
+      const nextStatus = resolveStatusOnRating(current?.status ?? "PENDING", value);
+      addOptimistic({ type: "rateEntry", entryId, preRating: value, status: nextStatus });
+      const res = await setEntryPreRatingAction({ entryId, preRating: value });
       if (!res.ok) {
         setActionError(res.error);
         return;
       }
       setBaseEntries((prev) =>
         applyOptimistic(prev, {
-          type: "status",
-          artistId: res.data.id,
+          type: "rateEntry",
+          entryId: res.data.id,
+          preRating: res.data.preRating,
           status: res.data.status,
         }),
       );
     });
   };
 
-  const handleNotesSaved = (artistId: string, notes: string) => {
-    setBaseEntries((prev) => applyOptimistic(prev, { type: "notes", artistId, notes }));
+  const handleStatusEntry = (entryId: string, nextStatus: ArtistStatus) => {
+    setActionError(null);
+    startTransition(async () => {
+      addOptimistic({ type: "statusEntry", entryId, status: nextStatus });
+      const res = await setEntryStatusAction({ entryId, status: nextStatus });
+      if (!res.ok) {
+        setActionError(res.error);
+        return;
+      }
+      setBaseEntries((prev) =>
+        applyOptimistic(prev, {
+          type: "statusEntry",
+          entryId: res.data.id,
+          status: res.data.status,
+        }),
+      );
+    });
+  };
+
+  const handlePreNotesSaved = (entryId: string, preNotes: string) => {
+    setBaseEntries((prev) => applyOptimistic(prev, { type: "notesEntry", entryId, preNotes }));
   };
 
   const handleEntryUpdated = (
@@ -263,14 +313,14 @@ export function LineupWorkspace({
   };
 
   const actionsRef = useRef({
-    rate: handleRateArtist,
-    status: handleStatusArtist,
+    rateEntry: handleRateEntry,
+    statusEntry: handleStatusEntry,
   });
 
   useEffect(() => {
     actionsRef.current = {
-      rate: handleRateArtist,
-      status: handleStatusArtist,
+      rateEntry: handleRateEntry,
+      statusEntry: handleStatusEntry,
     };
   });
 
@@ -311,7 +361,6 @@ export function LineupWorkspace({
 
       const clampedIdx = Math.min(focusedIndex, visibleEntries.length - 1);
       const current = visibleEntries[clampedIdx];
-      const lead = current?.artists[0];
 
       if (event.key === "ArrowDown" || event.key === "j") {
         event.preventDefault();
@@ -319,12 +368,13 @@ export function LineupWorkspace({
       } else if (event.key === "ArrowUp" || event.key === "k") {
         event.preventDefault();
         setFocusedIndex((prev) => Math.max(0, prev - 1));
-      } else if (["1", "2", "3", "4", "5"].includes(event.key) && lead) {
+      } else if (["1", "2", "3", "4", "5"].includes(event.key) && current) {
         event.preventDefault();
-        actionsRef.current.rate(lead.id, Number(event.key));
-      } else if ((event.key === "0" || event.key === "x") && lead) {
+        const value = Number(event.key);
+        actionsRef.current.rateEntry(current.id, current.preRating === value ? null : value);
+      } else if ((event.key === "0" || event.key === "x") && current) {
         event.preventDefault();
-        actionsRef.current.status(lead.id, "DISCARDED");
+        actionsRef.current.statusEntry(current.id, "DISCARDED");
       } else if (event.key === "Enter" && current) {
         event.preventDefault();
         setOpenEntryId(current.id);
@@ -443,8 +493,8 @@ export function LineupWorkspace({
               focusedIndex={Math.min(focusedIndex, visibleEntries.length - 1)}
               onFocusIndex={setFocusedIndex}
               onSelectEntry={(id) => setOpenEntryId(id)}
-              onQuickRate={handleRateArtist}
-              onQuickDiscard={(artistId) => handleStatusArtist(artistId, "DISCARDED")}
+              onQuickRate={handleRateEntry}
+              onQuickDiscard={(entryId) => handleStatusEntry(entryId, "DISCARDED")}
             />
           )}
         </div>
@@ -456,9 +506,12 @@ export function LineupWorkspace({
             isAdmin={isAdmin}
             onClose={() => setOpenEntryId(null)}
             onRateArtist={handleRateArtist}
-            onStatusArtist={handleStatusArtist}
             onNotesSaved={handleNotesSaved}
+            onRateEntry={handleRateEntry}
+            onStatusEntry={handleStatusEntry}
+            onPreNotesSaved={handlePreNotesSaved}
             onEntryUpdated={handleEntryUpdated}
+            onEntryArtistsSaved={() => router.refresh()}
           />
         ) : null}
       </div>
@@ -470,9 +523,12 @@ export function LineupWorkspace({
           isAdmin={isAdmin}
           onClose={() => setOpenEntryId(null)}
           onRateArtist={handleRateArtist}
-          onStatusArtist={handleStatusArtist}
           onNotesSaved={handleNotesSaved}
+          onRateEntry={handleRateEntry}
+          onStatusEntry={handleStatusEntry}
+          onPreNotesSaved={handlePreNotesSaved}
           onEntryUpdated={handleEntryUpdated}
+          onEntryArtistsSaved={() => router.refresh()}
         />
       ) : null}
     </main>

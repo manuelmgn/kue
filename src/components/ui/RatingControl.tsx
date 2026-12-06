@@ -4,7 +4,7 @@ import { useI18n } from "@/i18n/context";
 
 interface RatingControlProps {
   value: number | null;
-  onRate: (rating: number) => void;
+  onRate: (rating: number | null) => void;
   onDiscard?: () => void;
   isDiscarded?: boolean;
   compact?: boolean;
@@ -42,7 +42,7 @@ export function RatingControl({
             aria-pressed={isActive}
             onClick={(event) => {
               event.stopPropagation();
-              onRate(step);
+              onRate(isActive ? null : step);
             }}
             className={`grid cursor-pointer place-items-center border font-mono transition-colors ${sizeClass} ${activeClass}`}
           >

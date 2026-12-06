@@ -19,6 +19,8 @@ export const MUSICBRAINZ_MIN_INTERVAL_MS = 1100;
 const RELEASE_GROUP_BROWSE_LIMIT = 100;
 /** Max release groups kept on the artist shelf after filtering and sorting. */
 const SHELF_MAX_RELEASES = 15;
+/** Extra slots for collaborative release groups so they are never crowded out. */
+const SHELF_MAX_COLLAB_RELEASES = 10;
 const NOISY_SECONDARY_TYPES = new Set([
   "compilation",
   "remix",
@@ -116,6 +118,8 @@ export interface NormalizedReleaseGroup {
   title: string;
   releaseYear: number | null;
   releaseType: ReleaseType;
+  artistCredit: string | null;
+  creditedArtistMbids: string[];
 }
 
 // Process-wide limiter (survives HMR) so that *every* MusicBrainz call — background sync and
@@ -204,6 +208,28 @@ function parseReleaseYear(rawDate: string | undefined): number | null {
   return Number.isInteger(year) && year >= 1900 && year <= 2100 ? year : null;
 }
 
+function buildArtistCredit(
+  credits:
+    | ReadonlyArray<{
+        name?: string | undefined;
+        joinphrase?: string | undefined;
+        artist?: { id: string; name?: string | undefined } | undefined;
+      }>
+    | undefined,
+): string | null {
+  if (!credits || credits.length === 0) {
+    return null;
+  }
+  const text = credits
+    .map((credit) => {
+      const name = credit.name ?? credit.artist?.name ?? "";
+      return `${name}${credit.joinphrase ?? ""}`;
+    })
+    .join("")
+    .trim();
+  return text.length > 0 ? text : null;
+}
+
 function mapReleaseType(
   primaryType: string | null | undefined,
   secondaryTypes: ReadonlyArray<string>,
@@ -259,6 +285,7 @@ export async function fetchMusicBrainzReleaseGroups(
   const params = new URLSearchParams({
     artist: mbid,
     type: "album|ep",
+    inc: "artist-credits",
     fmt: "json",
     limit: String(Math.min(Math.max(limit, 1), RELEASE_GROUP_BROWSE_LIMIT)),
   });
@@ -269,24 +296,47 @@ export async function fetchMusicBrainzReleaseGroups(
     throw new ExternalApiError("musicbrainz", 502, "Malformed MusicBrainz release-group response");
   }
 
-  const annotated = parsed.data["release-groups"].map((rg) => ({
-    mbid: rg.id,
-    title: rg.title,
-    releaseYear: parseReleaseYear(rg["first-release-date"]),
-    ...mapReleaseType(rg["primary-type"], rg["secondary-types"] ?? []),
-  }));
+  const annotated = parsed.data["release-groups"].map((rg) => {
+    const credits = rg["artist-credit"];
+    const creditedArtistMbids = Array.from(
+      new Set(
+        (credits ?? [])
+          .map((credit) => credit.artist?.id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    return {
+      mbid: rg.id,
+      title: rg.title,
+      releaseYear: parseReleaseYear(rg["first-release-date"]),
+      artistCredit: buildArtistCredit(credits),
+      creditedArtistMbids,
+      ...mapReleaseType(rg["primary-type"], rg["secondary-types"] ?? []),
+    };
+  });
 
   // Prefer clean studio/live releases, but fall back to everything for sparse discographies.
   const clean = annotated.filter((item) => !item.isNoisy);
   const chosen = clean.length >= 3 ? clean : annotated;
+  const sorted = chosen.sort((a, b) => (b.releaseYear ?? -1) - (a.releaseYear ?? -1));
 
-  return chosen
+  // Keep individual and collaborative releases in separate quotas so an artist with a
+  // long solo discography never loses their joint albums.
+  const individual = sorted
+    .filter((item) => item.creditedArtistMbids.length <= 1)
+    .slice(0, SHELF_MAX_RELEASES);
+  const collaborative = sorted
+    .filter((item) => item.creditedArtistMbids.length > 1)
+    .slice(0, SHELF_MAX_COLLAB_RELEASES);
+
+  return [...individual, ...collaborative]
     .sort((a, b) => (b.releaseYear ?? -1) - (a.releaseYear ?? -1))
-    .slice(0, SHELF_MAX_RELEASES)
-    .map(({ mbid: id, title, releaseYear, releaseType }) => ({
+    .map(({ mbid: id, title, releaseYear, releaseType, artistCredit, creditedArtistMbids }) => ({
       mbid: id,
       title,
       releaseYear,
       releaseType,
+      artistCredit,
+      creditedArtistMbids,
     }));
 }

@@ -5,7 +5,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { isRuntimeCacheEnabled, runtimeCacheGet } from "@/server/cache/runtime-cache";
 import { clearPlaceNameCache, getLocalizedPlaceName } from "@/server/clients/places";
 import { normalizePostgresConnectionString } from "@/server/db";
-import { listHomeArtistsForEditions } from "@/server/services/festivals";
+import { listHomeEntriesForEditions } from "@/server/services/festivals";
 import { getIncomingFriendRequestsCount } from "@/server/services/friends";
 import { listCoincidingFriendsForEdition } from "@/server/services/group-planning";
 
@@ -98,58 +98,61 @@ describe("unit: performance optimizations and negative caches", () => {
     expect(await runtimeCacheGet("catalog:festivals:v1")).toBeNull();
   });
 
-  it("hydrates home artists using flat artist select and single edition JOIN without bio or nested includes", async () => {
+  it("hydrates home entries with entry-level state and flat artist ratings without bio", async () => {
     const now = new Date("2026-12-01T12:00:00.000Z");
-    const artistFindMany = vi
-      .fn()
-      .mockResolvedValueOnce([]) // implicit pending
-      .mockResolvedValueOnce([
-        {
-          id: "art_1",
-          name: "Fontaines D.C.",
-          imagePath: "artists/art_1-abc.jpg",
-          updatedAt: now,
-        },
-      ]);
-
-    const userArtistStateFindMany = vi
+    const userEntryStateFindMany = vi
       .fn()
       .mockResolvedValueOnce([]) // listening
       .mockResolvedValueOnce([]) // pending
+      .mockResolvedValueOnce([{ entryId: "entry_1", updatedAt: now }]); // recently rated
+
+    const festivalEntryFindMany = vi
+      .fn()
+      .mockResolvedValueOnce([]) // implicit pending entries
       .mockResolvedValueOnce([
-        { artistId: "art_1", rating: 5, status: "RATED", notes: "Brutal", updatedAt: now },
-      ]); // rated
+        {
+          id: "entry_1",
+          billingName: "Fontaines D.C.",
+          subtitle: null,
+          edition: {
+            id: "ed_1",
+            slug: "kalorama-2026",
+            year: 2026,
+            festival: { slug: "kalorama", name: "Kalorama" },
+          },
+          artists: [
+            {
+              artist: {
+                id: "art_1",
+                name: "Fontaines D.C.",
+                imagePath: "artists/art_1-abc.jpg",
+                userStates: [{ rating: 5 }],
+              },
+            },
+          ],
+          userStates: [{ status: "RATED", preRating: 4, preNotes: "Brutal", preRatedAt: now }],
+        },
+      ]);
 
-    const queryRaw = vi.fn().mockResolvedValueOnce([
-      {
-        artist_id: "art_1",
-        edition_id: "ed_1",
-        edition_slug: "kalorama-2026",
-        edition_year: 2026,
-        festival_slug: "kalorama",
-        festival_name: "Kalorama",
-      },
-    ]);
-
-    const artistCount = vi.fn().mockResolvedValueOnce(42);
+    const entryCount = vi.fn().mockResolvedValueOnce(42);
     const mockDb = {
-      userArtistState: { findMany: userArtistStateFindMany },
-      artist: { findMany: artistFindMany, count: artistCount },
-      $queryRaw: queryRaw,
+      userEntryState: { findMany: userEntryStateFindMany },
+      festivalEntry: { findMany: festivalEntryFindMany, count: entryCount },
     } as unknown as PrismaClient;
 
-    const result = await listHomeArtistsForEditions("user_1", ["ed_1"], mockDb);
+    const result = await listHomeEntriesForEditions("user_1", ["ed_1"], mockDb);
     expect(result.queueTotal).toBe(42);
     expect(result.recentlyRated).toHaveLength(1);
-    expect(result.recentlyRated[0]?.name).toBe("Fontaines D.C.");
-    expect(result.recentlyRated[0]?.edition?.slug).toBe("kalorama-2026");
+    expect(result.recentlyRated[0]?.billingName).toBe("Fontaines D.C.");
+    expect(result.recentlyRated[0]?.preRating).toBe(4);
+    expect(result.recentlyRated[0]?.festivalSlug).toBe("kalorama-2026");
+    expect(result.recentlyRated[0]?.artists[0]?.rating).toBe(5);
 
-    const hydrationCall = artistFindMany.mock.calls[1]?.[0];
+    const hydrationCall = festivalEntryFindMany.mock.calls[1]?.[0];
     expect(hydrationCall).toHaveProperty("select");
     expect(hydrationCall).not.toHaveProperty("include");
     expect(hydrationCall.select).not.toHaveProperty("bio");
     expect(hydrationCall.select).not.toHaveProperty("entries");
-    expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it("normalizes legacy pg sslmode=require/prefer/verify-ca to verify-full unless uselibpqcompat is set", () => {

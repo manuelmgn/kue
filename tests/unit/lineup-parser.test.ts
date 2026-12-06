@@ -77,6 +77,52 @@ describe("domain/lineup-parser", () => {
     ]);
   });
 
+  it("splits collaborations using b2b, vs, versus, with, invites, presents, meets and x/×", () => {
+    const entries = parseRawLineup(
+      [
+        "DJ A b2b DJ B",
+        "Artist A vs. Artist B",
+        "Artist C versus Artist D",
+        "Artist E with Artist F",
+        "Artist G invites Artist H",
+        "Artist I presents Artist J",
+        "Artist K meets Artist L",
+        "Artist M x Artist N",
+        "Artist O × Artist P",
+      ].join("\n"),
+    );
+
+    expect(entries.map((e) => e.artistNames)).toEqual([
+      ["DJ A", "DJ B"],
+      ["Artist A", "Artist B"],
+      ["Artist C", "Artist D"],
+      ["Artist E", "Artist F"],
+      ["Artist G", "Artist H"],
+      ["Artist I", "Artist J"],
+      ["Artist K", "Artist L"],
+      ["Artist M", "Artist N"],
+      ["Artist O", "Artist P"],
+    ]);
+  });
+
+  it("keeps consolidated band names with & intact", () => {
+    const entries = parseRawLineup(
+      [
+        "Belle & Sebastian",
+        "Nick Cave & The Bad Seeds",
+        "Echo & The Bunnymen",
+        "Sly & The Family Stone",
+      ].join("\n"),
+    );
+
+    expect(entries.map((e) => e.artistNames)).toEqual([
+      ["Belle & Sebastian"],
+      ["Nick Cave & The Bad Seeds"],
+      ["Echo & The Bunnymen"],
+      ["Sly & The Family Stone"],
+    ]);
+  });
+
   it("splits trio collaborations formatted as A, B & C", () => {
     const entries = parseRawLineup("Anna Butterss, John Raymond & Ben Lumsdaine");
     expect(entries[0]?.artistNames).toEqual(["Anna Butterss", "John Raymond", "Ben Lumsdaine"]);
@@ -250,5 +296,10 @@ describe("domain/lineup-parser", () => {
       artistNames: ["yuniya edi kwon"],
       subtitle: "silver through the grass like nothing",
     });
+  });
+
+  it("keeps Florence + The Machine as a consolidated band", () => {
+    const entries = parseRawLineup("Florence + The Machine");
+    expect(entries[0]?.artistNames).toEqual(["Florence + The Machine"]);
   });
 });

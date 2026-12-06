@@ -165,6 +165,11 @@ model Artist {
   country        String?
   bio            String?
   imagePath      String?
+  // true when an admin uploaded the photo: automatic searches never replace it
+  imageLocked    Boolean    @default(false)
+  // consecutive automatic photo searches that found nothing, and when the next one may run
+  photoFailures      Int       @default(0)
+  photoNextAttemptAt DateTime?
   syncStatus     SyncStatus @default(PENDING)
   syncError      String?
   syncedAt       DateTime?
@@ -177,6 +182,7 @@ model Artist {
 
   @@index([syncStatus])
   @@index([updatedAt])
+  @@index([photoNextAttemptAt])
 }
 
 model Album {
@@ -185,16 +191,19 @@ model Album {
   mbid        String?
   title       String
   releaseYear Int?
-  releaseType ReleaseType @default(ALBUM)
-  coverPath   String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  releaseType         ReleaseType @default(ALBUM)
+  coverPath           String?
+  artistCredit        String?
+  creditedArtistMbids String      @default("[]")
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
 
   artist     Artist           @relation(fields: [artistId], references: [id], onDelete: Cascade)
   userStates UserAlbumState[]
 
   @@unique([artistId, mbid])
   @@index([artistId])
+  @@index([mbid])
 }
 
 model Festival {
@@ -316,17 +325,14 @@ model UserArtistState {
   userId    String
   artistId  String
   rating    Int?
-  status    ArtistStatus @default(PENDING)
-  notes     String       @default("")
+  notes     String    @default("")
   ratedAt   DateTime?
-  updatedAt DateTime     @updatedAt
+  updatedAt DateTime  @updatedAt
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@id([userId, artistId])
-  @@index([userId, status])
-  @@index([userId, status, updatedAt])
   @@index([userId, rating])
   @@index([userId, ratedAt])
   @@index([userId, updatedAt])
@@ -347,17 +353,25 @@ model UserAlbumState {
 }
 
 model UserEntryState {
-  userId     String
-  entryId    String
-  liveRating Int?
-  liveNotes  String   @default("")
-  updatedAt  DateTime @updatedAt
+  userId      String
+  entryId     String
+  status      ArtistStatus @default(PENDING)
+  preRating   Int?
+  preNotes    String       @default("")
+  preRatedAt  DateTime?
+  liveRating  Int?
+  liveNotes   String       @default("")
+  liveRatedAt DateTime?
+  updatedAt   DateTime     @updatedAt
 
   user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   entry FestivalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@id([userId, entryId])
   @@index([entryId, userId])
+  @@index([userId, status, updatedAt])
+  @@index([userId, preRating])
+  @@index([userId, preRatedAt])
   @@index([userId, updatedAt])
 }
 

@@ -14,13 +14,19 @@ import {
   updateAlbumPin,
   updateArtistNotes,
   updateArtistRating,
-  updateArtistStatus,
 } from "@/server/services/artists";
-import { listFestivalEntries, updateEntrySchedule } from "@/server/services/entries";
+import {
+  getEntryDetail,
+  listFestivalEntries,
+  updateEntryArtists,
+  updateEntryPreRating,
+  updateEntrySchedule,
+  updateEntryStatus,
+} from "@/server/services/entries";
 import {
   createFestival,
-  listEditionHomeArtists,
-  listHomeArtists,
+  listEditionHomeEntries,
+  listHomeEntries,
 } from "@/server/services/festivals";
 import { importFestivalLineup } from "@/server/services/importer";
 import { toFestivalSummary } from "@/server/services/mappers";
@@ -186,7 +192,6 @@ describe("integration: services against real database", () => {
 
     const ratedMabe = await updateArtistRating(testUserId, { artistId: mabe.id, rating: 5 }, db);
     expect(ratedMabe.rating).toBe(5);
-    expect(ratedMabe.status).toBe("RATED");
 
     await updateArtistNotes(
       testUserId,
@@ -197,10 +202,41 @@ describe("integration: services against real database", () => {
     const entries = await listFestivalEntries(testUserId, rewire.id, {}, db);
     expect(entries).toHaveLength(2);
     const collabEntry = entries.find((e) => e.billingName.includes("Bill Orcutt"));
-    if (!collabEntry) {
-      throw new Error("Expected collaboration entry");
+    const soloEntry = entries.find((e) => !e.billingName.includes("Bill Orcutt"));
+    if (!collabEntry || !soloEntry) {
+      throw new Error("Expected collaboration and solo entries");
     }
     expect(collabEntry.artists).toHaveLength(2);
+    expect(collabEntry.status).toBe("PENDING");
+    expect(collabEntry.preRating).toBeNull();
+
+    // Artist ratings do not leak into the performance pre-rating.
+    const byArtistNotesButUnrated = await listFestivalEntries(
+      testUserId,
+      rewire.id,
+      { query: "hipnotico", rating: "MUST" },
+      db,
+    );
+    expect(byArtistNotesButUnrated).toHaveLength(0);
+
+    const ratedCollab = await updateEntryPreRating(
+      testUserId,
+      { entryId: collabEntry.id, preRating: 3 },
+      db,
+    );
+    expect(ratedCollab.preRating).toBe(3);
+    expect(ratedCollab.status).toBe("RATED");
+
+    await updateEntryPreRating(testUserId, { entryId: soloEntry.id, preRating: 5 }, db);
+
+    const byNotes = await listFestivalEntries(
+      testUserId,
+      rewire.id,
+      { query: "hipnotico", rating: "MUST" },
+      db,
+    );
+    expect(byNotes).toHaveLength(1);
+    expect(byNotes[0]?.id).toBe(soloEntry.id);
 
     const updatedEntry = await updateEntrySchedule(
       testUserId,
@@ -215,16 +251,104 @@ describe("integration: services against real database", () => {
     expect(updatedEntry.liveRating).toBe(4);
     expect(updatedEntry.liveNotes).toBe("Sonido brutal en Korzo");
 
-    const byNotes = await listFestivalEntries(
-      testUserId,
-      rewire.id,
-      { query: "hipnotico", rating: "MUST" },
-      db,
+    // Global artist ratings stay independent from the entry-level scores.
+    const bill = artists.find((a) => a.normalizedName === "bill orcutt");
+    if (!bill) {
+      throw new Error("Expected Bill Orcutt artist");
+    }
+    await updateArtistRating(testUserId, { artistId: bill.id, rating: 5 }, db);
+
+    // Joint release credited to both artists, plus one solo album each.
+    const jointAlbum = await db.album.create({
+      data: {
+        artistId: mabe.id,
+        mbid: "rg-joint",
+        title: "Será que ahora podremos entendernos",
+        releaseYear: 2021,
+        artistCredit: "Mabe Fratti & Bill Orcutt",
+        creditedArtistMbids: JSON.stringify([mabe.id, bill.id]),
+      },
+    });
+    const mabeSolo = await db.album.create({
+      data: {
+        artistId: mabe.id,
+        mbid: "rg-mabe",
+        title: "En vivo",
+        releaseYear: 2020,
+        artistCredit: "Mabe Fratti",
+      },
+    });
+    const billSolo = await db.album.create({
+      data: {
+        artistId: bill.id,
+        mbid: "rg-bill",
+        title: "Music for Four Guitars",
+        releaseYear: 2022,
+        artistCredit: "Bill Orcutt",
+      },
+    });
+
+    const detail = await getEntryDetail(testUserId, collabEntry.id, db);
+    expect(detail?.jointAlbums.map((album) => album.id)).toEqual([jointAlbum.id]);
+    expect(
+      detail?.individualShelves
+        .find((shelf) => shelf.artistId === mabe.id)
+        ?.albums.map((a) => a.id),
+    ).toEqual([mabeSolo.id]);
+    expect(
+      detail?.individualShelves
+        .find((shelf) => shelf.artistId === bill.id)
+        ?.albums.map((a) => a.id),
+    ).toEqual([billSolo.id]);
+    expect(detail?.artists.find((artist) => artist.id === mabe.id)?.rating).toBe(5);
+    expect(detail?.artists.find((artist) => artist.id === bill.id)?.rating).toBe(5);
+
+    // Admin re-linking preserves the existing user entry state (pre + live review).
+    await updateEntryArtists(
+      {
+        entryId: collabEntry.id,
+        billingName: "Mabe Fratti",
+        subtitle: null,
+        artistNames: ["Mabe Fratti"],
+      },
+      { db, enqueueSync: false },
     );
-    expect(byNotes).toHaveLength(2);
+    const splitState = await db.userEntryState.findUnique({
+      where: { userId_entryId: { userId: testUserId, entryId: collabEntry.id } },
+      select: { preRating: true, liveRating: true, liveNotes: true },
+    });
+    expect(splitState).toMatchObject({
+      preRating: 3,
+      liveRating: 4,
+      liveNotes: "Sonido brutal en Korzo",
+    });
+    const splitDetail = await getEntryDetail(testUserId, collabEntry.id, db);
+    expect(splitDetail?.artists.map((artist) => artist.name)).toEqual(["Mabe Fratti"]);
+
+    // Re-joining adds a brand new artist without touching the saved state.
+    await updateEntryArtists(
+      {
+        entryId: collabEntry.id,
+        billingName: "Mabe Fratti & Bill Orcutt & Kali Malone",
+        subtitle: "Conjunto",
+        artistNames: ["Mabe Fratti", "Bill Orcutt", "Kali Malone"],
+      },
+      { db, enqueueSync: false },
+    );
+    const rejoinedState = await db.userEntryState.findUnique({
+      where: { userId_entryId: { userId: testUserId, entryId: collabEntry.id } },
+      select: { preRating: true, liveRating: true },
+    });
+    expect(rejoinedState).toMatchObject({ preRating: 3, liveRating: 4 });
+    const rejoinedDetail = await getEntryDetail(testUserId, collabEntry.id, db);
+    expect(rejoinedDetail?.artists.map((artist) => artist.name)).toEqual([
+      "Mabe Fratti",
+      "Bill Orcutt",
+      "Kali Malone",
+    ]);
   });
 
-  it("builds bounded home artist queue and recently-rated lists honoring statuses", async () => {
+  it("builds bounded home entry queue and recently-rated lists honoring entry statuses", async () => {
     const rewire = await createFestival({ name: "Rewire", year: 2027 }, testUserId, db);
     const rows = Array.from({ length: 28 }, (_, i) => `A${i + 1}`).map((name) => ({
       billingName: name,
@@ -237,39 +361,39 @@ describe("integration: services against real database", () => {
     }));
     await importFestivalLineup({ festivalId: rewire.id, rows }, { db, enqueueSync: false });
 
-    const artists = await db.artist.findMany();
-    const idOf = (name: string) => {
-      const artist = artists.find((a) => a.normalizedName === name.toLowerCase());
-      if (!artist) throw new Error(`Expected artist ${name}`);
-      return artist.id;
+    const entries = await listFestivalEntries(testUserId, rewire.id, {}, db);
+    const entryOf = (name: string) => {
+      const entry = entries.find((item) => item.billingName === name);
+      if (!entry) throw new Error(`Expected entry ${name}`);
+      return entry;
     };
 
-    await updateArtistStatus(testUserId, { artistId: idOf("A1"), status: "LISTENING" }, db);
-    await updateArtistRating(testUserId, { artistId: idOf("A2"), rating: 5 }, db);
-    await updateArtistRating(testUserId, { artistId: idOf("A3"), rating: 2 }, db);
-    await updateArtistStatus(testUserId, { artistId: idOf("A3"), status: "DISCARDED" }, db);
+    await updateEntryStatus(testUserId, { entryId: entryOf("A1").id, status: "LISTENING" }, db);
+    await updateEntryPreRating(testUserId, { entryId: entryOf("A2").id, preRating: 5 }, db);
+    await updateEntryPreRating(testUserId, { entryId: entryOf("A3").id, preRating: 2 }, db);
+    await updateEntryStatus(testUserId, { entryId: entryOf("A3").id, status: "DISCARDED" }, db);
 
-    const home = await listHomeArtists(testUserId, db);
+    const home = await listHomeEntries(testUserId, db);
 
-    // Queue capped at 24 while queueTotal reports all 26 LISTENING + PENDING artists
+    // Queue capped at 24 while queueTotal reports all 26 LISTENING + PENDING entries
     expect(home.queue).toHaveLength(24);
     expect(home.queueTotal).toBe(26);
-    expect(home.queue[0]?.id).toBe(idOf("A1"));
+    expect(home.queue[0]?.billingName).toBe("A1");
     expect(home.queue[0]?.status).toBe("LISTENING");
-    expect(home.queue.slice(1).every((a) => a.status === "PENDING")).toBe(true);
-    expect(home.queue.some((a) => a.id === idOf("A2"))).toBe(false);
-    expect(home.queue.some((a) => a.id === idOf("A3"))).toBe(false);
+    expect(home.queue.slice(1).every((entry) => entry.status === "PENDING")).toBe(true);
+    expect(home.queue.some((entry) => entry.billingName === "A2")).toBe(false);
+    expect(home.queue.some((entry) => entry.billingName === "A3")).toBe(false);
 
     // Recently rated excludes DISCARDED
     expect(home.recentlyRated).toHaveLength(1);
-    expect(home.recentlyRated[0]?.id).toBe(idOf("A2"));
-    expect(home.recentlyRated[0]?.rating).toBe(5);
+    expect(home.recentlyRated[0]?.billingName).toBe("A2");
+    expect(home.recentlyRated[0]?.preRating).toBe(5);
 
-    const editionHome = await listEditionHomeArtists(testUserId, rewire.id, db);
+    const editionHome = await listEditionHomeEntries(testUserId, rewire.id, db);
     expect(editionHome.queue).toHaveLength(24);
     expect(editionHome.queueTotal).toBe(26);
-    expect(editionHome.queue[0]?.id).toBe(idOf("A1"));
-    expect(editionHome.queue[0]?.edition?.slug).toBe("rewire-2027");
+    expect(editionHome.queue[0]?.billingName).toBe("A1");
+    expect(editionHome.queue[0]?.festivalSlug).toBe("rewire-2027");
     expect(editionHome.recentlyRated).toHaveLength(1);
   });
 
@@ -343,10 +467,9 @@ describe("integration: services against real database", () => {
     expect(updated.country).toBe("US");
     expect(updated.syncStatus).toBe("PENDING");
 
-    // User's rating, status, and notes remain preserved
+    // User's global rating and notes remain preserved
     const afterDisambig = await getArtistDetail(testUserId, helen.id, db);
     expect(afterDisambig?.rating).toBe(5);
-    expect(afterDisambig?.status).toBe("RATED");
     expect(afterDisambig?.notes).toBe("Proyecto de Liz Harris");
 
     const remainingAlbums = await db.album.findMany({ where: { artistId: helen.id } });
@@ -382,5 +505,178 @@ describe("integration: services against real database", () => {
         { db, enqueueSync: false },
       ),
     ).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it("merges joint album cover/pin/url across sibling rows and syncs unpin/clear across all siblings", async () => {
+    const festival = await createFestival(
+      { name: "Joint Test Fest", year: 2027, location: "Vigo" },
+      testUserId,
+      db,
+    );
+    await importFestivalLineup(
+      {
+        festivalId: festival.id,
+        rows: [
+          {
+            billingName: "Mabe Fratti & Bill Orcutt",
+            artistNames: ["Mabe Fratti", "Bill Orcutt"],
+            subtitle: null,
+            day: "Viernes",
+            stage: "Main",
+            setTime: "21:00",
+            included: true,
+          },
+        ],
+      },
+      { db, enqueueSync: false },
+    );
+
+    const [entry] = await listFestivalEntries(testUserId, festival.id, {}, db);
+    expect(entry).toBeDefined();
+    const mabeId = entry?.artists[0]?.artist.id;
+    const billId = entry?.artists[1]?.artist.id;
+    expect(mabeId).toBeDefined();
+    expect(billId).toBeDefined();
+
+    const mabeAlbum = await db.album.create({
+      data: {
+        artistId: mabeId as string,
+        mbid: "rg-shared-joint",
+        title: "Shared Joint LP",
+        releaseYear: 2025,
+        releaseType: "ALBUM",
+        coverPath: null,
+        artistCredit: "Mabe Fratti & Bill Orcutt",
+      },
+    });
+    const billAlbum = await db.album.create({
+      data: {
+        artistId: billId as string,
+        mbid: "rg-shared-joint",
+        title: "Shared Joint LP",
+        releaseYear: 2025,
+        releaseType: "ALBUM",
+        coverPath: "albums/shared.jpg",
+        artistCredit: "Mabe Fratti & Bill Orcutt",
+      },
+    });
+
+    // Pin and attach customUrl only on the second artist's sibling row
+    await db.userAlbumState.create({
+      data: {
+        userId: testUserId,
+        albumId: billAlbum.id,
+        isPinned: true,
+        customUrl: "https://example.com/joint-lp",
+      },
+    });
+
+    const detailBefore = await getEntryDetail(testUserId, entry?.id as string, db);
+    expect(detailBefore?.jointAlbums).toHaveLength(1);
+    expect(detailBefore?.jointAlbums[0]).toMatchObject({
+      id: mabeAlbum.id,
+      coverPath: "albums/shared.jpg",
+      isPinned: true,
+      customUrl: "https://example.com/joint-lp",
+      artistCredit: "Mabe Fratti & Bill Orcutt",
+    });
+
+    // Unpinning and clearing customUrl on the canonical joint album ID must clear sibling rows too
+    await updateAlbumPin(testUserId, { albumId: mabeAlbum.id, isPinned: false }, db);
+    await updateAlbumCustomUrl(testUserId, { albumId: mabeAlbum.id, customUrl: null }, db);
+
+    const detailAfter = await getEntryDetail(testUserId, entry?.id as string, db);
+    expect(detailAfter?.jointAlbums[0]).toMatchObject({
+      id: mabeAlbum.id,
+      isPinned: false,
+      customUrl: null,
+    });
+  });
+
+  it("excludes private friends and discarded pre-ratings from entry friendReviews and returns real artist IDs on updateEntryArtists", async () => {
+    const festival = await createFestival(
+      { name: "Privacy Entry Fest", year: 2027, location: "Porto" },
+      testUserId,
+      db,
+    );
+    await importFestivalLineup(
+      {
+        festivalId: festival.id,
+        rows: [
+          {
+            billingName: "Solo Artist",
+            artistNames: ["Solo Artist"],
+            subtitle: null,
+            day: null,
+            stage: null,
+            setTime: null,
+            included: true,
+          },
+        ],
+      },
+      { db, enqueueSync: false },
+    );
+
+    const [entry] = await listFestivalEntries(testUserId, festival.id, {}, db);
+    const entryId = entry?.id as string;
+
+    const privateFriend = await db.user.create({
+      data: {
+        username: "private_friend",
+        normalizedUsername: "private_friend",
+        email: "private@kue.test",
+        normalizedEmail: "private@kue.test",
+        passwordHash: "hash",
+        ratingsVisibility: "PRIVATE",
+      },
+    });
+    const publicFriend = await db.user.create({
+      data: {
+        username: "public_friend",
+        normalizedUsername: "public_friend",
+        email: "public@kue.test",
+        normalizedEmail: "public@kue.test",
+        passwordHash: "hash",
+        ratingsVisibility: "FRIENDS",
+      },
+    });
+    for (const friend of [privateFriend, publicFriend]) {
+      const pairKey = [testUserId, friend.id].sort().join(":");
+      await db.friendship.create({
+        data: {
+          pairKey,
+          requesterId: testUserId,
+          addresseeId: friend.id,
+          status: "ACCEPTED",
+        },
+      });
+    }
+
+    await db.userEntryState.createMany({
+      data: [
+        { userId: privateFriend.id, entryId, status: "RATED", preRating: 5, liveRating: 4 },
+        { userId: publicFriend.id, entryId, status: "DISCARDED", preRating: 5, liveRating: null },
+      ],
+    });
+
+    const detail = await getEntryDetail(testUserId, entryId, db);
+    expect(detail?.friendReviews).toEqual([]);
+
+    const rewired = await updateEntryArtists(
+      {
+        entryId,
+        billingName: "Artist Alpha & Artist Beta",
+        subtitle: null,
+        artistNames: ["Artist Alpha", "Artist Beta"],
+      },
+      { db, enqueueSync: false },
+    );
+    expect(rewired.artistIds).toHaveLength(2);
+    expect(rewired.artistIds).not.toContain("artist alpha");
+    const dbArtists = await db.artist.findMany({
+      where: { id: { in: rewired.artistIds } },
+      select: { id: true },
+    });
+    expect(dbArtists).toHaveLength(2);
   });
 });

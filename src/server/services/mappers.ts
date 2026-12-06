@@ -67,6 +67,9 @@ export function toLineupEntryDTO(entry: RawLineupEntry): LineupEntryDTO {
     day: entry.day,
     stage: entry.stage,
     setTime: entry.setTime,
+    status: entry.status,
+    preRating: entry.preRating,
+    preNotes: entry.preNotes,
     liveRating: entry.liveRating,
     liveNotes: entry.liveNotes,
     artists: entry.artists.map((link) => ({
@@ -75,7 +78,6 @@ export function toLineupEntryDTO(entry: RawLineupEntry): LineupEntryDTO {
       country: link.artist.country,
       imagePath: link.artist.imagePath,
       rating: link.artist.rating,
-      status: link.artist.status,
       notes: link.artist.notes,
       syncStatus: link.artist.syncStatus,
     })),

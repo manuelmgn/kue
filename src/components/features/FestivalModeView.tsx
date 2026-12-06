@@ -6,7 +6,6 @@ import type { FestivalSummary, LineupEntryDTO } from "@/components/features/type
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
-import { getEffectiveEntryRating } from "@/domain/rating";
 import { useI18n } from "@/i18n/context";
 
 interface FestivalModeViewProps {
@@ -24,7 +23,7 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
   const [offlineEntries, setOfflineEntries] = useState<LineupEntryDTO[]>(entries);
 
   useEffect(() => {
-    const cacheKey = `kue-festival-mode:${userId}:${festival.slug}`;
+    const cacheKey = `kue-festival-mode:v2:${userId}:${festival.slug}`;
     if (entries.length > 0) {
       setOfflineEntries(entries);
       try {
@@ -45,15 +44,10 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
     }
   }, [userId, festival.slug, entries]);
 
-  const activeEntries = offlineEntries.filter((entry) =>
-    entry.artists.some((artist) => artist.status !== "DISCARDED"),
-  );
+  const activeEntries = offlineEntries.filter((entry) => entry.status !== "DISCARDED");
 
   const ratingFiltered = onlyMustSee
-    ? activeEntries.filter((entry) => {
-        const rating = getEffectiveEntryRating(entry.artists);
-        return rating !== null && rating >= 4;
-      })
+    ? activeEntries.filter((entry) => entry.preRating !== null && entry.preRating >= 4)
     : activeEntries;
 
   const uniqueDays = Array.from(
@@ -68,11 +62,15 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
       : ratingFiltered.filter((entry) => entry.day === effectiveDay);
 
   const renderAgendaItem = (entry: LineupEntryDTO, idx: number) => {
-    const rating = getEffectiveEntryRating(entry.artists);
-    const noteText = entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "";
+    const rating = entry.preRating;
+    const noteText =
+      entry.preNotes.trim().length > 0
+        ? entry.preNotes
+        : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
     const metaLine = [entry.day ?? dict.common.tba, entry.setTime, entry.stage]
       .filter(Boolean)
       .join(" · ");
+    const isCollaboration = entry.artists.length > 1;
 
     return (
       <li
@@ -85,11 +83,25 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
           <div className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
             {metaLine}
           </div>
-          <div className="mt-0.5 font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
-            {entry.billingName}
+          <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+            <span className="font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
+              {entry.billingName}
+            </span>
+            {isCollaboration ? (
+              <span className="border border-line px-1.5 py-0.5 font-mono text-[0.6rem] uppercase text-ink-muted">
+                {dict.workspace.artistsBadgeShort(entry.artists.length)}
+              </span>
+            ) : null}
           </div>
           {entry.subtitle ? (
             <div className="font-serif text-[0.98rem] italic text-ink-muted">{entry.subtitle}</div>
+          ) : null}
+          {isCollaboration ? (
+            <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
+              {entry.artists
+                .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
+                .join(" · ")}
+            </div>
           ) : null}
           {noteText ? (
             <p className="mt-1 line-clamp-2 font-serif text-[0.98rem] leading-snug text-ink-muted">

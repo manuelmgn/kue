@@ -5,19 +5,16 @@ import {
   getArtistDetailAction,
   searchArtistsAction,
   setArtistRatingAction,
-  setArtistStatusAction,
 } from "@/actions/artist-actions";
 import type { ArtistDetailDTO, GlobalArtistSearchItemDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { RatingControl } from "@/components/ui/RatingControl";
 import { getArtistExternalLinks } from "@/domain/external-links";
 import { festivalCartelPath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
-import type { ArtistStatus } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
 interface SearchViewProps {
@@ -134,7 +131,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
     };
   }, [selectedArtistId, dict.common.unexpectedError]);
 
-  const handleRate = async (artistId: string, rating: number) => {
+  const handleRate = async (artistId: string, rating: number | null) => {
     try {
       const res = await setArtistRatingAction({ artistId, rating });
       if (!res.ok) {
@@ -142,13 +139,11 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
         return;
       }
       setArtists((prev) =>
-        prev.map((a) =>
-          a.id === artistId ? { ...a, rating: res.data.rating, status: res.data.status } : a,
-        ),
+        prev.map((a) => (a.id === artistId ? { ...a, rating: res.data.rating } : a)),
       );
       setDetail((prev) => {
         if (!prev || prev.id !== artistId) return prev;
-        const next = { ...prev, rating: res.data.rating, status: res.data.status };
+        const next = { ...prev, rating: res.data.rating };
         detailCacheRef.current.set(artistId, { data: next, expiresAt: Date.now() + 60_000 });
         return next;
       });
@@ -156,34 +151,6 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
       setSearchError(dict.common.unexpectedError);
     }
   };
-
-  const handleStatus = async (artistId: string, status: ArtistStatus) => {
-    try {
-      const res = await setArtistStatusAction({ artistId, status });
-      if (!res.ok) {
-        setSearchError(res.error);
-        return;
-      }
-      setArtists((prev) =>
-        prev.map((a) => (a.id === artistId ? { ...a, status: res.data.status } : a)),
-      );
-      setDetail((prev) => {
-        if (!prev || prev.id !== artistId) return prev;
-        const next = { ...prev, status: res.data.status };
-        detailCacheRef.current.set(artistId, { data: next, expiresAt: Date.now() + 60_000 });
-        return next;
-      });
-    } catch {
-      setSearchError(dict.common.unexpectedError);
-    }
-  };
-
-  const statusLabels: Array<{ value: ArtistStatus; label: string }> = [
-    { value: "PENDING", label: dict.drawer.statusPending },
-    { value: "LISTENING", label: dict.drawer.statusListening },
-    { value: "RATED", label: dict.drawer.statusRated },
-    { value: "DISCARDED", label: dict.drawer.statusDiscarded },
-  ];
 
   const externalLinks = detail ? getArtistExternalLinks(detail.name) : null;
 
@@ -362,18 +329,10 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
               ) : null}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 border-y border-line py-4 sm:grid-cols-[1fr_auto] sm:items-center">
-              <div className="flex flex-wrap gap-1.5">
-                {statusLabels.map((item) => (
-                  <HairlineButton
-                    key={item.value}
-                    variant={detail.status === item.value ? "inverted" : "default"}
-                    onClick={() => void handleStatus(detail.id, item.value)}
-                  >
-                    {item.label}
-                  </HairlineButton>
-                ))}
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-4">
+              <span className="font-mono text-[0.72rem] uppercase tracking-[0.08em] text-ink-muted">
+                {dict.drawer.artistRatingGlobal}
+              </span>
               <RatingControl
                 value={detail.rating}
                 onRate={(val) => void handleRate(detail.id, val)}
@@ -447,6 +406,19 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
                               .join(" · ")}
                           </div>
                         ) : null}
+                        <div className="mt-0.5 flex flex-wrap gap-x-2 font-mono text-[0.64rem] uppercase tracking-[0.04em] text-ink-muted">
+                          {appearance.isCollaboration ? (
+                            <span className="border border-line px-1 py-0.5">
+                              {dict.drawer.jointBadge}
+                            </span>
+                          ) : null}
+                          {appearance.preRating !== null ? (
+                            <span>{dict.drawer.preBadge(appearance.preRating)}</span>
+                          ) : null}
+                          {appearance.liveRating !== null ? (
+                            <span>{dict.drawer.liveBadge(appearance.liveRating)}</span>
+                          ) : null}
+                        </div>
                       </div>
                       <span className="font-mono text-[0.68rem] uppercase text-ink-muted">
                         {dict.search.openInFestival}

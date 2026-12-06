@@ -15,12 +15,26 @@ const TABULAR_SPLIT_REGEX = /\t|\s+\|\s+|\s+—\s+/;
 const QUOTED_SUBTITLE_REGEX =
   /(?:^|\s)(?:'([^']{2,})'|"([^"]{2,})"|‘([^’]{2,})’|“([^”]{2,})”)(?=$|\s|,|\()/g;
 const TRAILING_PAREN_REGEX = /\s*\(([^()]+)\)\s*$/;
-const COLLAB_CONNECTOR_REGEX = /\s+(?:&|feat\.?|ft\.?|featuring|w\/|\+)\s+/i;
+const COLLAB_CONNECTOR_REGEX =
+  /\s+(?:&|feat\.?|ft\.?|featuring|w\/|\+|b2b|vs\.?|versus|with|invites|presents|pres\.?|meets|[x×])\s+/i;
+const GENERIC_ENSEMBLE_ONLY_REGEX =
+  /^(?:ensemble|band|orchestra|choir|chorus|quartet|quintet|trio|sextet|septet|collective|group)$/i;
+const PROTECTED_CONSOLIDATED_BANDS = new Set([
+  "belle & sebastian",
+  "florence + the machine",
+  "nick cave & the bad seeds",
+  "echo & the bunnymen",
+  "simon & garfunkel",
+  "hall & oates",
+  "the mamas & the papas",
+  "martha & the vandellas",
+  "sly & the family stone",
+  "sam & dave",
+]);
+const BAND_WITH_THE_REGEX = /\s&\s+the\s+/i;
 const TIME_REGEX = /^(?:[01]?\d|2[0-3])[:h][0-5]\d$/i;
 const DAY_REGEX =
   /^(?:(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|xoves|venres|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)(?:\s+\d{1,2})?|\d{1,2}\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec))$/i;
-
-const GENERIC_ENSEMBLE_ONLY_REGEX = /^ensemble$/i;
 
 function cleanSpaces(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -117,16 +131,36 @@ function extractSubtitlesAndCleanCore(billing: string): {
 }
 
 function splitCollaboratingArtists(core: string): string[] {
+  const cleanedCore = cleanSpaces(core);
+  if (!cleanedCore) {
+    return [];
+  }
+
+  const normalizedCore = normalizeArtistName(cleanedCore);
+  if (PROTECTED_CONSOLIDATED_BANDS.has(normalizedCore) || BAND_WITH_THE_REGEX.test(cleanedCore)) {
+    return [cleanedCore];
+  }
+
   const hasCollabConnector = COLLAB_CONNECTOR_REGEX.test(core);
   if (!hasCollabConnector) {
-    const single = cleanSpaces(core);
-    return single ? [single] : [];
+    return [cleanedCore];
   }
 
   const primaryParts = core
     .split(COLLAB_CONNECTOR_REGEX)
     .map(cleanSpaces)
     .filter((part) => part.length > 0);
+
+  // Keep the whole act together when the connector only introduces a generic backing
+  // ensemble ("X & Ensemble", "X + Orchestra"), instead of inventing a second artist.
+  if (
+    primaryParts.length === 2 &&
+    primaryParts[1] &&
+    GENERIC_ENSEMBLE_ONLY_REGEX.test(primaryParts[1])
+  ) {
+    const primaryAct = primaryParts[0]?.trim();
+    return primaryAct ? [primaryAct] : [cleanedCore];
+  }
 
   const expanded: string[] = [];
   for (const part of primaryParts) {
@@ -141,7 +175,7 @@ function splitCollaboratingArtists(core: string): string[] {
     }
   }
 
-  // Deduplicate within the same entry while preserving order and dropping bare "Ensemble"
+  // Deduplicate within the same entry while preserving order and dropping bare generic acts
   const seen = new Set<string>();
   const filtered: string[] = [];
 
@@ -157,7 +191,7 @@ function splitCollaboratingArtists(core: string): string[] {
     filtered.push(name);
   }
 
-  return filtered.length > 0 ? filtered : [cleanSpaces(core)];
+  return filtered.length > 0 ? filtered : [cleanedCore];
 }
 
 function parseSingleItem(rawItem: string): ParsedLineupEntry | null {

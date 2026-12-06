@@ -21,6 +21,7 @@ import {
   updateFestivalSchema,
 } from "@/domain/schemas";
 import {
+  type ArtistStatus,
   type Festival,
   type FestivalEdition,
   Prisma,
@@ -1183,121 +1184,97 @@ export async function removeFestivalLogo(
 const HOME_QUEUE_LIMIT = 24;
 const HOME_RECENTLY_RATED_LIMIT = 6;
 
-const homeArtistStateSelect = {
-  artistId: true,
-  rating: true,
-  status: true,
-  notes: true,
-  updatedAt: true,
-} as const;
-
-interface ArtistLatestEditionRow {
-  artist_id: string;
-  edition_id: string;
-  edition_slug: string;
-  edition_year: number;
-  festival_slug: string;
-  festival_name: string;
+interface HomeEntryQueueRow {
+  entryId: string;
+  at: Date;
 }
 
 /**
  * Builds the "up next" queue and "recently rated" lists for the home screens using bounded
- * queries: queue candidates are capped at HOME_QUEUE_LIMIT (with an exact queueTotal count),
- * recently rated is capped at HOME_RECENTLY_RATED_LIMIT, and only the winning artists are
- * hydrated in a single parallel roundtrip.
+ * entry-level queries: queue candidates are capped at HOME_QUEUE_LIMIT (with an exact
+ * queueTotal count), recently rated is capped at HOME_RECENTLY_RATED_LIMIT, and only the
+ * winning entries are hydrated in a single roundtrip.
  */
-export async function listHomeArtistsForEditions(
+export async function listHomeEntriesForEditions(
   userId: string,
   editionIds: ReadonlyArray<string>,
   db: PrismaClient = getDb(),
-  options: { includeEdition?: boolean } = {},
 ) {
   if (editionIds.length === 0) {
     return { queue: [], queueTotal: 0, recentlyRated: [] };
   }
 
-  const includeEdition = options.includeEdition !== false;
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
   const scopeHash = createHash("sha256")
-    .update(`${[...editionIds].sort().join(",")}|${includeEdition ? "1" : "0"}`)
+    .update([...editionIds].sort().join(","))
     .digest("hex")
     .slice(0, 12);
-  const cacheKey = `user:${userId}:home-artists:${scopeHash}:v2`;
+  const cacheKey = `user:${userId}:home-entries:${scopeHash}:v1`;
+
+  type CachedHomeEntry = {
+    entryId: string;
+    billingName: string;
+    subtitle: string | null;
+    isCollaboration: boolean;
+    preRating: number | null;
+    status: ArtistStatus;
+    preNotes: string;
+    imagePath: string | null;
+    artists: Array<{ id: string; name: string; rating: number | null }>;
+    festivalSlug: string;
+    festivalBrandSlug: string;
+    festivalName: string;
+    festivalYear: number;
+  };
 
   if (canUseRuntimeCache) {
-    type CachedHomeArtist = {
-      id: string;
-      name: string;
-      imagePath: string | null;
-      rating: number | null;
-      status: "PENDING" | "LISTENING" | "RATED" | "DISCARDED";
-      notes: string;
-      stateUpdatedAt: Date | string;
-      edition: {
-        id: string;
-        slug: string;
-        year: number;
-        festival: { slug: string; name: string };
-      } | null;
-    };
     const cached = await runtimeCacheGet<{
-      queue: CachedHomeArtist[];
+      queue: CachedHomeEntry[];
       queueTotal: number;
-      recentlyRated: CachedHomeArtist[];
+      recentlyRated: CachedHomeEntry[];
     }>(cacheKey);
     if (cached) {
-      const reviveItem = (item: CachedHomeArtist) => ({
-        ...item,
-        stateUpdatedAt:
-          item.stateUpdatedAt instanceof Date ? item.stateUpdatedAt : new Date(item.stateUpdatedAt),
-      });
-      return {
-        queue: cached.queue.map(reviveItem),
-        queueTotal: cached.queueTotal,
-        recentlyRated: cached.recentlyRated.map(reviveItem),
-      };
+      return cached;
     }
   }
 
-  const artistInEditions = {
-    entries: { some: { entry: { editionId: { in: [...editionIds] } } } },
-  };
+  const entryInEditions = { editionId: { in: [...editionIds] } };
 
-  const [listeningStates, pendingStates, implicitPendingArtists, ratedStates, queueTotal] =
+  const [listeningStates, pendingStates, implicitPendingEntries, ratedStates, queueTotal] =
     await Promise.all([
-      db.userArtistState.findMany({
-        where: { userId, status: "LISTENING", artist: artistInEditions },
+      db.userEntryState.findMany({
+        where: { userId, status: "LISTENING", entry: entryInEditions },
         orderBy: { updatedAt: "desc" },
         take: HOME_QUEUE_LIMIT,
-        select: homeArtistStateSelect,
+        select: { entryId: true, updatedAt: true },
       }),
-      db.userArtistState.findMany({
-        where: { userId, status: "PENDING", artist: artistInEditions },
+      db.userEntryState.findMany({
+        where: { userId, status: "PENDING", entry: entryInEditions },
         orderBy: { updatedAt: "desc" },
         take: HOME_QUEUE_LIMIT,
-        select: homeArtistStateSelect,
+        select: { entryId: true, updatedAt: true },
       }),
-      // Artists without a state row behave as implicit PENDING, ordered by artist.updatedAt
-      db.artist.findMany({
-        where: { ...artistInEditions, userStates: { none: { userId } } },
+      // Entries without a state row behave as implicit PENDING.
+      db.festivalEntry.findMany({
+        where: { ...entryInEditions, userStates: { none: { userId } } },
         orderBy: { updatedAt: "desc" },
         take: HOME_QUEUE_LIMIT,
         select: { id: true, updatedAt: true },
       }),
-      db.userArtistState.findMany({
+      db.userEntryState.findMany({
         where: {
           userId,
-          rating: { not: null },
+          preRating: { not: null },
           status: { not: "DISCARDED" },
-          artist: artistInEditions,
+          entry: entryInEditions,
         },
-        orderBy: { updatedAt: "desc" },
+        orderBy: { preRatedAt: "desc" },
         take: HOME_RECENTLY_RATED_LIMIT,
-        select: homeArtistStateSelect,
+        select: { entryId: true, updatedAt: true },
       }),
-      db.artist.count({
+      db.festivalEntry.count({
         where: {
-          ...artistInEditions,
+          ...entryInEditions,
           NOT: {
             userStates: {
               some: {
@@ -1310,125 +1287,129 @@ export async function listHomeArtistsForEditions(
       }),
     ]);
 
-  const stateByArtistId = new Map<string, (typeof listeningStates)[number]>();
-  for (const s of [...listeningStates, ...pendingStates, ...ratedStates]) {
-    if (!stateByArtistId.has(s.artistId)) {
-      stateByArtistId.set(s.artistId, s);
-    }
-  }
-
-  const pendingMerged = [
-    ...pendingStates.map((s) => ({ artistId: s.artistId, at: s.updatedAt })),
-    ...implicitPendingArtists.map((a) => ({ artistId: a.id, at: a.updatedAt })),
+  const pendingMerged: HomeEntryQueueRow[] = [
+    ...pendingStates.map((s) => ({ entryId: s.entryId, at: s.updatedAt })),
+    ...implicitPendingEntries.map((e) => ({ entryId: e.id, at: e.updatedAt })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 
   const queueIds = [
-    ...listeningStates.map((s) => s.artistId),
-    ...pendingMerged.map((p) => p.artistId),
+    ...listeningStates.map((s) => s.entryId),
+    ...pendingMerged.map((p) => p.entryId),
   ].slice(0, HOME_QUEUE_LIMIT);
-  const ratedIds = ratedStates.map((s) => s.artistId);
+  const ratedIds = ratedStates.map((s) => s.entryId);
 
   const winnerIds = [...new Set([...queueIds, ...ratedIds])];
   if (winnerIds.length === 0) {
     return { queue: [], queueTotal, recentlyRated: [] };
   }
 
-  const [artists, editionRows] = await Promise.all([
-    db.artist.findMany({
-      where: { id: { in: winnerIds } },
-      select: {
-        id: true,
-        name: true,
-        imagePath: true,
-        updatedAt: true,
+  const entries = await db.festivalEntry.findMany({
+    where: { id: { in: winnerIds } },
+    select: {
+      id: true,
+      billingName: true,
+      subtitle: true,
+      edition: {
+        select: {
+          id: true,
+          slug: true,
+          year: true,
+          festival: { select: { slug: true, name: true } },
+        },
       },
-    }),
-    includeEdition
-      ? db.$queryRaw<ArtistLatestEditionRow[]>`
-          SELECT
-            fea."artistId" AS artist_id,
-            ed."id" AS edition_id,
-            ed."slug" AS edition_slug,
-            ed."year" AS edition_year,
-            f."slug" AS festival_slug,
-            f."name" AS festival_name
-          FROM "FestivalEntryArtist" fea
-          INNER JOIN "FestivalEntry" e ON e."id" = fea."entryId"
-          INNER JOIN "FestivalEdition" ed ON ed."id" = e."editionId"
-          INNER JOIN "Festival" f ON f."id" = ed."festivalId"
-          WHERE fea."artistId" IN (${Prisma.join(winnerIds)})
-            AND e."editionId" IN (${Prisma.join([...editionIds])})
-          ORDER BY ed."year" DESC
-        `
-      : Promise.resolve([] as ArtistLatestEditionRow[]),
-  ]);
+      artists: {
+        orderBy: { position: "asc" },
+        select: {
+          artist: {
+            select: {
+              id: true,
+              name: true,
+              imagePath: true,
+              userStates: {
+                where: { userId },
+                take: 1,
+                select: { rating: true },
+              },
+            },
+          },
+        },
+      },
+      userStates: {
+        where: { userId },
+        take: 1,
+        select: {
+          status: true,
+          preRating: true,
+          preNotes: true,
+          preRatedAt: true,
+        },
+      },
+    },
+  });
 
-  const artistsById = new Map(artists.map((artist) => [artist.id, artist]));
-  const latestEditionByArtistId = new Map<
-    string,
-    { id: string; slug: string; year: number; festival: { slug: string; name: string } }
-  >();
-  for (const row of editionRows) {
-    if (!latestEditionByArtistId.has(row.artist_id)) {
-      latestEditionByArtistId.set(row.artist_id, {
-        id: row.edition_id,
-        slug: row.edition_slug,
-        year: Number(row.edition_year),
-        festival: { slug: row.festival_slug, name: row.festival_name },
-      });
-    }
-  }
+  const entryById = new Map(entries.map((entry) => [entry.id, entry]));
 
-  const hydrate = (artistId: string) => {
-    const artist = artistsById.get(artistId);
-    if (!artist) return null;
-    const state = stateByArtistId.get(artistId);
+  const hydrate = (entryId: string): CachedHomeEntry | null => {
+    const entry = entryById.get(entryId);
+    if (!entry) return null;
+    const state = entry.userStates[0];
+    const artists = entry.artists.map((link) => ({
+      id: link.artist.id,
+      name: link.artist.name,
+      rating: link.artist.userStates[0]?.rating ?? null,
+    }));
     return {
-      id: artist.id,
-      name: artist.name,
-      imagePath: artist.imagePath,
-      rating: state?.rating ?? null,
+      entryId: entry.id,
+      billingName: entry.billingName,
+      subtitle: entry.subtitle,
+      isCollaboration: artists.length > 1,
+      preRating: state?.preRating ?? null,
       status: state?.status ?? ("PENDING" as const),
-      notes: state?.notes ?? "",
-      stateUpdatedAt: state?.updatedAt ?? artist.updatedAt,
-      edition: latestEditionByArtistId.get(artistId) ?? null,
+      preNotes: state?.preNotes ?? "",
+      imagePath: entry.artists.find((link) => link.artist.imagePath)?.artist.imagePath ?? null,
+      artists,
+      festivalSlug: entry.edition.slug,
+      festivalBrandSlug: entry.edition.festival.slug,
+      festivalName: entry.edition.festival.name,
+      festivalYear: Number(entry.edition.year),
     };
   };
 
   const result = {
-    queue: queueIds.map(hydrate).filter((a) => a !== null),
+    queue: queueIds.map(hydrate).filter((entry): entry is CachedHomeEntry => entry !== null),
     queueTotal,
-    recentlyRated: ratedIds.map(hydrate).filter((a) => a !== null),
+    recentlyRated: ratedIds
+      .map(hydrate)
+      .filter((entry): entry is CachedHomeEntry => entry !== null),
   };
 
   if (canUseRuntimeCache) {
     scheduleRuntimeCacheSet(cacheKey, result, {
       ttl: CATALOG_CACHE_TTL_S,
       tags: [CATALOG_CACHE_TAG, userEditionsCacheTag(userId), userLineupCacheTag(userId)],
-      name: "user-home-artists",
+      name: "user-home-entries",
     });
   }
 
   return result;
 }
 
-export async function listHomeArtists(userId: string, db: PrismaClient = getDb()) {
+export async function listHomeEntries(userId: string, db: PrismaClient = getDb()) {
   const myEditions = await db.userFestivalEdition.findMany({
     where: { userId },
     select: { editionId: true },
   });
-  return listHomeArtistsForEditions(
+  return listHomeEntriesForEditions(
     userId,
     myEditions.map((m) => m.editionId),
     db,
   );
 }
 
-export async function listEditionHomeArtists(
+export async function listEditionHomeEntries(
   userId: string,
   editionId: string,
   db: PrismaClient = getDb(),
-  options: { includeEdition?: boolean } = {},
 ) {
-  return listHomeArtistsForEditions(userId, [editionId], db, options);
+  return listHomeEntriesForEditions(userId, [editionId], db);
 }

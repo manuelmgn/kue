@@ -100,7 +100,6 @@ async function claimLegacyDataForAdmin(
           userId: adminUserId,
           artistId: item.targetId,
           rating: item.rating,
-          status: item.status ?? "PENDING",
           notes: item.notes,
           ratedAt: item.rating !== null || item.notes.trim().length > 0 ? new Date() : null,
         },
@@ -135,6 +134,7 @@ async function claimLegacyDataForAdmin(
           entryId: item.targetId,
           liveRating: item.rating,
           liveNotes: item.notes,
+          liveRatedAt: item.rating !== null ? new Date() : null,
         },
         update: {},
       });

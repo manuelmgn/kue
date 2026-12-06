@@ -14,6 +14,7 @@ const mockAdminUpdateEditionAction = vi.fn();
 const mockCreateFestivalAction = vi.fn();
 const mockCreateFestivalEditionAction = vi.fn();
 const mockUpdateEntryScheduleAction = vi.fn();
+const mockAdminUpdateEntryArtistsAction = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -39,7 +40,12 @@ vi.mock("@/actions/admin-actions", () => ({
 }));
 
 vi.mock("@/actions/entry-actions", () => ({
+  adminUpdateEntryArtistsAction: (...args: unknown[]) => mockAdminUpdateEntryArtistsAction(...args),
   deleteEntryAction: vi.fn(),
+  getEntryDetailAction: vi.fn(),
+  saveEntryPreNotesAction: vi.fn(),
+  setEntryPreRatingAction: vi.fn(),
+  setEntryStatusAction: vi.fn(),
   updateEntryScheduleAction: (...args: unknown[]) => mockUpdateEntryScheduleAction(...args),
 }));
 
@@ -414,6 +420,10 @@ describe("Unified Admin festival and edition editing", () => {
         liveNotes: "",
       },
     });
+    mockAdminUpdateEntryArtistsAction.mockResolvedValue({
+      ok: true,
+      data: { id: "entry_1", artistIds: ["mabe-fratti"] },
+    });
 
     render(
       <I18nProvider initialLocale="es-ES">
@@ -428,9 +438,22 @@ describe("Unified Admin festival and edition editing", () => {
               day: null,
               stage: null,
               setTime: null,
+              status: "PENDING",
+              preRating: null,
+              preNotes: "",
               liveRating: null,
               liveNotes: "",
-              artists: [],
+              artists: [
+                {
+                  id: "artist_mabe",
+                  name: "Mabe Fratti",
+                  country: null,
+                  imagePath: null,
+                  rating: null,
+                  notes: "",
+                  syncStatus: "SYNCED",
+                },
+              ],
             },
           ]}
           hasGeminiApiKey

@@ -8,10 +8,16 @@ import {
   INVITATION_DURATION_MS,
   importLineupSchema,
   musicBrainzArtistSearchResponseSchema,
+  musicBrainzReleaseGroupSchema,
   nullableRatingSchema,
   ratingSchema,
   updateAlbumCustomUrlSchema,
+  updateEntryArtistsSchema,
+  updateEntryLiveReviewSchema,
+  updateEntryPreNotesSchema,
+  updateEntryPreRatingSchema,
   updateEntryScheduleSchema,
+  updateEntryStatusSchema,
   updateFestivalBrandSchema,
   updateFestivalEditionSchema,
 } from "@/domain/schemas";
@@ -234,5 +240,104 @@ describe("domain/schemas", () => {
         lineupSourceUrl: "javascript:alert(1)",
       }).success,
     ).toBe(false);
+  });
+
+  it("validates entry-level pre-rating, status, notes, live review and artist editing schemas", () => {
+    expect(updateEntryPreRatingSchema.safeParse({ entryId: "entry_1", preRating: 5 }).success).toBe(
+      true,
+    );
+    expect(
+      updateEntryPreRatingSchema.safeParse({ entryId: "entry_1", preRating: null }).success,
+    ).toBe(true);
+    expect(updateEntryPreRatingSchema.safeParse({ entryId: "entry_1", preRating: 0 }).success).toBe(
+      false,
+    );
+    expect(updateEntryPreRatingSchema.safeParse({ entryId: "entry_1", preRating: 6 }).success).toBe(
+      false,
+    );
+    expect(updateEntryPreRatingSchema.safeParse({ entryId: "", preRating: 3 }).success).toBe(false);
+
+    expect(
+      updateEntryStatusSchema.safeParse({ entryId: "entry_1", status: "LISTENING" }).success,
+    ).toBe(true);
+    expect(
+      updateEntryStatusSchema.safeParse({ entryId: "entry_1", status: "UNKNOWN" }).success,
+    ).toBe(false);
+
+    expect(
+      updateEntryPreNotesSchema.safeParse({ entryId: "entry_1", preNotes: "No perder el inicio" })
+        .success,
+    ).toBe(true);
+    expect(
+      updateEntryPreNotesSchema.safeParse({ entryId: "entry_1", preNotes: "x".repeat(10_001) })
+        .success,
+    ).toBe(false);
+
+    expect(
+      updateEntryLiveReviewSchema.safeParse({
+        entryId: "entry_1",
+        liveRating: 4,
+        liveNotes: "Sonido brutal",
+      }).success,
+    ).toBe(true);
+    expect(
+      updateEntryLiveReviewSchema.safeParse({ entryId: "entry_1", liveRating: null }).success,
+    ).toBe(true);
+    expect(
+      updateEntryLiveReviewSchema.safeParse({ entryId: "entry_1", liveRating: 7 }).success,
+    ).toBe(false);
+
+    expect(
+      updateEntryArtistsSchema.safeParse({
+        entryId: "entry_1",
+        billingName: "Mabe Fratti & Bill Orcutt",
+        subtitle: null,
+        artistNames: ["Mabe Fratti", "Bill Orcutt"],
+      }).success,
+    ).toBe(true);
+    expect(
+      updateEntryArtistsSchema.safeParse({
+        entryId: "entry_1",
+        billingName: "   ",
+        subtitle: null,
+        artistNames: ["Mabe Fratti"],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateEntryArtistsSchema.safeParse({
+        entryId: "entry_1",
+        billingName: "Mabe Fratti",
+        subtitle: null,
+        artistNames: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts optional MusicBrainz artist-credit on release groups", () => {
+    const minimal = musicBrainzReleaseGroupSchema.safeParse({
+      id: "rg-1",
+      title: "No Highs",
+      "primary-type": "Album",
+    });
+    expect(minimal.success).toBe(true);
+
+    const credited = musicBrainzReleaseGroupSchema.safeParse({
+      id: "rg-2",
+      title: "Será que ahora podremos entendernos",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          name: "Mabe Fratti",
+          joinphrase: " & ",
+          artist: { id: "mbid-mabe", name: "Mabe Fratti" },
+        },
+        { name: "Bill Orcutt", artist: { id: "mbid-bill", name: "Bill Orcutt" } },
+      ],
+    });
+    expect(credited.success).toBe(true);
+    if (credited.success) {
+      expect(credited.data["artist-credit"]).toHaveLength(2);
+      expect(credited.data["artist-credit"]?.[0]?.joinphrase).toBe(" & ");
+    }
   });
 });

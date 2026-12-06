@@ -33,8 +33,8 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
 
     // 16 / 5 = 3.20 -> RECOMMENDED
     const exactBoundary = evaluateFestivalRecommendation([3, 3, 3, 3, 4], {
-      totalArtistsCount: 10,
-      ratedArtistsCount: 5,
+      totalEntriesCount: 10,
+      ratedEntriesCount: 5,
     });
     expect(exactBoundary.averageRating).toBe(3.2);
     expect(exactBoundary.recommended).toBe(true);
@@ -43,8 +43,8 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
 
     // 19 / 6 = 3.1666... -> rounds to 3.17, strictly < 3.2 -> NOT_RECOMMENDED
     const justBelow = evaluateFestivalRecommendation([3, 3, 3, 3, 3, 4], {
-      totalArtistsCount: 6,
-      ratedArtistsCount: 6,
+      totalEntriesCount: 6,
+      ratedEntriesCount: 6,
     });
     expect(justBelow.averageRating).toBe(3.17);
     expect(justBelow.recommended).toBe(false);
@@ -52,8 +52,8 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
 
     // Empty ratings -> INSUFFICIENT_DATA
     const empty = evaluateFestivalRecommendation([], {
-      totalArtistsCount: 8,
-      ratedArtistsCount: 0,
+      totalEntriesCount: 8,
+      ratedEntriesCount: 0,
     });
     expect(empty.averageRating).toBeNull();
     expect(empty.recommended).toBe(false);
@@ -112,30 +112,29 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
         user: { id: "u_alice", username: "alice", displayName: "Alice", avatarPath: null },
         isViewer: true,
         ratingsVisible: true,
-        artistStates: new Map([
-          ["art_kali", { rating: 5, status: "RATED" }],
-          ["art_stephen", { rating: 4, status: "RATED" }],
-          ["art_noise", { rating: 5, status: "RATED" }],
+        entryStates: new Map([
+          ["entry_kali_solo", { preRating: 5, status: "RATED", liveRating: 5 }],
+          ["entry_kali_collab", { preRating: 4, status: "RATED", liveRating: null }],
+          ["entry_divisive", { preRating: 5, status: "RATED", liveRating: null }],
         ]),
-        entryLiveRatings: new Map([["entry_kali_solo", 5]]),
       },
       {
         user: { id: "u_bob", username: "bob", displayName: "Bob", avatarPath: null },
         isViewer: false,
         ratingsVisible: true,
-        artistStates: new Map([
-          ["art_kali", { rating: 4, status: "RATED" }],
-          ["art_noise", { rating: 1, status: "RATED" }],
+        entryStates: new Map([
+          ["entry_kali_solo", { preRating: 4, status: "RATED", liveRating: null }],
+          ["entry_divisive", { preRating: 1, status: "RATED", liveRating: null }],
         ]),
-        entryLiveRatings: new Map(),
       },
       {
         user: { id: "u_secret", username: "secret", displayName: null, avatarPath: null },
         isViewer: false,
         ratingsVisible: false,
         // Even if map had data, ratingsVisible=false must mask it completely
-        artistStates: new Map([["art_kali", { rating: 1, status: "RATED" }]]),
-        entryLiveRatings: new Map(),
+        entryStates: new Map([
+          ["entry_kali_solo", { preRating: 1, status: "RATED", liveRating: null }],
+        ]),
       },
     ];
 
@@ -146,11 +145,10 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
       sortBy: "DISAGREEMENT_DESC",
     });
 
-    // Unique artists: art_kali, art_stephen, art_noise, art_mystery -> 4 total, 3 rated
-    // Scores counted once per (visible user, unique artist):
+    // Four festival entries; three have at least one entry-level preRating.
     // Alice: 5 + 4 + 5 = 14; Bob: 4 + 1 = 5 -> total 19 / 5 = 3.8 >= 3.2
-    expect(matrix.recommendation.totalArtistsCount).toBe(4);
-    expect(matrix.recommendation.ratedArtistsCount).toBe(3);
+    expect(matrix.recommendation.totalEntriesCount).toBe(4);
+    expect(matrix.recommendation.ratedEntriesCount).toBe(3);
     expect(matrix.recommendation.totalRatingsCount).toBe(5);
     expect(matrix.recommendation.averageRating).toBe(3.8);
     expect(matrix.recommendation.recommended).toBe(true);
@@ -205,12 +203,11 @@ describe("domain: group-planning recommendation and comparison matrix", () => {
           user: { id: "u1", username: "u1", displayName: null, avatarPath: null },
           isViewer: true,
           ratingsVisible: true,
-          artistStates: new Map([
-            ["a1", { rating: 5, status: "RATED" }],
-            ["a2", { rating: 4, status: "RATED" }],
-            ["a3", { rating: 5, status: "RATED" }],
+          entryStates: new Map([
+            ["e_late", { preRating: 5, status: "RATED", liveRating: null }],
+            ["e_evening_a", { preRating: 4, status: "RATED", liveRating: null }],
+            ["e_evening_b", { preRating: 5, status: "RATED", liveRating: null }],
           ]),
-          entryLiveRatings: new Map(),
         },
       ],
       entries: [

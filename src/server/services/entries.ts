@@ -1,10 +1,25 @@
+import { randomUUID } from "node:crypto";
+import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError, ForbiddenError } from "@/domain/errors";
-import { type EntryFilterCriteria, matchesEntryFilters } from "@/domain/rating";
+import {
+  type EntryFilterCriteria,
+  matchesEntryFilters,
+  partitionEntryDiscography,
+  resolveStatusOnRating,
+} from "@/domain/rating";
 import {
   type DeleteEntryInput,
   deleteEntrySchema,
+  type UpdateEntryArtistsInput,
+  type UpdateEntryPreNotesInput,
+  type UpdateEntryPreRatingInput,
   type UpdateEntryScheduleInput,
+  type UpdateEntryStatusInput,
+  updateEntryArtistsSchema,
+  updateEntryPreNotesSchema,
+  updateEntryPreRatingSchema,
   updateEntryScheduleSchema,
+  updateEntryStatusSchema,
 } from "@/domain/schemas";
 import type { ArtistStatus, PrismaClient, SyncStatus } from "@/generated/prisma/client";
 import {
@@ -17,6 +32,8 @@ import {
   userLineupCacheTag,
 } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
+import { getAcceptedFriendIds } from "@/server/services/friends";
+import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
 
 const LINEUP_RUNTIME_CACHE_TTL_S = 120;
 
@@ -28,6 +45,9 @@ interface FlatLineupRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  entry_status: ArtistStatus | null;
+  pre_rating: number | null;
+  pre_notes: string | null;
   live_rating: number | null;
   live_notes: string | null;
   artist_position: number | null;
@@ -37,7 +57,6 @@ interface FlatLineupRow {
   artist_image_path: string | null;
   artist_sync_status: SyncStatus | null;
   artist_rating: number | null;
-  artist_status: ArtistStatus | null;
   artist_notes: string | null;
 }
 
@@ -55,6 +74,9 @@ export async function listFestivalEntries(
     day: string | null;
     stage: string | null;
     setTime: string | null;
+    status: ArtistStatus;
+    preRating: number | null;
+    preNotes: string;
     liveRating: number | null;
     liveNotes: string;
     artists: Array<{
@@ -65,7 +87,6 @@ export async function listFestivalEntries(
         country: string | null;
         imagePath: string | null;
         rating: number | null;
-        status: ArtistStatus;
         notes: string;
         syncStatus: SyncStatus;
       };
@@ -73,7 +94,7 @@ export async function listFestivalEntries(
   };
 
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
-  const cacheKey = `user:${userId}:lineup:${editionId}:v1`;
+  const cacheKey = `user:${userId}:lineup:${editionId}:v2`;
   let hydrated: HydratedEntry[] | null = canUseRuntimeCache
     ? await runtimeCacheGet<HydratedEntry[]>(cacheKey)
     : null;
@@ -90,6 +111,9 @@ export async function listFestivalEntries(
         e."day" AS day,
         e."stage" AS stage,
         e."setTime" AS set_time,
+        ues."status" AS entry_status,
+        ues."preRating" AS pre_rating,
+        ues."preNotes" AS pre_notes,
         ues."liveRating" AS live_rating,
         ues."liveNotes" AS live_notes,
         fea."position" AS artist_position,
@@ -99,7 +123,6 @@ export async function listFestivalEntries(
         a."imagePath" AS artist_image_path,
         a."syncStatus" AS artist_sync_status,
         uas."rating" AS artist_rating,
-        uas."status" AS artist_status,
         uas."notes" AS artist_notes
       FROM "FestivalEntry" e
       LEFT JOIN "UserEntryState" ues
@@ -126,6 +149,9 @@ export async function listFestivalEntries(
           day: row.day,
           stage: row.stage,
           setTime: row.set_time,
+          status: row.entry_status ?? "PENDING",
+          preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
+          preNotes: row.pre_notes ?? "",
           liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
           liveNotes: row.live_notes ?? "",
           artists: [],
@@ -142,7 +168,6 @@ export async function listFestivalEntries(
             country: row.artist_country,
             imagePath: row.artist_image_path,
             rating: row.artist_rating !== null ? Number(row.artist_rating) : null,
-            status: row.artist_status ?? "PENDING",
             notes: row.artist_notes ?? "",
             syncStatus: row.artist_sync_status,
           },
@@ -167,16 +192,106 @@ export async function listFestivalEntries(
         subtitle: entry.subtitle,
         day: entry.day,
         stage: entry.stage,
+        preRating: entry.preRating,
+        status: entry.status,
+        preNotes: entry.preNotes,
         artists: entry.artists.map((link) => ({
           name: link.artist.name,
           rating: link.artist.rating,
-          status: link.artist.status,
           notes: link.artist.notes,
         })),
       },
       filters,
     ),
   );
+}
+
+async function assertEntryExists(entryId: string, db: PrismaClient) {
+  const entry = await db.festivalEntry.findUnique({
+    where: { id: entryId },
+    select: { id: true, editionId: true },
+  });
+  if (!entry) {
+    throw new DomainError("Entrada de cartel no encontrada");
+  }
+  return entry;
+}
+
+/** Values a performance ("ganas de verla") with a 1..5 pre-rating or clears it. */
+export async function updateEntryPreRating(
+  userId: string,
+  rawInput: UpdateEntryPreRatingInput,
+  db: PrismaClient = getDb(),
+) {
+  const input = updateEntryPreRatingSchema.parse(rawInput);
+  await assertEntryExists(input.entryId, db);
+
+  const existing = await db.userEntryState.findUnique({
+    where: { userId_entryId: { userId, entryId: input.entryId } },
+    select: { status: true },
+  });
+
+  const nextStatus = resolveStatusOnRating(existing?.status ?? "PENDING", input.preRating);
+  const now = new Date();
+
+  const updated = await db.userEntryState.upsert({
+    where: { userId_entryId: { userId, entryId: input.entryId } },
+    create: {
+      userId,
+      entryId: input.entryId,
+      preRating: input.preRating,
+      status: nextStatus,
+      preRatedAt: input.preRating !== null ? now : null,
+    },
+    update: {
+      preRating: input.preRating,
+      status: nextStatus,
+      preRatedAt: input.preRating !== null ? now : null,
+    },
+  });
+
+  await invalidateUserLineupCache(userId);
+  return {
+    id: input.entryId,
+    preRating: updated.preRating,
+    status: updated.status,
+  };
+}
+
+export async function updateEntryStatus(
+  userId: string,
+  rawInput: UpdateEntryStatusInput,
+  db: PrismaClient = getDb(),
+) {
+  const input = updateEntryStatusSchema.parse(rawInput);
+  await assertEntryExists(input.entryId, db);
+
+  const updated = await db.userEntryState.upsert({
+    where: { userId_entryId: { userId, entryId: input.entryId } },
+    create: { userId, entryId: input.entryId, status: input.status },
+    update: { status: input.status },
+  });
+
+  await invalidateUserLineupCache(userId);
+  return { id: input.entryId, status: updated.status };
+}
+
+export async function updateEntryPreNotes(
+  userId: string,
+  rawInput: UpdateEntryPreNotesInput,
+  db: PrismaClient = getDb(),
+) {
+  const input = updateEntryPreNotesSchema.parse(rawInput);
+  await assertEntryExists(input.entryId, db);
+
+  const updated = await db.userEntryState.upsert({
+    where: { userId_entryId: { userId, entryId: input.entryId } },
+    create: { userId, entryId: input.entryId, preNotes: input.preNotes },
+    update: { preNotes: input.preNotes },
+  });
+
+  await invalidateUserLineupCache(userId);
+  return { id: input.entryId, preNotes: updated.preNotes };
 }
 
 /**
@@ -246,10 +361,15 @@ export async function updateEntrySchedule(
         entryId: input.entryId,
         liveRating: input.liveRating ?? null,
         liveNotes: input.liveNotes ?? "",
+        liveRatedAt:
+          input.liveRating !== undefined && input.liveRating !== null ? new Date() : null,
       },
       update: {
         ...(input.liveRating !== undefined ? { liveRating: input.liveRating } : {}),
         ...(input.liveNotes !== undefined ? { liveNotes: input.liveNotes } : {}),
+        ...(input.liveRating !== undefined
+          ? { liveRatedAt: input.liveRating !== null ? new Date() : null }
+          : {}),
       },
     });
     personalState = { liveRating: upserted.liveRating, liveNotes: upserted.liveNotes };
@@ -276,6 +396,506 @@ export async function updateEntrySchedule(
     setTime: updatedEntry.setTime,
     liveRating: personalState.liveRating,
     liveNotes: personalState.liveNotes,
+  };
+}
+
+/**
+ * Admin-only: rewires the artists linked to an existing entry (or splits/merges a
+ * collaboration), creating & enqueueing new artists while preserving every entry and
+ * user state.
+ */
+export async function updateEntryArtists(
+  rawInput: UpdateEntryArtistsInput,
+  options: { db?: PrismaClient; queue?: SyncQueue; enqueueSync?: boolean } = {},
+) {
+  const input = updateEntryArtistsSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+  const shouldEnqueue = options.enqueueSync ?? true;
+
+  const entry = await db.festivalEntry.findUnique({
+    where: { id: input.entryId },
+    select: {
+      id: true,
+      editionId: true,
+      artists: { select: { artistId: true } },
+    },
+  });
+  if (!entry) {
+    throw new DomainError("Entrada de cartel no encontrada");
+  }
+  const previousArtistIds = entry.artists.map((link) => link.artistId);
+
+  const normalizedNames = input.artistNames
+    .map((name) => ({ displayName: name.trim(), normalized: normalizeArtistName(name) }))
+    .filter((item) => item.normalized.length > 0);
+
+  if (normalizedNames.length === 0) {
+    throw new DomainError("La actuación debe tener al menos un artista");
+  }
+
+  const uniqueNames = Array.from(
+    new Map(normalizedNames.map((item) => [item.normalized, item])).values(),
+  );
+
+  const { createdIds: newArtistIds, orderedArtistIds } = await db.$transaction(async (tx) => {
+    const existingArtists = await tx.artist.findMany({
+      where: { normalizedName: { in: uniqueNames.map((item) => item.normalized) } },
+      select: { id: true, normalizedName: true },
+    });
+    const artistIdByNormalized = new Map(
+      existingArtists.map((artist) => [artist.normalizedName, artist.id]),
+    );
+
+    const createdIds: string[] = [];
+    for (const item of uniqueNames) {
+      if (artistIdByNormalized.has(item.normalized)) {
+        continue;
+      }
+      const id = randomUUID();
+      await tx.artist.create({
+        data: {
+          id,
+          name: item.displayName,
+          normalizedName: item.normalized,
+          syncStatus: "PENDING",
+        },
+      });
+      artistIdByNormalized.set(item.normalized, id);
+      createdIds.push(id);
+    }
+
+    const ordered = uniqueNames.map((item) => artistIdByNormalized.get(item.normalized));
+    if (ordered.some((id) => !id)) {
+      throw new DomainError("No se pudieron resolver los artistas de la actuación");
+    }
+    const resolvedIds = ordered as string[];
+
+    await tx.festivalEntryArtist.deleteMany({ where: { entryId: input.entryId } });
+    await tx.festivalEntryArtist.createMany({
+      data: resolvedIds.map((artistId, position) => ({
+        entryId: input.entryId,
+        artistId,
+        position,
+      })),
+    });
+
+    await tx.festivalEntry.update({
+      where: { id: input.entryId },
+      data: {
+        billingName: input.billingName,
+        subtitle: input.subtitle,
+      },
+    });
+
+    return { createdIds, orderedArtistIds: resolvedIds };
+  });
+
+  if (shouldEnqueue && newArtistIds.length > 0) {
+    const queue = options.queue ?? getSyncQueue();
+    queue.enqueueMany(newArtistIds);
+  }
+
+  const affectedArtistIds = Array.from(new Set([...previousArtistIds, ...orderedArtistIds]));
+  await invalidateCatalogCache(affectedArtistIds.map((id) => `artist:${id}`));
+
+  return { id: input.entryId, artistIds: orderedArtistIds };
+}
+
+interface EntryDetailAlbumRow {
+  id: string;
+  artist_id: string;
+  mbid: string | null;
+  title: string;
+  release_year: number | null;
+  release_type: "ALBUM" | "EP" | "LIVE" | "OTHER";
+  cover_path: string | null;
+  artist_credit: string | null;
+  credited_artist_mbids: string;
+  is_pinned: boolean | number | null;
+  custom_url: string | null;
+}
+
+function toEntryAlbumRow(album: {
+  id: string;
+  artistId: string;
+  mbid: string | null;
+  title: string;
+  releaseYear: number | null;
+  releaseType: "ALBUM" | "EP" | "LIVE" | "OTHER";
+  coverPath: string | null;
+  artistCredit: string | null;
+  creditedArtistMbids: string;
+  userStates: Array<{ isPinned: boolean; customUrl: string | null }>;
+}): EntryDetailAlbumRow {
+  const state = album.userStates[0];
+  return {
+    id: album.id,
+    artist_id: album.artistId,
+    mbid: album.mbid,
+    title: album.title,
+    release_year: album.releaseYear,
+    release_type: album.releaseType,
+    cover_path: album.coverPath,
+    artist_credit: album.artistCredit,
+    credited_artist_mbids: album.creditedArtistMbids,
+    is_pinned: state?.isPinned ?? false,
+    custom_url: state?.customUrl ?? null,
+  };
+}
+
+interface EntryDetailAppearanceRow {
+  artist_id: string;
+  entry_id: string;
+  edition_id: string;
+  edition_slug: string;
+  edition_year: number;
+  festival_slug: string;
+  festival_name: string;
+  billing_name: string;
+  subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  set_time: string | null;
+  pre_rating: number | null;
+  entry_status: ArtistStatus | null;
+  live_rating: number | null;
+  live_notes: string;
+  is_collaboration: string | null;
+  in_my_festivals: string | null;
+}
+
+export async function getEntryDetail(userId: string, entryId: string, db: PrismaClient = getDb()) {
+  const entry = await db.festivalEntry.findUnique({
+    where: { id: entryId },
+    select: {
+      id: true,
+      editionId: true,
+      billingName: true,
+      subtitle: true,
+      day: true,
+      stage: true,
+      setTime: true,
+      artists: {
+        orderBy: { position: "asc" },
+        select: { artistId: true },
+      },
+      edition: {
+        select: {
+          id: true,
+          slug: true,
+          year: true,
+          festival: { select: { slug: true, name: true } },
+        },
+      },
+    },
+  });
+  if (!entry) {
+    return null;
+  }
+
+  const artistIds = entry.artists.map((link) => link.artistId);
+
+  const [entryState, artists, artistStates, albumRows, friendIds] = await Promise.all([
+    db.userEntryState.findUnique({
+      where: { userId_entryId: { userId, entryId } },
+      select: {
+        status: true,
+        preRating: true,
+        preNotes: true,
+        liveRating: true,
+        liveNotes: true,
+      },
+    }),
+    db.artist.findMany({
+      where: { id: { in: artistIds } },
+      select: {
+        id: true,
+        name: true,
+        mbid: true,
+        country: true,
+        bio: true,
+        imagePath: true,
+        syncStatus: true,
+        syncError: true,
+      },
+    }),
+    artistIds.length > 0
+      ? db.userArtistState.findMany({
+          where: { userId, artistId: { in: artistIds } },
+          select: { artistId: true, rating: true, notes: true },
+        })
+      : Promise.resolve([]),
+    artistIds.length > 0
+      ? db.album
+          .findMany({
+            where: { artistId: { in: artistIds } },
+            select: {
+              id: true,
+              artistId: true,
+              mbid: true,
+              title: true,
+              releaseYear: true,
+              releaseType: true,
+              coverPath: true,
+              artistCredit: true,
+              creditedArtistMbids: true,
+              userStates: {
+                where: { userId },
+                take: 1,
+                select: { isPinned: true, customUrl: true },
+              },
+            },
+            orderBy: [{ releaseYear: "desc" }, { title: "asc" }],
+          })
+          .then((albums) => albums.map(toEntryAlbumRow))
+      : Promise.resolve([] as EntryDetailAlbumRow[]),
+    getAcceptedFriendIds(userId, db),
+  ]);
+
+  const artistById = new Map(artists.map((artist) => [artist.id, artist]));
+  const artistStateById = new Map(artistStates.map((state) => [state.artistId, state]));
+
+  const albumsByArtist = new Map<string, EntryDetailAlbumRow[]>();
+  for (const row of albumRows) {
+    const list = albumsByArtist.get(row.artist_id) ?? [];
+    list.push(row);
+    albumsByArtist.set(row.artist_id, list);
+  }
+
+  const partition = partitionEntryDiscography(
+    artistIds
+      .map((artistId) => artistById.get(artistId))
+      .filter((artist): artist is NonNullable<typeof artist> => Boolean(artist))
+      .map((artist) => ({
+        id: artist.id,
+        name: artist.name,
+        mbid: artist.mbid,
+        albums: (albumsByArtist.get(artist.id) ?? []).map((row) => ({
+          id: row.id,
+          title: row.title,
+          releaseYear: row.release_year !== null ? Number(row.release_year) : null,
+          releaseType: row.release_type,
+          isPinned: Boolean(row.is_pinned),
+          mbid: row.mbid,
+          coverPath: row.cover_path,
+          customUrl: row.custom_url,
+          artistCredit: row.artist_credit,
+          creditedArtistMbids: row.credited_artist_mbids,
+        })),
+      })),
+  );
+
+  const [appearanceLinks, friendStates, myMemberships] = await Promise.all([
+    artistIds.length > 0
+      ? db.festivalEntryArtist.findMany({
+          where: { artistId: { in: artistIds } },
+          select: {
+            artistId: true,
+            entry: {
+              select: {
+                id: true,
+                billingName: true,
+                subtitle: true,
+                day: true,
+                stage: true,
+                setTime: true,
+                edition: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    year: true,
+                    festival: { select: { slug: true, name: true } },
+                  },
+                },
+                userStates: {
+                  where: { userId },
+                  take: 1,
+                  select: { preRating: true, status: true, liveRating: true, liveNotes: true },
+                },
+                _count: { select: { artists: true } },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    friendIds.length > 0
+      ? db.userEntryState.findMany({
+          where: {
+            entryId,
+            userId: { in: friendIds },
+          },
+          select: {
+            userId: true,
+            status: true,
+            preRating: true,
+            liveRating: true,
+            updatedAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    db.userFestivalEdition.findMany({
+      where: { userId },
+      select: { editionId: true },
+    }),
+  ]);
+
+  const myEditionIds = new Set(myMemberships.map((membership) => membership.editionId));
+  const appearanceRows: EntryDetailAppearanceRow[] = appearanceLinks.map((link) => {
+    const linkedEntry = link.entry;
+    const state = linkedEntry.userStates[0];
+    return {
+      artist_id: link.artistId,
+      entry_id: linkedEntry.id,
+      edition_id: linkedEntry.edition.id,
+      edition_slug: linkedEntry.edition.slug,
+      edition_year: Number(linkedEntry.edition.year),
+      festival_slug: linkedEntry.edition.festival.slug,
+      festival_name: linkedEntry.edition.festival.name,
+      billing_name: linkedEntry.billingName,
+      subtitle: linkedEntry.subtitle,
+      day: linkedEntry.day,
+      stage: linkedEntry.stage,
+      set_time: linkedEntry.setTime,
+      pre_rating: state?.preRating ?? null,
+      entry_status: state?.status ?? null,
+      live_rating: state?.liveRating ?? null,
+      live_notes: state?.liveNotes ?? "",
+      is_collaboration: linkedEntry._count.artists > 1 ? "1" : null,
+      in_my_festivals: myEditionIds.has(linkedEntry.edition.id) ? "1" : null,
+    };
+  });
+  appearanceRows.sort((a, b) => b.edition_year - a.edition_year);
+
+  const friendUsers =
+    friendIds.length > 0
+      ? await db.user.findMany({
+          where: { id: { in: friendIds }, isActive: true },
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            avatarPath: true,
+            ratingsVisibility: true,
+          },
+        })
+      : [];
+
+  const friendUserById = new Map(friendUsers.map((friend) => [friend.id, friend]));
+  const friendEntryReviews = friendStates
+    .map((state) => {
+      const friend = friendUserById.get(state.userId);
+      if (!friend) {
+        return null;
+      }
+      const canSeeRatings = friend.ratingsVisibility === "FRIENDS";
+      const visiblePreRating =
+        canSeeRatings && state.status !== "DISCARDED" ? state.preRating : null;
+      const visibleLiveRating = canSeeRatings ? state.liveRating : null;
+      if (visiblePreRating === null && visibleLiveRating === null) {
+        return null;
+      }
+      return {
+        userId: friend.id,
+        username: friend.username,
+        displayName: friend.displayName,
+        avatarPath: friend.avatarPath,
+        preRating: visiblePreRating,
+        liveRating: visibleLiveRating,
+        updatedAt: state.updatedAt.toISOString(),
+      };
+    })
+    .filter((review): review is NonNullable<typeof review> => review !== null)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+
+  const toPartitionedAlbumDTO = (album: {
+    id: string;
+    title: string;
+    releaseYear: number | null;
+    releaseType: "ALBUM" | "EP" | "LIVE" | "OTHER";
+    coverPath: string | null;
+    isPinned: boolean;
+    customUrl?: string | null;
+    artistCredit?: string | null;
+  }) => ({
+    id: album.id,
+    title: album.title,
+    releaseYear: album.releaseYear,
+    releaseType: album.releaseType,
+    coverPath: album.coverPath,
+    isPinned: album.isPinned,
+    customUrl: album.customUrl ?? null,
+    artistCredit: album.artistCredit ?? null,
+  });
+
+  const appearancesByArtist = new Map<string, EntryDetailAppearanceRow[]>();
+  for (const row of appearanceRows) {
+    const list = appearancesByArtist.get(row.artist_id) ?? [];
+    list.push(row);
+    appearancesByArtist.set(row.artist_id, list);
+  }
+
+  return {
+    id: entry.id,
+    festivalId: entry.editionId,
+    festivalSlug: entry.edition.slug,
+    festivalBrandSlug: entry.edition.festival.slug,
+    festivalName: entry.edition.festival.name,
+    festivalYear: Number(entry.edition.year),
+    billingName: entry.billingName,
+    subtitle: entry.subtitle,
+    day: entry.day,
+    stage: entry.stage,
+    setTime: entry.setTime,
+    status: entryState?.status ?? ("PENDING" as const),
+    preRating: entryState?.preRating ?? null,
+    preNotes: entryState?.preNotes ?? "",
+    liveRating: entryState?.liveRating ?? null,
+    liveNotes: entryState?.liveNotes ?? "",
+    jointAlbums: partition.jointAlbums.map(toPartitionedAlbumDTO),
+    individualShelves: partition.individualShelves.map((shelf) => ({
+      artistId: shelf.artistId,
+      artistName: shelf.artistName,
+      albums: shelf.albums.map(toPartitionedAlbumDTO),
+    })),
+    artists: artistIds
+      .map((artistId) => artistById.get(artistId))
+      .filter((artist): artist is NonNullable<typeof artist> => Boolean(artist))
+      .map((artist) => ({
+        id: artist.id,
+        name: artist.name,
+        mbid: artist.mbid,
+        country: artist.country,
+        bio: artist.bio,
+        imagePath: artist.imagePath,
+        rating: artistStateById.get(artist.id)?.rating ?? null,
+        notes: artistStateById.get(artist.id)?.notes ?? "",
+        syncStatus: artist.syncStatus,
+        syncError: artist.syncError,
+        albums:
+          partition.individualShelves
+            .find((shelf) => shelf.artistId === artist.id)
+            ?.albums.map(toPartitionedAlbumDTO) ?? [],
+        appearances: (appearancesByArtist.get(artist.id) ?? []).map((row) => ({
+          entryId: row.entry_id,
+          festivalId: row.edition_id,
+          festivalSlug: row.edition_slug,
+          festivalBrandSlug: row.festival_slug,
+          festivalName: row.festival_name,
+          festivalYear: Number(row.edition_year),
+          billingName: row.billing_name,
+          subtitle: row.subtitle,
+          day: row.day,
+          stage: row.stage,
+          setTime: row.set_time,
+          preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
+          status: row.entry_status ?? ("PENDING" as const),
+          isCollaboration: row.is_collaboration !== null,
+          liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
+          liveNotes: row.live_notes,
+          isInMyFestivals: row.in_my_festivals !== null,
+        })),
+      })),
+    friendReviews: friendEntryReviews,
   };
 }
 

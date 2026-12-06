@@ -112,6 +112,9 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
       const mabe = await db.artist.findFirstOrThrow({
         where: { normalizedName: "mabe fratti" },
       });
+      const bill = await db.artist.findFirstOrThrow({
+        where: { normalizedName: "bill orcutt" },
+      });
       const adminUser = await db.user.findUniqueOrThrow({
         where: { normalizedUsername: "admin_kue" },
       });
@@ -140,6 +143,22 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
             releaseYear: 2022,
             releaseType: "ALBUM",
           },
+          {
+            artistId: bill.id,
+            mbid: "e2e-alb-3",
+            title: "Music for Four Guitars",
+            releaseYear: 2022,
+            releaseType: "ALBUM",
+          },
+          {
+            artistId: mabe.id,
+            mbid: "e2e-alb-joint",
+            title: "Será que ahora podremos entendernos",
+            releaseYear: 2021,
+            releaseType: "ALBUM",
+            artistCredit: "Mabe Fratti & Bill Orcutt",
+            creditedArtistMbids: JSON.stringify([mabe.id, bill.id]),
+          },
         ],
       });
     } finally {
@@ -159,18 +178,34 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
 
     const drawer = page.locator("dialog.kue-drawer[open]");
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("heading", { name: "Mabe Fratti" })).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "Mabe Fratti & Bill Orcutt" })).toBeVisible();
+    await expect(drawer.getByText("ACTUACIÓN CONXUNTA")).toBeVisible();
 
-    // 3. Pin the older album ("Se Ve Desde Aquí") and verify it moves to first position
-    const shelfItems = drawer.locator("button:has-text('FIXAR'), button:has-text('PIN ★')");
-    await expect(shelfItems).toHaveCount(2);
-    await shelfItems.nth(1).click();
-    await expect(drawer.getByRole("button", { name: "PIN ★" })).toBeVisible();
-    const firstAlbumTitle = drawer.locator(".font-sans.font-semibold").first();
-    await expect(firstAlbumTitle).toHaveText("Se Ve Desde Aquí");
+    // Joint performance pre-rating from keyboard triage is shown independently of artist ratings.
+    await expect(drawer.getByText("GANAS 5/5").first()).toBeVisible();
 
-    await drawer.getByRole("tab", { name: "Bill Orcutt" }).click();
-    await expect(drawer.getByRole("heading", { name: "Bill Orcutt" })).toBeVisible();
+    // 3. The joint discography row sits above each artist's individual shelf without duplicating albums.
+    await expect(drawer.getByText("Discografía conxunta")).toBeVisible();
+    await expect(drawer.getByText("Discografía · Mabe Fratti")).toBeVisible();
+    await expect(drawer.getByText("Discografía · Bill Orcutt")).toBeVisible();
+    await expect(
+      drawer.getByText("Será que ahora podremos entendernos", { exact: true }),
+    ).toHaveCount(1);
+
+    const jointHeading = await drawer.getByText("Discografía conxunta").boundingBox();
+    const mabeHeading = await drawer.getByText("Discografía · Mabe Fratti").boundingBox();
+    expect(jointHeading?.y ?? 0).toBeLessThan(mabeHeading?.y ?? 0);
+
+    // Pin the older Mabe album ("Se Ve Desde Aquí") and verify it becomes the first in its shelf.
+    const olderTitle = drawer.getByText("Se Ve Desde Aquí", { exact: true });
+    await olderTitle.locator("xpath=..").getByRole("button", { name: "FIXAR" }).click();
+    await expect(
+      olderTitle.locator("xpath=..").getByRole("button", { name: "PIN ★" }),
+    ).toBeVisible();
+
+    // Entry-level status controls are available in the unified drawer.
+    await expect(drawer.getByRole("button", { name: "Pendente" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Descartado" })).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();

@@ -1,4 +1,3 @@
-import { getEffectiveEntryRating, getEffectiveEntryStatus } from "./rating";
 import type { ArtistStatus, ComparisonSortMode, JointAgendaStrategy } from "./schemas";
 
 export const FESTIVAL_RECOMMENDATION_THRESHOLD = 3.2;
@@ -95,8 +94,8 @@ export interface FestivalRecommendationDTO {
   averageRating: number | null;
   perParticipantAverageRating: number | null;
   totalRatingsCount: number;
-  ratedArtistsCount: number;
-  totalArtistsCount: number;
+  ratedEntriesCount: number;
+  totalEntriesCount: number;
   coverageRatio: number;
   recommended: boolean;
   verdict: FestivalRecommendationVerdict;
@@ -221,12 +220,19 @@ export interface RawComparisonEntryInput {
   artists: ReadonlyArray<ComparisonEntryArtistDTO>;
 }
 
+export interface RawEntryStateInput {
+  preRating: number | null;
+  status: ArtistStatus;
+  liveRating: number | null;
+}
+
 export interface RawComparisonParticipantInput {
   user: GroupParticipantDTO;
   isViewer: boolean;
   ratingsVisible: boolean;
-  artistStates: ReadonlyMap<string, { rating: number | null; status: ArtistStatus }>;
-  entryLiveRatings: ReadonlyMap<string, number | null>;
+  entryStates: ReadonlyMap<string, RawEntryStateInput>;
+  /** Optional global artist ratings, kept as informational context only. */
+  artistRatings?: ReadonlyMap<string, number | null>;
 }
 
 export interface RawJointAgendaStoredItemInput {
@@ -267,19 +273,19 @@ export function evaluateFestivalRecommendation(
   scores: ReadonlyArray<number>,
   options: {
     threshold?: number;
-    totalArtistsCount?: number;
-    ratedArtistsCount?: number;
+    totalEntriesCount?: number;
+    ratedEntriesCount?: number;
     participantAverages?: ReadonlyArray<number>;
   } = {},
 ): FestivalRecommendationDTO {
   const threshold = options.threshold ?? FESTIVAL_RECOMMENDATION_THRESHOLD;
-  const totalArtistsCount = Math.max(0, options.totalArtistsCount ?? 0);
-  const ratedArtistsCount = Math.min(
-    totalArtistsCount,
-    Math.max(0, options.ratedArtistsCount ?? 0),
+  const totalEntriesCount = Math.max(0, options.totalEntriesCount ?? 0);
+  const ratedEntriesCount = Math.min(
+    totalEntriesCount,
+    Math.max(0, options.ratedEntriesCount ?? 0),
   );
   const coverageRatio =
-    totalArtistsCount > 0 ? roundToTwoDecimals(ratedArtistsCount / totalArtistsCount) : 0;
+    totalEntriesCount > 0 ? roundToTwoDecimals(ratedEntriesCount / totalEntriesCount) : 0;
 
   const participantAvgs = options.participantAverages ?? [];
   const perParticipantAverageRating =
@@ -293,8 +299,8 @@ export function evaluateFestivalRecommendation(
       averageRating: null,
       perParticipantAverageRating,
       totalRatingsCount: 0,
-      ratedArtistsCount,
-      totalArtistsCount,
+      ratedEntriesCount,
+      totalEntriesCount,
       coverageRatio,
       recommended: false,
       verdict: "INSUFFICIENT_DATA",
@@ -310,8 +316,8 @@ export function evaluateFestivalRecommendation(
     averageRating,
     perParticipantAverageRating,
     totalRatingsCount: scores.length,
-    ratedArtistsCount,
-    totalArtistsCount,
+    ratedEntriesCount,
+    totalEntriesCount,
     coverageRatio,
     recommended,
     verdict: recommended ? "RECOMMENDED" : "NOT_RECOMMENDED",
@@ -437,12 +443,10 @@ export function buildComparisonMatrix(params: {
   const sortBy = params.sortBy ?? "LINEUP";
   const threshold = params.recommendationThreshold ?? FESTIVAL_RECOMMENDATION_THRESHOLD;
 
-  // Unique artists in the festival edition
-  const uniqueArtistIds = new Set<string>();
+  // Unique entries (performances) in the festival edition
+  const uniqueEntryIds = new Set<string>();
   for (const entry of params.entries) {
-    for (const artist of entry.artists) {
-      uniqueArtistIds.add(artist.id);
-    }
+    uniqueEntryIds.add(entry.id);
   }
 
   // Per-participant accumulators
@@ -477,17 +481,10 @@ export function buildComparisonMatrix(params: {
         };
       }
 
-      const artistInputs = entry.artists.map((artist) => {
-        const state = p.artistStates.get(artist.id);
-        return {
-          rating: state?.rating ?? null,
-          status: state?.status ?? ("PENDING" as const),
-        };
-      });
-
-      const rating = getEffectiveEntryRating(artistInputs);
-      const status = getEffectiveEntryStatus(artistInputs);
-      const liveRating = p.entryLiveRatings.get(entry.id) ?? null;
+      const entryState = p.entryStates.get(entry.id);
+      const status = entryState?.status ?? ("PENDING" as const);
+      const rating = status === "DISCARDED" ? null : (entryState?.preRating ?? null);
+      const liveRating = entryState?.liveRating ?? null;
 
       if (status === "DISCARDED") {
         discardedByCount += 1;
@@ -551,9 +548,9 @@ export function buildComparisonMatrix(params: {
     };
   });
 
-  // Global festival recommendation across unique (participant, artist) non-discarded ratings
+  // Global festival recommendation across unique entries rated by participants
   const allFestivalScores: number[] = [];
-  const ratedArtistSet = new Set<string>();
+  const ratedEntrySet = new Set<string>();
   const participantAverages: number[] = [];
 
   const participantSummaries: ComparisonParticipantSummaryDTO[] = params.participants.map((p) => {
@@ -570,12 +567,12 @@ export function buildComparisonMatrix(params: {
     }
 
     const userScores: number[] = [];
-    for (const artistId of uniqueArtistIds) {
-      const state = p.artistStates.get(artistId);
-      if (state && state.rating !== null && state.status !== "DISCARDED") {
-        userScores.push(state.rating);
-        allFestivalScores.push(state.rating);
-        ratedArtistSet.add(artistId);
+    for (const entryId of uniqueEntryIds) {
+      const state = p.entryStates.get(entryId);
+      if (state && state.preRating !== null && state.status !== "DISCARDED") {
+        userScores.push(state.preRating);
+        allFestivalScores.push(state.preRating);
+        ratedEntrySet.add(entryId);
       }
     }
 
@@ -601,8 +598,8 @@ export function buildComparisonMatrix(params: {
 
   const recommendation = evaluateFestivalRecommendation(allFestivalScores, {
     threshold,
-    totalArtistsCount: uniqueArtistIds.size,
-    ratedArtistsCount: ratedArtistSet.size,
+    totalEntriesCount: uniqueEntryIds.size,
+    ratedEntriesCount: ratedEntrySet.size,
     participantAverages,
   });
 

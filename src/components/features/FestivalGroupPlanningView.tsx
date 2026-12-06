@@ -812,8 +812,8 @@ export function FestivalGroupPlanningView({
                         }`}
                       >
                         {gp.coverageStat(
-                          comparison.recommendation.ratedArtistsCount,
-                          comparison.recommendation.totalArtistsCount,
+                          comparison.recommendation.ratedEntriesCount,
+                          comparison.recommendation.totalEntriesCount,
                           comparison.recommendation.totalRatingsCount,
                         )}
                       </p>

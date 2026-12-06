@@ -2,27 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
+import { DomainError } from "@/domain/errors";
 import type {
-  ArtistStatus,
   DisambiguateArtistInput,
   SyncStatus,
   UpdateAlbumCustomUrlInput,
   UpdateAlbumPinInput,
   UpdateArtistNotesInput,
   UpdateArtistRatingInput,
-  UpdateArtistStatusInput,
 } from "@/domain/schemas";
 import { getServerDictionary } from "@/i18n/server";
 import { requireActionAdmin, requireActionUser } from "@/server/auth/dal";
 import {
   disambiguateArtist,
+  forceArtistPhotoSearch,
   getArtistDetail,
   searchCatalogArtists,
   updateAlbumCustomUrl,
   updateAlbumPin,
   updateArtistNotes,
   updateArtistRating,
-  updateArtistStatus,
 } from "@/server/services/artists";
 
 export async function getArtistDetailAction(artistId: string) {
@@ -54,24 +53,13 @@ function revalidateArtistViews() {
 
 export async function setArtistRatingAction(
   input: UpdateArtistRatingInput,
-): Promise<ActionResult<{ id: string; rating: number | null; status: ArtistStatus }>> {
+): Promise<ActionResult<{ id: string; rating: number | null }>> {
   const { dict } = await getServerDictionary();
   return runAction(async () => {
     const user = await requireActionUser();
     const updated = await updateArtistRating(user.id, input);
-    return { id: updated.id, rating: updated.rating, status: updated.status };
+    return { id: updated.id, rating: updated.rating };
   }, dict.errors.saveRating);
-}
-
-export async function setArtistStatusAction(
-  input: UpdateArtistStatusInput,
-): Promise<ActionResult<{ id: string; status: ArtistStatus }>> {
-  const { dict } = await getServerDictionary();
-  return runAction(async () => {
-    const user = await requireActionUser();
-    const updated = await updateArtistStatus(user.id, input);
-    return { id: updated.id, status: updated.status };
-  }, dict.errors.changeStatus);
 }
 
 export async function saveArtistNotesAction(
@@ -124,4 +112,20 @@ export async function disambiguateArtistAction(
       syncStatus: updated.syncStatus,
     };
   }, dict.errors.disambiguateArtist);
+}
+
+export async function forceArtistPhotoSearchAction(
+  artistId: string,
+): Promise<ActionResult<{ id: string }>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const cleanId = typeof artistId === "string" ? artistId.trim() : "";
+    if (!cleanId || cleanId.length > 128) {
+      throw new DomainError(dict.common.invalidData);
+    }
+    await forceArtistPhotoSearch(cleanId);
+    revalidateArtistViews();
+    return { id: cleanId };
+  }, dict.common.unexpectedError);
 }

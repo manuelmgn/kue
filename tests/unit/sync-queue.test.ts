@@ -4,6 +4,7 @@ import {
   DEFAULT_RATE_LIMIT_MS,
   recoverPendingArtists,
   requeueArtistsWithoutPhoto,
+  requeueDueArtistsWithoutPhoto,
   SyncQueue,
 } from "@/server/sync/queue";
 
@@ -166,12 +167,64 @@ describe("server/sync/queue", () => {
         imagePath: null,
         syncStatus: { in: ["SYNCED", "FAILED"] },
       },
-      data: { syncStatus: "PENDING", syncError: null },
+      data: { syncStatus: "PENDING", syncError: null, photoFailures: 0, photoNextAttemptAt: null },
     });
 
     const idle = queue.waitUntilIdle();
     await vi.runAllTimersAsync();
     await idle;
     expect(seen).toEqual(["no-photo-1", "no-photo-2"]);
+  });
+
+  it("re-queues only unlocked photo-less artists whose retry is due", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findMany = vi.fn().mockResolvedValue([{ id: "due-1" }]);
+    const mockDb = { artist: { updateMany, findMany } } as unknown as PrismaClient;
+    const now = new Date("2027-04-02T00:30:00.000Z");
+
+    const seen: string[] = [];
+    const queue = new SyncQueue({
+      minIntervalMs: 0,
+      processor: async (id) => {
+        seen.push(id);
+      },
+    });
+
+    expect(await requeueDueArtistsWithoutPhoto(mockDb, queue, now)).toBe(1);
+    expect(updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        imagePath: null,
+        imageLocked: false,
+        syncStatus: { in: ["SYNCED", "FAILED"] },
+        OR: [{ photoNextAttemptAt: null }, { photoNextAttemptAt: { lte: now } }],
+      },
+      data: { syncStatus: "PENDING", syncError: null },
+    });
+
+    const idle = queue.waitUntilIdle();
+    await vi.runAllTimersAsync();
+    await idle;
+    expect(seen).toEqual(["due-1"]);
+  });
+
+  it("passes forcePhoto only to jobs enqueued as forced", async () => {
+    const calls: Array<{ id: string; forcePhoto: boolean }> = [];
+    const queue = new SyncQueue({
+      minIntervalMs: 0,
+      processor: async (id, jobOptions) => {
+        calls.push({ id, forcePhoto: jobOptions?.forcePhoto === true });
+      },
+    });
+
+    queue.enqueue("normal");
+    queue.enqueue("forced", { forcePhoto: true });
+    const idle = queue.waitUntilIdle();
+    await vi.runAllTimersAsync();
+    await idle;
+
+    expect(calls).toEqual([
+      { id: "normal", forcePhoto: false },
+      { id: "forced", forcePhoto: true },
+    ]);
   });
 });

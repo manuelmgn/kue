@@ -1674,7 +1674,7 @@ const GEMINI_LINEUP_JSON_SCHEMA = {
             type: "array",
             items: { type: "string" },
             description:
-              "Individual artist names participating in this act (split collaborations like 'A & B' into ['A', 'B']).",
+              "Individual artist names participating in this act. Split collaborations joined by '&', '+', 'w/', 'feat.', 'ft.', 'featuring', 'b2b', 'vs', 'versus', 'with', 'invites', 'presents', 'pres.', 'meets', 'x' or '×' into separate names (e.g. 'A b2b B' => ['A','B'], 'A vs B' => ['A','B'], 'A with B' => ['A','B']). Keep consolidated band names as a single element (e.g. 'Belle & Sebastian', 'Nick Cave & The Bad Seeds', 'X & The Y' bands).",
           },
           subtitle: {
             type: "string",

@@ -3,7 +3,6 @@
 import type { LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { toMediaApiUrl } from "@/domain/media-url";
-import { getEffectiveEntryRating, getEffectiveEntryStatus } from "@/domain/rating";
 import { useI18n } from "@/i18n/context";
 
 interface LineupGridProps {
@@ -30,12 +29,15 @@ export function LineupGrid({
     >
       {entries.map((entry, idx) => {
         const lead = entry.artists[0];
-        const rating = getEffectiveEntryRating(entry.artists);
-        const status = getEffectiveEntryStatus(entry.artists);
-        const isDiscarded = status === "DISCARDED";
+        const rating = entry.preRating;
+        const isDiscarded = entry.status === "DISCARDED";
         const isSelected = selectedEntryId === entry.id;
         const imageUrl = toMediaApiUrl(lead?.imagePath);
-        const noteText = entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "";
+        const noteText =
+          entry.preNotes.trim().length > 0
+            ? entry.preNotes
+            : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
+        const isCollaboration = entry.artists.length > 1;
 
         const ratingClass =
           rating !== null && rating >= 4
@@ -71,16 +73,35 @@ export function LineupGrid({
               </div>
 
               <div className="relative w-full">
-                <Artwork
-                  src={imageUrl}
-                  alt={entry.billingName}
-                  seedText={entry.billingName}
-                  variant="artist"
-                  priority={idx === 0}
-                  eager={idx > 0 && idx < 4}
-                  className="aspect-[16/10] w-full"
-                />
-                {entry.artists.length > 1 ? (
+                {isCollaboration ? (
+                  <div
+                    className={`grid gap-px border border-line bg-line ${
+                      entry.artists.length === 2 ? "grid-cols-2" : "grid-cols-3"
+                    }`}
+                  >
+                    {entry.artists.slice(0, entry.artists.length === 2 ? 2 : 3).map((artist) => (
+                      <Artwork
+                        key={artist.id}
+                        src={toMediaApiUrl(artist.imagePath)}
+                        alt={artist.name}
+                        seedText={artist.name}
+                        variant="artist"
+                        className="aspect-[4/3] w-full"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <Artwork
+                    src={imageUrl}
+                    alt={entry.billingName}
+                    seedText={entry.billingName}
+                    variant="artist"
+                    priority={idx === 0}
+                    eager={idx > 0 && idx < 4}
+                    className="aspect-[16/10] w-full"
+                  />
+                )}
+                {isCollaboration ? (
                   <span className="absolute bottom-0 left-0 border-t border-r border-line bg-bg px-1.5 py-0.5 font-mono text-[0.65rem] uppercase tracking-[0.08em] text-ink">
                     {dict.workspace.artistsBadge(entry.artists.length)}
                   </span>
@@ -99,6 +120,17 @@ export function LineupGrid({
                   <p className="mt-1 font-serif text-[1.1rem] italic text-ink-muted">
                     {entry.subtitle}
                   </p>
+                ) : null}
+                {isCollaboration ? (
+                  <div className="mt-1.5 truncate font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+                    {entry.artists
+                      .map((artist) => `${artist.name} ${artist.rating ?? "—"}★`)
+                      .join(" · ")}
+                  </div>
+                ) : lead && lead.rating !== null ? (
+                  <div className="mt-1.5 font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+                    {dict.drawer.artistGlobalShort(lead.rating)}
+                  </div>
                 ) : null}
               </div>
 

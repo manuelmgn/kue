@@ -513,10 +513,10 @@ export function SocialHubView({
       <div className={compact ? "grid grid-cols-1 sm:grid-cols-2" : "flex flex-col"}>
         {radarPicks.map((pick, idx) => (
           <Link
-            key={`${pick.artistId}-${pick.editionId}`}
+            key={`${pick.entryId}-${pick.editionId}`}
             href={festivalCartelPath(
               { brandSlug: pick.festivalBrandSlug, year: pick.festivalYear },
-              { q: pick.artistName },
+              { q: pick.billingName },
             )}
             className={`border-b border-line px-4 py-3 transition-colors hover:bg-surface ${
               compact && idx % 2 === 0 ? "sm:border-r" : ""
@@ -533,7 +533,7 @@ export function SocialHubView({
               </span>
             </div>
             <div className="mt-1 font-display text-[1rem] font-extrabold uppercase tracking-[-0.02em] text-ink">
-              {pick.artistName}
+              {pick.billingName}
             </div>
             <div className="mt-0.5 font-mono text-[0.66rem] text-ink-muted">
               {pick.backers.map((b) => `@${b.username} (${b.rating}/5)`).join(" · ")}

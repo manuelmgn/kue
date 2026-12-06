@@ -96,13 +96,16 @@ export interface FestivalEditDTO extends FestivalSummary {
   existingYears: number[];
 }
 
-export interface HomeArtistItemDTO {
-  id: string;
-  name: string;
-  imagePath: string | null;
-  rating: number | null;
+export interface HomeEntryItemDTO {
+  entryId: string;
+  billingName: string;
+  subtitle: string | null;
+  isCollaboration: boolean;
+  preRating: number | null;
   status: ArtistStatus;
-  notes: string;
+  preNotes: string;
+  imagePath: string | null;
+  artists: Array<{ id: string; name: string; rating: number | null }>;
   festivalSlug: string;
   festivalBrandSlug: string;
   festivalName: string;
@@ -115,7 +118,6 @@ export interface LineupArtistSummary {
   country: string | null;
   imagePath: string | null;
   rating: number | null;
-  status: ArtistStatus;
   notes: string;
   syncStatus: SyncStatus;
 }
@@ -128,6 +130,9 @@ export interface LineupEntryDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  status: ArtistStatus;
+  preRating: number | null;
+  preNotes: string;
   liveRating: number | null;
   liveNotes: string;
   artists: LineupArtistSummary[];
@@ -141,6 +146,7 @@ export interface AlbumDTO {
   coverPath: string | null;
   isPinned: boolean;
   customUrl: string | null;
+  artistCredit?: string | null;
 }
 
 export interface FestivalAppearanceDTO {
@@ -155,6 +161,9 @@ export interface FestivalAppearanceDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  preRating: number | null;
+  status: ArtistStatus;
+  isCollaboration: boolean;
   liveRating: number | null;
   liveNotes: string;
   isInMyFestivals?: boolean;
@@ -168,13 +177,64 @@ export interface ArtistDetailDTO {
   bio: string | null;
   imagePath: string | null;
   rating: number | null;
-  status: ArtistStatus;
   notes: string;
   syncStatus: SyncStatus;
   syncError: string | null;
   albums: AlbumDTO[];
   festivals: FestivalAppearanceDTO[];
   friendReviews: FriendArtistReviewDTO[];
+}
+
+export interface EntryDetailArtistDTO {
+  id: string;
+  name: string;
+  mbid: string | null;
+  country: string | null;
+  bio: string | null;
+  imagePath: string | null;
+  rating: number | null;
+  notes: string;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  albums: AlbumDTO[];
+  appearances: FestivalAppearanceDTO[];
+}
+
+export interface FriendEntryReviewDTO {
+  userId: string;
+  username: string;
+  displayName: string | null;
+  avatarPath: string | null;
+  preRating: number | null;
+  liveRating: number | null;
+  updatedAt: string;
+}
+
+export interface EntryDetailDTO {
+  id: string;
+  festivalId: string;
+  festivalSlug: string;
+  festivalBrandSlug: string;
+  festivalName: string;
+  festivalYear: number;
+  billingName: string;
+  subtitle: string | null;
+  day: string | null;
+  stage: string | null;
+  setTime: string | null;
+  status: ArtistStatus;
+  preRating: number | null;
+  preNotes: string;
+  liveRating: number | null;
+  liveNotes: string;
+  jointAlbums: AlbumDTO[];
+  individualShelves: Array<{
+    artistId: string;
+    artistName: string;
+    albums: AlbumDTO[];
+  }>;
+  artists: EntryDetailArtistDTO[];
+  friendReviews: FriendEntryReviewDTO[];
 }
 
 export type RelationshipStatus =
@@ -212,7 +272,11 @@ export interface UserSearchResultDTO extends UserProfileSummaryDTO {
   friendshipId: string | null;
 }
 
-export type SocialPostKind = "ARTIST_REVIEW" | "LIVE_REVIEW" | "FESTIVAL_ADDED";
+export type SocialPostKind =
+  | "ARTIST_REVIEW"
+  | "ENTRY_PRE_REVIEW"
+  | "LIVE_REVIEW"
+  | "FESTIVAL_ADDED";
 
 export interface SocialPostItemDTO {
   id: string;
@@ -255,7 +319,6 @@ export interface GlobalArtistSearchItemDTO {
   country: string | null;
   imagePath: string | null;
   rating: number | null;
-  status: ArtistStatus;
   festivals: Array<{
     editionId: string;
     slug: string;
@@ -263,6 +326,9 @@ export interface GlobalArtistSearchItemDTO {
     name: string;
     year: number;
     isInMyFestivals: boolean;
+    isCollaboration: boolean;
+    preRating: number | null;
+    status: ArtistStatus;
   }>;
 }
 
@@ -278,8 +344,9 @@ export interface SharedFestivalMatchDTO {
 }
 
 export interface FriendRadarPickDTO {
-  artistId: string;
-  artistName: string;
+  entryId: string;
+  billingName: string;
+  isCollaboration: boolean;
   editionId: string;
   festivalSlug: string;
   festivalBrandSlug: string;

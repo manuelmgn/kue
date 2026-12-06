@@ -1,13 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  type DiscographyArtist,
   type FilterableEntry,
-  getEffectiveEntryRating,
-  getEffectiveEntryStatus,
   matchesEntryFilters,
   matchesRatingFilter,
+  partitionEntryDiscography,
   resolveStatusOnRating,
   sortAlbumsForShelf,
 } from "@/domain/rating";
+
+interface TestAlbum {
+  id: string;
+  title: string;
+  releaseYear: number | null;
+  isPinned: boolean;
+  mbid: string | null;
+  coverPath: string | null;
+  artistCredit?: string | null;
+  creditedArtistMbids?: string | null;
+}
 
 describe("domain/rating", () => {
   it("promotes PENDING and LISTENING to RATED when a rating 1..5 is assigned", () => {
@@ -17,28 +28,6 @@ describe("domain/rating", () => {
     expect(resolveStatusOnRating("DISCARDED", 2)).toBe("DISCARDED");
     expect(resolveStatusOnRating("PENDING", null)).toBe("PENDING");
     expect(resolveStatusOnRating("RATED", null)).toBe("LISTENING");
-  });
-
-  it("computes effective rating and status for collaborations", () => {
-    expect(getEffectiveEntryRating([{ rating: null }, { rating: 4 }])).toBe(4);
-    expect(getEffectiveEntryRating([{ rating: 3 }, { rating: 5 }])).toBe(5);
-    expect(getEffectiveEntryRating([{ rating: null }])).toBeNull();
-    expect(getEffectiveEntryRating([{ rating: 5, status: "DISCARDED" }])).toBeNull();
-    expect(
-      getEffectiveEntryRating([
-        { rating: 5, status: "DISCARDED" },
-        { rating: 3, status: "RATED" },
-      ]),
-    ).toBe(3);
-
-    expect(getEffectiveEntryStatus([{ status: "DISCARDED" }, { status: "DISCARDED" }])).toBe(
-      "DISCARDED",
-    );
-    expect(getEffectiveEntryStatus([{ status: "DISCARDED" }, { status: "RATED" }])).toBe("RATED");
-    expect(getEffectiveEntryStatus([{ status: "PENDING" }, { status: "LISTENING" }])).toBe(
-      "LISTENING",
-    );
-    expect(getEffectiveEntryStatus([{ status: "PENDING" }])).toBe("PENDING");
   });
 
   it("evaluates all rating filter buckets accurately", () => {
@@ -55,23 +44,24 @@ describe("domain/rating", () => {
     expect(matchesRatingFilter(3, "3")).toBe(true);
   });
 
-  it("filters entries by search query (including personal notes), status, and rating", () => {
+  it("filters entries by entry-level status, preRating and notes, not artist state", () => {
     const entry: FilterableEntry = {
       billingName: "Mabe Fratti & Bill Orcutt",
       subtitle: "Collaborative Set",
       day: "Sábado 10",
       stage: "Korzo",
+      preRating: 4,
+      status: "RATED",
+      preNotes: "No perder el inicio del concierto",
       artists: [
         {
           name: "Mabe Fratti",
           rating: 5,
-          status: "RATED",
           notes: "Cello eléctrico hipnótico imprescindible",
         },
         {
           name: "Bill Orcutt",
           rating: 4,
-          status: "LISTENING",
           notes: "Escuchar Music for Four Guitars",
         },
       ],
@@ -80,10 +70,133 @@ describe("domain/rating", () => {
     expect(matchesEntryFilters(entry, { query: "hipnotico" })).toBe(true);
     expect(matchesEntryFilters(entry, { query: "four guitars" })).toBe(true);
     expect(matchesEntryFilters(entry, { query: "korzo" })).toBe(true);
+    expect(matchesEntryFilters(entry, { query: "inicio del concierto" })).toBe(true);
     expect(matchesEntryFilters(entry, { query: "techno" })).toBe(false);
-    expect(matchesEntryFilters(entry, { status: "LISTENING", rating: "MUST" })).toBe(true);
+    expect(matchesEntryFilters(entry, { status: "RATED", rating: "MUST" })).toBe(true);
     expect(matchesEntryFilters(entry, { status: "DISCARDED" })).toBe(false);
     expect(matchesEntryFilters(entry, { rating: "UNRATED" })).toBe(false);
+
+    // Global artist ratings must not leak into the entry filter.
+    const unratedEntry: FilterableEntry = {
+      ...entry,
+      preRating: null,
+      status: "PENDING",
+    };
+    expect(matchesEntryFilters(unratedEntry, { rating: "MUST" })).toBe(false);
+    expect(matchesEntryFilters(unratedEntry, { rating: "UNRATED" })).toBe(true);
+  });
+
+  it("partitions joint albums by shared MBID, credited MBIDs and artistCredit", () => {
+    const artists: Array<DiscographyArtist<TestAlbum>> = [
+      {
+        id: "mabe",
+        name: "Mabe Fratti",
+        mbid: "mabe-mbid",
+        albums: [
+          {
+            id: "a1",
+            title: "Será que ahora podremos entendernos",
+            releaseYear: 2021,
+            isPinned: false,
+            mbid: "joint-mbid",
+            coverPath: "/a1.jpg",
+          },
+          {
+            id: "a2",
+            title: "Solo album",
+            releaseYear: 2022,
+            isPinned: false,
+            mbid: "solo-mabe",
+            coverPath: null,
+          },
+        ],
+      },
+      {
+        id: "bill",
+        name: "Bill Orcutt",
+        mbid: "bill-mbid",
+        albums: [
+          {
+            id: "b1",
+            title: "Será que ahora podremos entendernos",
+            releaseYear: 2021,
+            isPinned: true,
+            mbid: "joint-mbid",
+            coverPath: "/a1.jpg",
+          },
+          {
+            id: "b2",
+            title: "Music for Four Guitars",
+            releaseYear: 2022,
+            isPinned: false,
+            mbid: "solo-bill",
+            coverPath: null,
+            creditedArtistMbids: JSON.stringify(["bill-mbid"]),
+          },
+          {
+            id: "b3",
+            title: "Collaboration by credit",
+            releaseYear: 2023,
+            isPinned: false,
+            mbid: null,
+            coverPath: null,
+            artistCredit: "Mabe Fratti & Bill Orcutt",
+          },
+        ],
+      },
+    ];
+
+    const { jointAlbums, individualShelves } = partitionEntryDiscography(artists);
+
+    expect(jointAlbums.map((album) => album.id)).toEqual(["a1", "b3"]);
+    expect(jointAlbums.find((album) => album.id === "a1")?.isPinned).toBe(true);
+    expect(individualShelves[0]?.albums.map((album) => album.id)).toEqual(["a2"]);
+    expect(individualShelves[1]?.albums.map((album) => album.id)).toEqual(["b2"]);
+  });
+
+  it("keeps every album in individual shelves when there are no joint releases", () => {
+    const artists: Array<DiscographyArtist<TestAlbum>> = [
+      {
+        id: "solo-a",
+        name: "Solo A",
+        mbid: null,
+        albums: [
+          {
+            id: "sa1",
+            title: "First",
+            releaseYear: 2024,
+            isPinned: false,
+            mbid: "sa1",
+            coverPath: null,
+            creditedArtistMbids: "[]",
+          },
+        ],
+      },
+      {
+        id: "solo-b",
+        name: "Solo B",
+        mbid: null,
+        albums: [
+          {
+            id: "sb1",
+            title: "Second",
+            releaseYear: 2023,
+            isPinned: false,
+            mbid: "sb1",
+            coverPath: null,
+            artistCredit: "Solo B",
+          },
+        ],
+      },
+    ];
+
+    const { jointAlbums, individualShelves } = partitionEntryDiscography(artists);
+
+    expect(jointAlbums).toHaveLength(0);
+    expect(individualShelves.map((shelf) => shelf.albums.map((album) => album.id))).toEqual([
+      ["sa1"],
+      ["sb1"],
+    ]);
   });
 
   it("sorts discography shelf with pinned albums first, then newest release year", () => {

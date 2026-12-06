@@ -5,7 +5,7 @@ import { getDb } from "@/server/db";
 import { cleanEnvString } from "@/server/env";
 import { runScheduledLineupSyncs } from "@/server/services/lineup-sync";
 import { ensureBootstrapAdmin } from "@/server/services/users";
-import { getSyncQueue, recoverPendingArtists } from "@/server/sync/queue";
+import { getSyncQueue, requeueDueArtistsWithoutPhoto } from "@/server/sync/queue";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -15,7 +15,9 @@ const vercelSchedulePost = handleSchedule(async (metadata) => {
 
   const lineupResult = await runScheduledLineupSyncs();
   const queue = getSyncQueue();
-  const recovered = await recoverPendingArtists(getDb(), queue, { staleSyncingMinutes: 5 });
+  // Photo retries (1st miss -> next day, later misses -> monthly) are re-queued when due,
+  // together with any artist still PENDING/SYNCING from previous runs.
+  const recovered = await requeueDueArtistsWithoutPhoto(getDb(), queue);
 
   await queue.waitUntilIdle();
 

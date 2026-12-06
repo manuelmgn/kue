@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
-import type { FestivalArchiveItemDTO, HomeArtistItemDTO } from "@/components/features/types";
+import type { FestivalArchiveItemDTO, HomeEntryItemDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
@@ -23,9 +23,9 @@ interface FestivalHomeViewProps {
   isInMyFestivals: boolean;
   isUpcoming: boolean;
   daysUntil: number | null;
-  upNextArtists: HomeArtistItemDTO[];
+  upNextEntries: HomeEntryItemDTO[];
   upNextTotal: number;
-  recentlyRatedArtists: HomeArtistItemDTO[];
+  recentlyRatedEntries: HomeEntryItemDTO[];
 }
 
 function formatDateRange(
@@ -67,9 +67,9 @@ export function FestivalHomeView({
   isInMyFestivals,
   isUpcoming,
   daysUntil,
-  upNextArtists,
+  upNextEntries,
   upNextTotal,
-  recentlyRatedArtists,
+  recentlyRatedEntries,
 }: FestivalHomeViewProps) {
   const { locale, dict } = useI18n();
   const router = useRouter();
@@ -261,30 +261,30 @@ export function FestivalHomeView({
             <span className="text-ink-muted">{upNextTotal}</span>
           </div>
 
-          {upNextArtists.length === 0 ? (
+          {upNextEntries.length === 0 ? (
             <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
               {dict.home.upNextEmpty}
             </p>
           ) : (
             <ul className="grid grid-cols-1 sm:grid-cols-2 wide:grid-cols-3">
-              {upNextArtists.map((artist, idx) => {
-                const imageUrl = toMediaApiUrl(artist.imagePath);
-                const isListening = artist.status === "LISTENING";
+              {upNextEntries.map((entry, idx) => {
+                const imageUrl = toMediaApiUrl(entry.imagePath);
+                const isListening = entry.status === "LISTENING";
                 const responsiveVisibilityClass =
                   idx >= 12 ? "hidden wide:block" : idx >= 6 ? "hidden desktop:block" : "";
                 return (
                   <li
-                    key={artist.id}
+                    key={entry.entryId}
                     className={`border-b border-line transition-colors hover:bg-surface sm:border-r ${responsiveVisibilityClass}`}
                   >
                     <Link
-                      href={festivalCartelPath(routeTarget, { q: artist.name })}
+                      href={festivalCartelPath(routeTarget, { q: entry.billingName })}
                       className="flex items-center gap-3.5 px-4 py-3.5 sm:px-5"
                     >
                       <Artwork
                         src={imageUrl}
-                        alt={artist.name}
-                        seedText={artist.name}
+                        alt={entry.billingName}
+                        seedText={entry.billingName}
                         variant="artist"
                         className="h-12 w-12 shrink-0"
                       />
@@ -299,8 +299,15 @@ export function FestivalHomeView({
                           {isListening ? dict.drawer.statusListening : dict.drawer.statusPending}
                         </span>
                         <div className="mt-1 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                          {artist.name}
+                          {entry.billingName}
                         </div>
+                        {entry.artists.length > 0 ? (
+                          <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
+                            {entry.artists
+                              .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
+                              .join(" · ")}
+                          </div>
+                        ) : null}
                       </div>
                     </Link>
                   </li>
@@ -316,36 +323,39 @@ export function FestivalHomeView({
             <h2 id="fest-home-recently-rated-heading" className="font-semibold text-ink">
               {dict.home.recentlyRatedTitle}
             </h2>
-            <span className="text-ink-muted">{recentlyRatedArtists.length}</span>
+            <span className="text-ink-muted">{recentlyRatedEntries.length}</span>
           </div>
 
-          {recentlyRatedArtists.length === 0 ? (
+          {recentlyRatedEntries.length === 0 ? (
             <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
               {dict.home.recentlyRatedEmpty}
             </p>
           ) : (
             <ul>
-              {recentlyRatedArtists.map((artist, idx) => {
-                const isHigh = artist.rating !== null && artist.rating >= 4;
+              {recentlyRatedEntries.map((entry, idx) => {
+                const isHigh = entry.preRating !== null && entry.preRating >= 4;
                 return (
                   <li
-                    key={artist.id}
+                    key={entry.entryId}
                     className="border-b border-line transition-colors hover:bg-surface"
                   >
                     <Link
-                      href={festivalCartelPath(routeTarget, { q: artist.name })}
+                      href={festivalCartelPath(routeTarget, { q: entry.billingName })}
                       className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-6"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
                           {String(idx + 1).padStart(2, "0")}
+                          {entry.isCollaboration
+                            ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
+                            : ""}
                         </div>
                         <div className="mt-0.5 truncate font-display text-[1.1rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                          {artist.name}
+                          {entry.billingName}
                         </div>
-                        {artist.notes.trim() ? (
+                        {entry.preNotes.trim() ? (
                           <p className="mt-0.5 line-clamp-1 font-serif text-[0.98rem] italic text-ink-muted">
-                            {artist.notes}
+                            {entry.preNotes}
                           </p>
                         ) : null}
                       </div>
@@ -356,7 +366,7 @@ export function FestivalHomeView({
                             : "border-line text-ink"
                         }`}
                       >
-                        {artist.rating}/5
+                        {entry.preRating}/5
                       </span>
                     </Link>
                   </li>

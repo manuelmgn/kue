@@ -37,7 +37,7 @@ import {
   updateFestivalComparisonSchema,
   updateJointAgendaSchema,
 } from "@/domain/schemas";
-import type { PrismaClient, VisibilityScope } from "@/generated/prisma/client";
+import type { ArtistStatus, PrismaClient, VisibilityScope } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 
@@ -417,7 +417,7 @@ async function hydrateComparisonTable(params: {
 
   const uniqueArtistIds = Array.from(artistIdSet);
 
-  const [artistStates, entryStates] = await Promise.all([
+  const [artistRatings, entryStates] = await Promise.all([
     ratingVisibleUserIds.length > 0 && uniqueArtistIds.length > 0
       ? db.userArtistState.findMany({
           where: {
@@ -428,7 +428,6 @@ async function hydrateComparisonTable(params: {
             userId: true,
             artistId: true,
             rating: true,
-            status: true,
           },
         })
       : Promise.resolve([]),
@@ -437,38 +436,43 @@ async function hydrateComparisonTable(params: {
           where: {
             userId: { in: ratingVisibleUserIds },
             entryId: { in: entryIds },
-            liveRating: { not: null },
           },
           select: {
             userId: true,
             entryId: true,
+            preRating: true,
+            status: true,
             liveRating: true,
           },
         })
       : Promise.resolve([]),
   ]);
 
-  const artistStatesByUser = new Map<
-    string,
-    Map<string, { rating: number | null; status: (typeof artistStates)[number]["status"] }>
-  >();
-  for (const state of artistStates) {
-    let byArtist = artistStatesByUser.get(state.userId);
+  const artistRatingsByUser = new Map<string, Map<string, number | null>>();
+  for (const state of artistRatings) {
+    let byArtist = artistRatingsByUser.get(state.userId);
     if (!byArtist) {
       byArtist = new Map();
-      artistStatesByUser.set(state.userId, byArtist);
+      artistRatingsByUser.set(state.userId, byArtist);
     }
-    byArtist.set(state.artistId, { rating: state.rating, status: state.status });
+    byArtist.set(state.artistId, state.rating);
   }
 
-  const liveRatingsByUser = new Map<string, Map<string, number | null>>();
+  const entryStatesByUser = new Map<
+    string,
+    Map<string, { preRating: number | null; status: ArtistStatus; liveRating: number | null }>
+  >();
   for (const state of entryStates) {
-    let byEntry = liveRatingsByUser.get(state.userId);
+    let byEntry = entryStatesByUser.get(state.userId);
     if (!byEntry) {
       byEntry = new Map();
-      liveRatingsByUser.set(state.userId, byEntry);
+      entryStatesByUser.set(state.userId, byEntry);
     }
-    byEntry.set(state.entryId, state.liveRating);
+    byEntry.set(state.entryId, {
+      preRating: state.preRating,
+      status: state.status,
+      liveRating: state.liveRating,
+    });
   }
 
   const rawParticipants: RawComparisonParticipantInput[] = participantUsers.map((u) => {
@@ -478,8 +482,8 @@ async function hydrateComparisonTable(params: {
       user: toGroupParticipantDTO(u),
       isViewer,
       ratingsVisible,
-      artistStates: ratingsVisible ? (artistStatesByUser.get(u.id) ?? new Map()) : new Map(),
-      entryLiveRatings: ratingsVisible ? (liveRatingsByUser.get(u.id) ?? new Map()) : new Map(),
+      entryStates: ratingsVisible ? (entryStatesByUser.get(u.id) ?? new Map()) : new Map(),
+      artistRatings: ratingsVisible ? (artistRatingsByUser.get(u.id) ?? new Map()) : new Map(),
     };
   });
 

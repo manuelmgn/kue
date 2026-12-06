@@ -1,18 +1,25 @@
 import { normalizeArtistName } from "./artist-matching";
 import type { ArtistStatus, RatingFilter, StatusFilter } from "./schemas";
 
+/** Global, festival-independent artist data shown as reference inside an entry. */
 export interface RateableArtist {
   name: string;
   rating: number | null;
-  status: ArtistStatus;
   notes: string;
 }
 
+/**
+ * A festival performance (`FestivalEntry`) is triaged by its own `preRating`,
+ * `status` and `preNotes`, never by the global artist states.
+ */
 export interface FilterableEntry {
   billingName: string;
   subtitle: string | null;
   day: string | null;
   stage: string | null;
+  preRating: number | null;
+  status: ArtistStatus;
+  preNotes: string;
   artists: ReadonlyArray<RateableArtist>;
 }
 
@@ -29,10 +36,31 @@ export interface ShelfAlbum {
   isPinned: boolean;
 }
 
+export interface DiscographyAlbum extends ShelfAlbum {
+  mbid: string | null;
+  coverPath: string | null;
+  customUrl?: string | null;
+  creditedArtistMbids?: ReadonlyArray<string> | string | null;
+  artistCredit?: string | null;
+}
+
+export interface DiscographyArtist<T extends DiscographyAlbum> {
+  id: string;
+  name: string;
+  mbid?: string | null;
+  albums: ReadonlyArray<T>;
+}
+
+export interface IndividualDiscographyShelf<T extends DiscographyAlbum> {
+  artistId: string;
+  artistName: string;
+  albums: T[];
+}
+
 /**
  * Convenience rules (SPEC 2.2):
- * - assigning a 1..5 rating to a PENDING or LISTENING artist promotes them to RATED;
- * - clearing the rating of a RATED artist moves them back to LISTENING, so "Valorado"
+ * - assigning a 1..5 rating to a PENDING or LISTENING entry promotes it to RATED;
+ * - clearing the rating of a RATED entry moves it back to LISTENING, so "Valorado"
  *   never shows up without a rating. DISCARDED is always kept as-is.
  */
 export function resolveStatusOnRating(
@@ -46,40 +74,6 @@ export function resolveStatusOnRating(
     return "LISTENING";
   }
   return currentStatus;
-}
-
-export function getEffectiveEntryRating(
-  artists: ReadonlyArray<{ rating: number | null; status?: ArtistStatus }>,
-): number | null {
-  let best: number | null = null;
-  for (const artist of artists) {
-    if (artist.status === "DISCARDED") {
-      continue;
-    }
-    if (artist.rating !== null && (best === null || artist.rating > best)) {
-      best = artist.rating;
-    }
-  }
-  return best;
-}
-
-export function getEffectiveEntryStatus(
-  artists: ReadonlyArray<Pick<RateableArtist, "status">>,
-): ArtistStatus {
-  if (artists.length === 0) {
-    return "PENDING";
-  }
-  const allDiscarded = artists.every((artist) => artist.status === "DISCARDED");
-  if (allDiscarded) {
-    return "DISCARDED";
-  }
-  if (artists.some((artist) => artist.status === "RATED")) {
-    return "RATED";
-  }
-  if (artists.some((artist) => artist.status === "LISTENING")) {
-    return "LISTENING";
-  }
-  return "PENDING";
 }
 
 export function matchesRatingFilter(rating: number | null, filter: RatingFilter): boolean {
@@ -109,17 +103,11 @@ export function matchesEntryFilters(
   const ratingFilter = criteria.rating ?? "ALL";
   const rawQuery = criteria.query?.trim() ?? "";
 
-  if (statusFilter !== "ALL") {
-    const matchesAnyStatus =
-      entry.artists.some((artist) => artist.status === statusFilter) ||
-      getEffectiveEntryStatus(entry.artists) === statusFilter;
-    if (!matchesAnyStatus) {
-      return false;
-    }
+  if (statusFilter !== "ALL" && entry.status !== statusFilter) {
+    return false;
   }
 
-  const effectiveRating = getEffectiveEntryRating(entry.artists);
-  if (!matchesRatingFilter(effectiveRating, ratingFilter)) {
+  if (!matchesRatingFilter(entry.preRating, ratingFilter)) {
     return false;
   }
 
@@ -130,6 +118,7 @@ export function matchesEntryFilters(
       entry.subtitle ?? "",
       entry.day ?? "",
       entry.stage ?? "",
+      entry.preNotes,
       ...entry.artists.flatMap((artist) => [artist.name, artist.notes]),
     ]
       .map(normalizeArtistName)
@@ -155,4 +144,109 @@ export function sortAlbumsForShelf<T extends ShelfAlbum>(albums: ReadonlyArray<T
     }
     return a.title.localeCompare(b.title, "es");
   });
+}
+
+function parseCreditedMbids(raw: DiscographyAlbum["creditedArtistMbids"]): string[] {
+  if (!raw) {
+    return [];
+  }
+  if (typeof raw !== "string") {
+    return raw.filter((value): value is string => typeof value === "string");
+  }
+  try {
+    const decoded: unknown = JSON.parse(raw);
+    if (!Array.isArray(decoded)) {
+      return [];
+    }
+    return decoded.filter((value): value is string => typeof value === "string");
+  } catch {
+    return [];
+  }
+}
+
+function albumIdentity(album: DiscographyAlbum): string {
+  return album.mbid ? `mbid:${album.mbid}` : `id:${album.id}`;
+}
+
+function mergeJointAlbum<T extends DiscographyAlbum>(current: T, incoming: T): T {
+  return {
+    ...current,
+    coverPath: current.coverPath ?? incoming.coverPath,
+    customUrl: current.customUrl ?? incoming.customUrl,
+    isPinned: current.isPinned || incoming.isPinned,
+  };
+}
+
+/**
+ * Splits the discographies of every artist participating in a performance into:
+ * - `jointAlbums`: releases credited to two or more of those artists (by shared MBID,
+ *   shared `creditedArtistMbids`, or matching names inside `artistCredit`), deduplicated;
+ * - `individualShelves`: each artist's remaining releases, excluding joint albums.
+ */
+export function partitionEntryDiscography<T extends DiscographyAlbum>(
+  artists: ReadonlyArray<DiscographyArtist<T>>,
+): {
+  jointAlbums: T[];
+  individualShelves: Array<IndividualDiscographyShelf<T>>;
+} {
+  const mbidOwners = new Map<string, Set<string>>();
+  for (const artist of artists) {
+    for (const album of artist.albums) {
+      if (!album.mbid) continue;
+      const owners = mbidOwners.get(album.mbid) ?? new Set<string>();
+      owners.add(artist.id);
+      mbidOwners.set(album.mbid, owners);
+    }
+  }
+
+  const normalizedArtistNames = artists.map((artist) => ({
+    id: artist.id,
+    normalized: normalizeArtistName(artist.name),
+    mbid: artist.mbid ?? null,
+  }));
+
+  const jointByKey = new Map<string, T>();
+  const jointKeys = new Set<string>();
+
+  for (const artist of artists) {
+    for (const album of artist.albums) {
+      const credited = parseCreditedMbids(album.creditedArtistMbids);
+      const matchedArtistIds = new Set<string>();
+
+      for (const candidate of normalizedArtistNames) {
+        const mbidMatch = candidate.mbid !== null && credited.includes(candidate.mbid);
+        const nameMatch =
+          candidate.normalized.length > 0 &&
+          album.artistCredit !== null &&
+          album.artistCredit !== undefined &&
+          normalizeArtistName(album.artistCredit).includes(candidate.normalized);
+        if (mbidMatch || nameMatch) {
+          matchedArtistIds.add(candidate.id);
+        }
+      }
+
+      const sharedMbid = album.mbid !== null && (mbidOwners.get(album.mbid)?.size ?? 0) > 1;
+
+      if (!sharedMbid && matchedArtistIds.size < 2) {
+        continue;
+      }
+
+      const key = albumIdentity(album);
+      jointKeys.add(key);
+      const existing = jointByKey.get(key);
+      jointByKey.set(key, existing ? mergeJointAlbum(existing, album) : album);
+    }
+  }
+
+  const jointAlbums = sortAlbumsForShelf(Array.from(jointByKey.values()));
+
+  const individualShelves = artists.map((artist) => ({
+    artistId: artist.id,
+    artistName: artist.name,
+    albums: sortAlbumsForShelf(
+      artist.albums.filter((album) => !jointKeys.has(albumIdentity(album))),
+    ),
+  }));
+
+  return { jointAlbums, individualShelves };
 }

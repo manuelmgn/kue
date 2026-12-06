@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import { PrismaClient } from "@/generated/prisma/client";
 import { SlidingWindowRateLimiter } from "@/server/auth/rate-limit";
-import { updateArtistRating, updateArtistStatus } from "@/server/services/artists";
+import { updateEntryPreRating, updateEntryStatus } from "@/server/services/entries";
 import {
   addEditionToUserFestivals,
   createFestival,
@@ -191,17 +191,13 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
       throw new Error("Expected seeded entries to exist");
     }
 
-    const kaliArtistId = kaliEntry.artists[0]?.artist.id ?? "";
-    const timArtistId = timEntry.artists[0]?.artist.id ?? "";
-    const fillerArtistId = fillerEntry.artists[0]?.artist.id ?? "";
-
-    // 1. Low initial ratings -> average < 3.2 -> NOT_RECOMMENDED
+    // 1. Low initial entry pre-ratings -> average < 3.2 -> NOT_RECOMMENDED
     // Scores: Alice (3, 3, 2) + Bob (3, 2) = 13 / 5 = 2.60 < 3.2
-    await updateArtistRating(alice.id, { artistId: kaliArtistId, rating: 3 }, db);
-    await updateArtistRating(alice.id, { artistId: timArtistId, rating: 3 }, db);
-    await updateArtistRating(alice.id, { artistId: fillerArtistId, rating: 2 }, db);
-    await updateArtistRating(bob.id, { artistId: kaliArtistId, rating: 3 }, db);
-    await updateArtistRating(bob.id, { artistId: fillerArtistId, rating: 2 }, db);
+    await updateEntryPreRating(alice.id, { entryId: kaliEntry.id, preRating: 3 }, db);
+    await updateEntryPreRating(alice.id, { entryId: timEntry.id, preRating: 3 }, db);
+    await updateEntryPreRating(alice.id, { entryId: fillerEntry.id, preRating: 2 }, db);
+    await updateEntryPreRating(bob.id, { entryId: kaliEntry.id, preRating: 3 }, db);
+    await updateEntryPreRating(bob.id, { entryId: fillerEntry.id, preRating: 2 }, db);
 
     const initialComp = await getFestivalComparison(alice.id, { editionId: edition.id }, db);
     expect(initialComp.participants).toHaveLength(3);
@@ -219,13 +215,13 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
     // Bob: Kali=5, Tim=4, Filler=DISCARDED (sum 9; discarded excluded!)
     // Clara: Kali=4, Tim=3 (sum 7)
     // Total: (11 + 9 + 7) / 7 = 27 / 7 = 3.86 >= 3.2 -> RECOMMENDED!
-    await updateArtistRating(alice.id, { artistId: kaliArtistId, rating: 5 }, db);
-    await updateArtistRating(alice.id, { artistId: timArtistId, rating: 4 }, db);
-    await updateArtistRating(bob.id, { artistId: kaliArtistId, rating: 5 }, db);
-    await updateArtistRating(bob.id, { artistId: timArtistId, rating: 4 }, db);
-    await updateArtistStatus(bob.id, { artistId: fillerArtistId, status: "DISCARDED" }, db);
-    await updateArtistRating(clara.id, { artistId: kaliArtistId, rating: 4 }, db);
-    await updateArtistRating(clara.id, { artistId: timArtistId, rating: 3 }, db);
+    await updateEntryPreRating(alice.id, { entryId: kaliEntry.id, preRating: 5 }, db);
+    await updateEntryPreRating(alice.id, { entryId: timEntry.id, preRating: 4 }, db);
+    await updateEntryPreRating(bob.id, { entryId: kaliEntry.id, preRating: 5 }, db);
+    await updateEntryPreRating(bob.id, { entryId: timEntry.id, preRating: 4 }, db);
+    await updateEntryStatus(bob.id, { entryId: fillerEntry.id, status: "DISCARDED" }, db);
+    await updateEntryPreRating(clara.id, { entryId: kaliEntry.id, preRating: 4 }, db);
+    await updateEntryPreRating(clara.id, { entryId: timEntry.id, preRating: 3 }, db);
 
     const savedComparison = await createFestivalComparison(
       alice.id,
@@ -387,12 +383,11 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
       where: { editionId: edition.id },
       include: { artists: true },
     });
-    const artistId = entry.artists[0]?.artistId ?? "";
 
-    // Alice rates 2, Bob rates 5, Charlie rates 5
-    await updateArtistRating(alice.id, { artistId, rating: 2 }, db);
-    await updateArtistRating(bob.id, { artistId, rating: 5 }, db);
-    await updateArtistRating(charlie.id, { artistId, rating: 5 }, db);
+    // Alice rates the performance 2, Bob 5, Charlie 5
+    await updateEntryPreRating(alice.id, { entryId: entry.id, preRating: 2 }, db);
+    await updateEntryPreRating(bob.id, { entryId: entry.id, preRating: 5 }, db);
+    await updateEntryPreRating(charlie.id, { entryId: entry.id, preRating: 5 }, db);
 
     const agenda = await createJointAgenda(
       alice.id,

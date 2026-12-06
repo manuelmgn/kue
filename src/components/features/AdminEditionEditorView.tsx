@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { adminUpdateEditionAction } from "@/actions/admin-actions";
-import { deleteEntryAction, updateEntryScheduleAction } from "@/actions/entry-actions";
+import {
+  adminUpdateEntryArtistsAction,
+  deleteEntryAction,
+  updateEntryScheduleAction,
+} from "@/actions/entry-actions";
 import { importLineupAction } from "@/actions/import-actions";
 import { FestivalAutoSyncPanel } from "@/components/features/FestivalAutoSyncPanel";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
@@ -63,6 +67,7 @@ export function AdminEditionEditorView({
   const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
+  const savedNoticeKey = `kue:edition-saved:${edition.id}`;
 
   const [activeTab, setActiveTab] = useState<EditionTab>("details");
 
@@ -80,6 +85,17 @@ export function AdminEditionEditorView({
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
+  // Keep the success notice visible after the year change remounts this view on a new URL.
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (window.sessionStorage.getItem(savedNoticeKey) === "1") {
+      window.sessionStorage.removeItem(savedNoticeKey);
+      setDetailsSaved(true);
+    }
+  }, [savedNoticeKey]);
+
   // 2. Artists management state (inline schedule edit + removal)
   const [entries, setEntries] = useState<LineupEntryDTO[]>(initialEntries);
   const [artistQuery, setArtistQuery] = useState("");
@@ -89,6 +105,9 @@ export function AdminEditionEditorView({
   const [entryDayDraft, setEntryDayDraft] = useState("");
   const [entryStageDraft, setEntryStageDraft] = useState("");
   const [entrySetTimeDraft, setEntrySetTimeDraft] = useState("");
+  const [entryBillingNameDraft, setEntryBillingNameDraft] = useState("");
+  const [entrySubtitleDraft, setEntrySubtitleDraft] = useState("");
+  const [entryArtistsCsvDraft, setEntryArtistsCsvDraft] = useState("");
   const [savingEntryId, setSavingEntryId] = useState<string | null>(null);
   const [scheduleSavedNotice, setScheduleSavedNotice] = useState<string | null>(null);
 
@@ -172,6 +191,9 @@ export function AdminEditionEditorView({
 
       setDetailsSaved(true);
       if (res.data.year !== edition.year || res.data.brandSlug !== edition.brandSlug) {
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem(savedNoticeKey, "1");
+        }
         router.replace(
           adminEditionEditPath({ brandSlug: res.data.brandSlug, year: res.data.year }),
         );
@@ -216,6 +238,17 @@ export function AdminEditionEditorView({
     setEntryDayDraft(entry.day ?? "");
     setEntryStageDraft(entry.stage ?? "");
     setEntrySetTimeDraft(entry.setTime ?? "");
+    setEntryBillingNameDraft(entry.billingName);
+    setEntrySubtitleDraft(entry.subtitle ?? "");
+    setEntryArtistsCsvDraft(entry.artists.map((artist) => artist.name).join(", "));
+  };
+
+  const handleReparseEntryArtists = () => {
+    const parsed = parseRawLineup(entryBillingNameDraft.trim() || entrySubtitleDraft.trim());
+    const first = parsed[0];
+    if (first && first.artistNames.length > 0) {
+      setEntryArtistsCsvDraft(first.artistNames.join(", "));
+    }
   };
 
   const handleSaveEntrySchedule = async (
@@ -225,6 +258,14 @@ export function AdminEditionEditorView({
     event.preventDefault();
     setRemoveError(null);
     setScheduleSavedNotice(null);
+    const artistNames = entryArtistsCsvDraft
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (artistNames.length === 0) {
+      setRemoveError(dict.manage.linkedArtists);
+      return;
+    }
     setSavingEntryId(entry.id);
     try {
       const res = await updateEntryScheduleAction({
@@ -237,17 +278,49 @@ export function AdminEditionEditorView({
         setRemoveError(res.error);
         return;
       }
+      const artistsRes = await adminUpdateEntryArtistsAction({
+        entryId: entry.id,
+        billingName: entryBillingNameDraft.trim() || entry.billingName,
+        subtitle: entrySubtitleDraft.trim() || null,
+        artistNames,
+      });
+      if (!artistsRes.ok) {
+        setRemoveError(artistsRes.error);
+        return;
+      }
       setEntries((prev) =>
-        prev.map((item) =>
-          item.id === entry.id
-            ? {
-                ...item,
-                day: res.data.day,
-                stage: res.data.stage,
-                setTime: res.data.setTime,
-              }
-            : item,
-        ),
+        prev.map((item) => {
+          if (item.id !== entry.id) {
+            return item;
+          }
+          const existingByName = new Map(
+            item.artists.map((artist) => [artist.name.trim().toLowerCase(), artist]),
+          );
+          const nextArtists = artistNames.map((name, index) => {
+            const matched = existingByName.get(name.trim().toLowerCase());
+            if (matched) {
+              return { ...matched, name };
+            }
+            return {
+              id: artistsRes.data.artistIds[index] ?? `${entry.id}-artist-${index}`,
+              name,
+              country: null,
+              imagePath: null,
+              rating: null,
+              notes: "",
+              syncStatus: "PENDING" as const,
+            };
+          });
+          return {
+            ...item,
+            billingName: entryBillingNameDraft.trim() || entry.billingName,
+            subtitle: entrySubtitleDraft.trim() || null,
+            day: res.data.day,
+            stage: res.data.stage,
+            setTime: res.data.setTime,
+            artists: nextArtists,
+          };
+        }),
       );
       setEditingEntryId(null);
       setScheduleSavedNotice(dict.drawer.setSaved);
@@ -683,6 +756,11 @@ export function AdminEditionEditorView({
                             {entry.subtitle}
                           </div>
                         ) : null}
+                        {entry.artists.length > 0 ? (
+                          <div className="truncate font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+                            {entry.artists.map((artist) => artist.name).join(" · ")}
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -710,7 +788,68 @@ export function AdminEditionEditorView({
                         onSubmit={(event) => void handleSaveEntrySchedule(event, entry)}
                         className="mt-3 border border-line-strong bg-surface p-3.5"
                       >
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-entry-billing-${entry.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.manage.entryBillingName}
+                            </label>
+                            <input
+                              id={`${formId}-entry-billing-${entry.id}`}
+                              type="text"
+                              maxLength={240}
+                              value={entryBillingNameDraft}
+                              onChange={(event) => setEntryBillingNameDraft(event.target.value)}
+                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor={`${formId}-entry-subtitle-${entry.id}`}
+                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                            >
+                              {dict.manage.entrySubtitle}
+                            </label>
+                            <input
+                              id={`${formId}-entry-subtitle-${entry.id}`}
+                              type="text"
+                              maxLength={240}
+                              value={entrySubtitleDraft}
+                              onChange={(event) => setEntrySubtitleDraft(event.target.value)}
+                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink focus:border-ink focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-col gap-1">
+                          <label
+                            htmlFor={`${formId}-entry-artists-${entry.id}`}
+                            className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                          >
+                            {dict.manage.linkedArtists}
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              id={`${formId}-entry-artists-${entry.id}`}
+                              type="text"
+                              value={entryArtistsCsvDraft}
+                              onChange={(event) => setEntryArtistsCsvDraft(event.target.value)}
+                              placeholder={dict.manage.linkedArtistsPlaceholder}
+                              className="min-w-[180px] flex-1 border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                            />
+                            <HairlineButton
+                              type="button"
+                              size="sm"
+                              onClick={handleReparseEntryArtists}
+                            >
+                              {dict.manage.reparseArtists}
+                            </HairlineButton>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <div className="flex flex-col gap-1">
                             <label
                               htmlFor={`${formId}-entry-day-${entry.id}`}

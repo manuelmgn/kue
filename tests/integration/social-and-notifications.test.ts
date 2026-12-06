@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
 import { SlidingWindowRateLimiter } from "@/server/auth/rate-limit";
 import { getArtistDetail, updateArtistNotes, updateArtistRating } from "@/server/services/artists";
-import { updateEntrySchedule } from "@/server/services/entries";
+import { updateEntryPreRating, updateEntrySchedule } from "@/server/services/entries";
 import {
   addEditionToUserFestivals,
   createFestival,
@@ -294,6 +294,7 @@ describe("integration: user profiles, friendships, privacy matrix, and notificat
       { artistId: timArtistId, notes: "Apunte privado sin puntuación todavía" },
       db,
     );
+    await updateEntryPreRating(alice.id, { entryId: kaliEntry?.id ?? "", preRating: 5 }, db);
     await updateEntrySchedule(
       alice.id,
       {
@@ -309,7 +310,7 @@ describe("integration: user profiles, friendships, privacy matrix, and notificat
     const viewAllOpen = await getUserProfileByUsername(bob.id, "alice", db);
     expect(viewAllOpen?.sharedFestivals).toHaveLength(1);
     expect(viewAllOpen?.festivals).toHaveLength(1);
-    expect(viewAllOpen?.posts).toHaveLength(3);
+    expect(viewAllOpen?.posts).toHaveLength(4);
     expect(viewAllOpen?.posts.some((p) => p.artist?.id === timArtistId)).toBe(false);
     const aliceArtistPost = viewAllOpen?.posts.find(
       (p) => p.kind === "ARTIST_REVIEW" && p.artist?.id === kaliArtistId,
@@ -382,7 +383,7 @@ describe("integration: user profiles, friendships, privacy matrix, and notificat
     // Self still sees her own festivals and numeric-rating/festival posts (note-only items stay private)
     const aliceSelfView = await getUserProfileByUsername(alice.id, "alice", db);
     expect(aliceSelfView?.festivals).toHaveLength(1);
-    expect(aliceSelfView?.posts).toHaveLength(3);
+    expect(aliceSelfView?.posts).toHaveLength(4);
   });
 
   it("delivers and coalesces festival update and friend-coincidence notifications", async () => {

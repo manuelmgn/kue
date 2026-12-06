@@ -80,9 +80,11 @@ describe("server/clients (MSW)", () => {
   });
 
   it("maps MusicBrainz release-groups and filters compilations when enough studio albums exist", async () => {
+    let requestedInc: string | null = null;
     server.use(
-      http.get("https://musicbrainz.org/ws/2/release-group", () =>
-        HttpResponse.json({
+      http.get("https://musicbrainz.org/ws/2/release-group", ({ request }) => {
+        requestedInc = new URL(request.url).searchParams.get("inc");
+        return HttpResponse.json({
           "release-groups": [
             {
               id: "rg-1",
@@ -90,6 +92,9 @@ describe("server/clients (MSW)", () => {
               "primary-type": "Album",
               "secondary-types": [],
               "first-release-date": "2023-04-07",
+              "artist-credit": [
+                { name: "Tim Hecker", artist: { id: "mbid-tim", name: "Tim Hecker" } },
+              ],
             },
             {
               id: "rg-2",
@@ -104,6 +109,10 @@ describe("server/clients (MSW)", () => {
               "primary-type": "Album",
               "secondary-types": ["Live"],
               "first-release-date": "2021-01-01",
+              "artist-credit": [
+                { name: "Tim Hecker", joinphrase: " & ", artist: { id: "mbid-tim" } },
+                { name: "Vincent de Belleval", artist: { id: "mbid-vincent" } },
+              ],
             },
             {
               id: "rg-4",
@@ -113,11 +122,12 @@ describe("server/clients (MSW)", () => {
               "first-release-date": "2024-01-01",
             },
           ],
-        }),
-      ),
+        });
+      }),
     );
 
     const releases = await fetchMusicBrainzReleaseGroups("mbid-1");
+    expect(requestedInc).toBe("artist-credits");
     expect(
       releases.map((r) => ({ title: r.title, type: r.releaseType, year: r.releaseYear })),
     ).toEqual([
@@ -125,6 +135,18 @@ describe("server/clients (MSW)", () => {
       { title: "Live in Hague", type: "LIVE", year: 2021 },
       { title: "Virgins", type: "ALBUM", year: 2013 },
     ]);
+
+    const noHighs = releases.find((release) => release.mbid === "rg-1");
+    expect(noHighs?.artistCredit).toBe("Tim Hecker");
+    expect(noHighs?.creditedArtistMbids).toEqual(["mbid-tim"]);
+
+    const vitgins = releases.find((release) => release.mbid === "rg-2");
+    expect(vitgins?.artistCredit).toBeNull();
+    expect(vitgins?.creditedArtistMbids).toEqual([]);
+
+    const live = releases.find((release) => release.mbid === "rg-3");
+    expect(live?.artistCredit).toBe("Tim Hecker & Vincent de Belleval");
+    expect(live?.creditedArtistMbids).toEqual(["mbid-tim", "mbid-vincent"]);
   });
 
   it("fetches artist photo and album cover from Deezer and handles empty results", async () => {

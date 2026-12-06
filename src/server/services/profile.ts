@@ -265,7 +265,6 @@ async function collectPostsForAuthors(
           where: {
             userId: { in: artistReviewAuthorIds },
             rating: { not: null },
-            status: { not: "DISCARDED" },
           },
           orderBy: [{ ratedAt: "desc" }, { updatedAt: "desc" }],
           take: limit * 2,
@@ -323,11 +322,22 @@ async function collectPostsForAuthors(
       ? db.userEntryState.findMany({
           where: {
             userId: { in: liveReviewAuthorIds },
-            liveRating: { not: null },
+            OR: [
+              { preRating: { not: null }, status: { not: "DISCARDED" } },
+              { liveRating: { not: null } },
+            ],
           },
           orderBy: [{ updatedAt: "desc" }],
           take: limit * 2,
-          include: {
+          select: {
+            userId: true,
+            entryId: true,
+            preRating: true,
+            preRatedAt: true,
+            status: true,
+            liveRating: true,
+            liveRatedAt: true,
+            updatedAt: true,
             entry: {
               select: {
                 id: true,
@@ -375,31 +385,6 @@ async function collectPostsForAuthors(
       : Promise.resolve([]),
   ]);
 
-  // Fetch pre-concert studio ratings for live reviews so the feed can show pre → post evolution
-  const liveArtistIds = Array.from(
-    new Set(
-      entryStates
-        .map((s) => s.entry.artists[0]?.artist.id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-  const preRatingByUserArtist = new Map<string, number>();
-  if (liveArtistIds.length > 0 && liveReviewAuthorIds.length > 0) {
-    const preStates = await db.userArtistState.findMany({
-      where: {
-        userId: { in: liveReviewAuthorIds },
-        artistId: { in: liveArtistIds },
-        rating: { not: null },
-      },
-      select: { userId: true, artistId: true, rating: true },
-    });
-    for (const ps of preStates) {
-      if (ps.rating !== null) {
-        preRatingByUserArtist.set(`${ps.userId}:${ps.artistId}`, ps.rating);
-      }
-    }
-  }
-
   const followedEditionsByUser = new Map<string, Set<string>>();
   for (const m of authorMemberships) {
     let set = followedEditionsByUser.get(m.userId);
@@ -443,7 +428,6 @@ async function collectPostsForAuthors(
         id: state.artist.id,
         name: state.artist.name,
         imagePath: state.artist.imagePath,
-        ...(canSeeRatings ? { status: state.status } : {}),
       },
       festival: linkedEdition
         ? {
@@ -466,57 +450,68 @@ async function collectPostsForAuthors(
     if (!author) continue;
     const isSelf = author.id === viewerId;
     const canSeeRatings = isSelf || author.ratingsVisibility === "FRIENDS";
-
-    const visibleRating = canSeeRatings ? state.liveRating : null;
-    if (visibleRating === null) {
-      continue;
-    }
-
     const canSeeFestivals = isSelf || author.festivalsVisibility === "FRIENDS";
+
     const firstArtist = state.entry.artists[0]?.artist ?? null;
     const ed = state.entry.edition;
-    const preRating =
-      firstArtist && canSeeRatings
-        ? (preRatingByUserArtist.get(`${state.userId}:${firstArtist.id}`) ?? null)
-        : null;
+    const authorDTO = {
+      id: author.id,
+      username: author.username,
+      displayName: author.displayName,
+      avatarPath: author.avatarPath,
+    };
+    const artistDTO = firstArtist
+      ? {
+          id: firstArtist.id,
+          name: firstArtist.name,
+          imagePath: firstArtist.imagePath,
+        }
+      : null;
+    const festivalDTO = canSeeFestivals
+      ? {
+          id: ed.id,
+          slug: ed.slug,
+          brandSlug: ed.festival.slug,
+          name: ed.festival.name,
+          year: ed.year,
+          location: ed.location,
+        }
+      : null;
+    const entryDTO = {
+      id: state.entry.id,
+      billingName: state.entry.billingName,
+      day: canSeeFestivals ? state.entry.day : null,
+      stage: canSeeFestivals ? state.entry.stage : null,
+    };
 
-    posts.push({
-      id: `live:${state.userId}:${state.entryId}`,
-      kind: "LIVE_REVIEW",
-      createdAt: state.updatedAt.toISOString(),
-      author: {
-        id: author.id,
-        username: author.username,
-        displayName: author.displayName,
-        avatarPath: author.avatarPath,
-      },
-      artist: firstArtist
-        ? {
-            id: firstArtist.id,
-            name: firstArtist.name,
-            imagePath: firstArtist.imagePath,
-          }
-        : null,
-      festival: canSeeFestivals
-        ? {
-            id: ed.id,
-            slug: ed.slug,
-            brandSlug: ed.festival.slug,
-            name: ed.festival.name,
-            year: ed.year,
-            location: ed.location,
-          }
-        : null,
-      entry: {
-        id: state.entry.id,
-        billingName: state.entry.billingName,
-        day: canSeeFestivals ? state.entry.day : null,
-        stage: canSeeFestivals ? state.entry.stage : null,
-      },
-      rating: visibleRating,
-      preRating,
-      notes: null,
-    });
+    if (canSeeRatings && state.preRating !== null && state.status !== "DISCARDED") {
+      posts.push({
+        id: `pre:${state.userId}:${state.entryId}`,
+        kind: "ENTRY_PRE_REVIEW",
+        createdAt: (state.preRatedAt ?? state.updatedAt).toISOString(),
+        author: authorDTO,
+        artist: artistDTO,
+        festival: festivalDTO,
+        entry: entryDTO,
+        rating: state.preRating,
+        notes: null,
+      });
+    }
+
+    if (canSeeRatings && state.liveRating !== null) {
+      posts.push({
+        id: `live:${state.userId}:${state.entryId}`,
+        kind: "LIVE_REVIEW",
+        createdAt: (state.liveRatedAt ?? state.updatedAt).toISOString(),
+        author: authorDTO,
+        artist: artistDTO,
+        festival: festivalDTO,
+        entry: entryDTO,
+        rating: state.liveRating,
+        preRating: state.preRating,
+        notes: null,
+      });
+    }
   }
 
   for (const follow of editionFollows) {
@@ -789,12 +784,10 @@ export async function getSocialInsights(
     db.festivalEntry.findMany({
       where: { editionId: { in: targetEditionIds } },
       select: {
+        id: true,
         editionId: true,
-        artists: {
-          select: {
-            artist: { select: { id: true, name: true } },
-          },
-        },
+        billingName: true,
+        artists: { select: { artistId: true } },
       },
     }),
   ]);
@@ -807,52 +800,38 @@ export async function getSocialInsights(
   }
 
   const friendById = new Map(friends.map((f) => [f.id, f]));
+  const editionById = new Map(
+    targetMemberships.map((membership) => [membership.editionId, membership.edition]),
+  );
+  const entryById = new Map(targetEntries.map((entry) => [entry.id, entry]));
+  const targetEntryIds = targetEntries.map((entry) => entry.id);
 
-  // Collect all artist IDs across target editions
-  const artistEditionMap = new Map<
-    string,
-    { artistName: string; edition: (typeof targetMemberships)[number]["edition"] }
-  >();
-  for (const m of targetMemberships) {
-    for (const entry of entriesByEdition.get(m.editionId) ?? []) {
-      for (const link of entry.artists) {
-        if (!artistEditionMap.has(link.artist.id)) {
-          artistEditionMap.set(link.artist.id, {
-            artistName: link.artist.name,
-            edition: m.edition,
-          });
-        }
-      }
-    }
-  }
-
-  const allArtistIds = Array.from(artistEditionMap.keys());
   const ratingFriendlyIds = friends
     .filter((f) => f.ratingsVisibility === "FRIENDS")
     .map((f) => f.id);
 
-  const [myArtistStates, friendRatings] = await Promise.all([
-    allArtistIds.length > 0
-      ? db.userArtistState.findMany({
-          where: { userId: viewerId, artistId: { in: allArtistIds } },
-          select: { artistId: true, rating: true, status: true },
+  const [myEntryStates, friendEntryStates] = await Promise.all([
+    targetEntryIds.length > 0
+      ? db.userEntryState.findMany({
+          where: { userId: viewerId, entryId: { in: targetEntryIds } },
+          select: { entryId: true, preRating: true, status: true },
         })
       : Promise.resolve([]),
-    allArtistIds.length > 0 && ratingFriendlyIds.length > 0
-      ? db.userArtistState.findMany({
+    targetEntryIds.length > 0 && ratingFriendlyIds.length > 0
+      ? db.userEntryState.findMany({
           where: {
             userId: { in: ratingFriendlyIds },
-            artistId: { in: allArtistIds },
-            rating: { not: null },
+            entryId: { in: targetEntryIds },
+            preRating: { not: null },
             status: { not: "DISCARDED" },
           },
-          select: { userId: true, artistId: true, rating: true },
+          select: { userId: true, entryId: true, preRating: true },
         })
       : Promise.resolve([]),
   ]);
-  const myStateByArtist = new Map(myArtistStates.map((s) => [s.artistId, s]));
+  const myStateByEntry = new Map(myEntryStates.map((s) => [s.entryId, s]));
 
-  // 1. Shared Festivals
+  // 1. Shared Festivals (average of performance pre-ratings in each shared edition)
   const sharedFestivals: SharedFestivalMatchDTO[] = [];
   for (const m of targetMemberships) {
     const ed = m.edition;
@@ -863,24 +842,23 @@ export async function getSocialInsights(
 
     if (sharedFriendIds.length === 0) continue;
 
-    const edArtistIds = new Set<string>();
-    for (const entry of entriesByEdition.get(ed.id) ?? []) {
-      for (const link of entry.artists) {
-        edArtistIds.add(link.artist.id);
-      }
-    }
-
+    const editionEntryIds = new Set((entriesByEdition.get(ed.id) ?? []).map((e) => e.id));
     const participantIds = new Set([viewerId, ...sharedFriendIds]);
     const scores: number[] = [];
-    for (const aId of edArtistIds) {
-      const myState = myStateByArtist.get(aId);
-      if (myState && myState.rating != null && myState.status !== "DISCARDED") {
-        scores.push(myState.rating);
+
+    for (const entryId of editionEntryIds) {
+      const myState = myStateByEntry.get(entryId);
+      if (myState && myState.preRating !== null && myState.status !== "DISCARDED") {
+        scores.push(myState.preRating);
       }
     }
-    for (const fr of friendRatings) {
-      if (fr.rating !== null && participantIds.has(fr.userId) && edArtistIds.has(fr.artistId)) {
-        scores.push(fr.rating);
+    for (const fr of friendEntryStates) {
+      if (
+        fr.preRating !== null &&
+        participantIds.has(fr.userId) &&
+        editionEntryIds.has(fr.entryId)
+      ) {
+        scores.push(fr.preRating);
       }
     }
 
@@ -903,40 +881,48 @@ export async function getSocialInsights(
     });
   }
 
-  // 2. Radar Picks (artists rated >= 4 by friends that current user still hasn't rated or discarded)
-  const backersByArtist = new Map<string, Array<{ username: string; rating: number }>>();
-  for (const fr of friendRatings) {
-    if (fr.rating === null || fr.rating < 4) continue;
+  // 2. Radar Picks (performances friends want to see that the viewer still has PENDING/LISTENING)
+  const backersByEntry = new Map<string, Array<{ username: string; rating: number }>>();
+  for (const fr of friendEntryStates) {
+    if (fr.preRating === null || fr.preRating < 4) continue;
     const friend = friendById.get(fr.userId);
     if (!friend) continue;
-    const myState = myStateByArtist.get(fr.artistId);
-    if (myState && (myState.rating !== null || myState.status === "DISCARDED")) {
+    const myState = myStateByEntry.get(fr.entryId);
+    if (
+      myState &&
+      (myState.preRating !== null || myState.status === "RATED" || myState.status === "DISCARDED")
+    ) {
       continue;
     }
-    const list = backersByArtist.get(fr.artistId) ?? [];
-    list.push({ username: friend.username, rating: fr.rating });
-    backersByArtist.set(fr.artistId, list);
+    const list = backersByEntry.get(fr.entryId) ?? [];
+    list.push({ username: friend.username, rating: fr.preRating });
+    backersByEntry.set(fr.entryId, list);
   }
 
-  const radarPicks: FriendRadarPickDTO[] = Array.from(backersByArtist.entries())
-    .map(([artistId, backers]) => {
-      const meta = artistEditionMap.get(artistId);
-      if (!meta) return null;
-      const myState = myStateByArtist.get(artistId);
+  const radarPicks: FriendRadarPickDTO[] = Array.from(backersByEntry.entries())
+    .map(([entryId, backers]) => {
+      const entry = entryById.get(entryId);
+      if (!entry) return null;
+      const edition = editionById.get(entry.editionId);
+      if (!edition) return null;
+      const myState = myStateByEntry.get(entryId);
       return {
-        artistId,
-        artistName: meta.artistName,
-        editionId: meta.edition.id,
-        festivalSlug: meta.edition.slug,
-        festivalBrandSlug: meta.edition.festival.slug,
-        festivalName: meta.edition.festival.name,
-        festivalYear: meta.edition.year,
+        entryId,
+        billingName: entry.billingName,
+        isCollaboration: entry.artists.length > 1,
+        editionId: edition.id,
+        festivalSlug: edition.slug,
+        festivalBrandSlug: edition.festival.slug,
+        festivalName: edition.festival.name,
+        festivalYear: edition.year,
         yourStatus: myState?.status ?? ("PENDING" as const),
         backers: backers.sort((a, b) => b.rating - a.rating),
       };
     })
     .filter((p): p is FriendRadarPickDTO => p !== null)
-    .sort((a, b) => b.backers.length - a.backers.length || a.artistName.localeCompare(b.artistName))
+    .sort(
+      (a, b) => b.backers.length - a.backers.length || a.billingName.localeCompare(b.billingName),
+    )
     .slice(0, 8);
 
   return { sharedFestivals, radarPicks, myEditionIds };

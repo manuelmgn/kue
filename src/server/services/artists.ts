@@ -1,7 +1,7 @@
 import type { FriendArtistReviewDTO, GlobalArtistSearchItemDTO } from "@/components/features/types";
 import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
-import { resolveStatusOnRating, sortAlbumsForShelf } from "@/domain/rating";
+import { sortAlbumsForShelf } from "@/domain/rating";
 import {
   type DisambiguateArtistInput,
   disambiguateArtistSchema,
@@ -9,12 +9,10 @@ import {
   type UpdateAlbumPinInput,
   type UpdateArtistNotesInput,
   type UpdateArtistRatingInput,
-  type UpdateArtistStatusInput,
   updateAlbumCustomUrlSchema,
   updateAlbumPinSchema,
   updateArtistNotesSchema,
   updateArtistRatingSchema,
-  updateArtistStatusSchema,
 } from "@/domain/schemas";
 import type {
   ArtistStatus,
@@ -33,7 +31,7 @@ import {
   userLineupCacheTag,
 } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
-import { deleteMediaFile } from "@/server/media-storage";
+import { deleteMediaFile, processAndSaveArtistPhoto } from "@/server/media-storage";
 import { getAcceptedFriendIds } from "@/server/services/friends";
 import { getSyncQueue, type SyncQueue } from "@/server/sync/queue";
 
@@ -61,8 +59,11 @@ interface ArtistDetailEntryRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  pre_rating: number | null;
+  entry_status: ArtistStatus | null;
   live_rating: number | null;
   live_notes: string | null;
+  artists_count: number | null;
   in_my_festivals: string | null;
 }
 
@@ -74,7 +75,6 @@ export interface ArtistDetailResult {
   bio: string | null;
   imagePath: string | null;
   rating: number | null;
-  status: ArtistStatus;
   notes: string;
   syncStatus: SyncStatus;
   syncError: string | null;
@@ -99,6 +99,9 @@ export interface ArtistDetailResult {
     day: string | null;
     stage: string | null;
     setTime: string | null;
+    preRating: number | null;
+    status: ArtistStatus;
+    isCollaboration: boolean;
     liveRating: number | null;
     liveNotes: string;
     isInMyFestivals: boolean;
@@ -112,7 +115,7 @@ export async function getArtistDetail(
   db: PrismaClient = getDb(),
 ): Promise<ArtistDetailResult | null> {
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
-  const cacheKey = `user:${userId}:artist:${artistId}:v1`;
+  const cacheKey = `user:${userId}:artist:${artistId}:v2`;
   if (canUseRuntimeCache) {
     const cached = await runtimeCacheGet<ArtistDetailResult>(cacheKey);
     if (cached) {
@@ -137,7 +140,7 @@ export async function getArtistDetail(
     }),
     db.userArtistState.findUnique({
       where: { userId_artistId: { userId, artistId } },
-      select: { rating: true, status: true, notes: true },
+      select: { rating: true, notes: true },
     }),
     db.$queryRaw<ArtistDetailAlbumRow[]>`
       SELECT
@@ -166,8 +169,14 @@ export async function getArtistDetail(
         e."day" AS day,
         e."stage" AS stage,
         e."setTime" AS set_time,
+        ues."preRating" AS pre_rating,
+        ues."status" AS entry_status,
         ues."liveRating" AS live_rating,
         ues."liveNotes" AS live_notes,
+        (
+          SELECT COUNT(*) FROM "FestivalEntryArtist" fea_count
+          WHERE fea_count."entryId" = e."id"
+        ) AS artists_count,
         ufe."editionId" AS in_my_festivals
       FROM "FestivalEntryArtist" fea
       INNER JOIN "FestivalEntry" e ON e."id" = fea."entryId"
@@ -225,7 +234,6 @@ export async function getArtistDetail(
           artistId: artist.id,
           userId: { in: friendIds },
           rating: { not: null },
-          status: { not: "DISCARDED" },
         },
         select: { userId: true, rating: true, updatedAt: true },
       }),
@@ -302,7 +310,6 @@ export async function getArtistDetail(
     bio: artist.bio,
     imagePath: artist.imagePath,
     rating: state?.rating ?? null,
-    status: state?.status ?? ("PENDING" as const),
     notes: state?.notes ?? "",
     syncStatus: artist.syncStatus,
     syncError: artist.syncError,
@@ -320,6 +327,9 @@ export async function getArtistDetail(
         day: row.day,
         stage: row.stage,
         setTime: row.set_time,
+        preRating: row.pre_rating !== null ? Number(row.pre_rating) : null,
+        status: row.entry_status ?? ("PENDING" as const),
+        isCollaboration: Number(row.artists_count ?? 0) > 1,
         liveRating: row.live_rating !== null ? Number(row.live_rating) : null,
         liveNotes: row.live_notes ?? "",
         isInMyFestivals: row.in_my_festivals !== null,
@@ -391,13 +401,19 @@ export async function searchCatalogArtists(
           take: 1,
           select: {
             rating: true,
-            status: true,
           },
         },
         entries: {
           select: {
             entry: {
               select: {
+                id: true,
+                artists: { select: { artistId: true } },
+                userStates: {
+                  where: { userId },
+                  take: 1,
+                  select: { preRating: true, status: true },
+                },
                 edition: {
                   select: {
                     id: true,
@@ -428,6 +444,7 @@ export async function searchCatalogArtists(
         const ed = link.entry.edition;
         if (seenEditions.has(ed.id)) continue;
         seenEditions.add(ed.id);
+        const entryState = link.entry.userStates[0];
         festivals.push({
           editionId: ed.id,
           slug: ed.slug,
@@ -435,6 +452,9 @@ export async function searchCatalogArtists(
           name: ed.festival.name,
           year: ed.year,
           isInMyFestivals: myEditionIds.has(ed.id),
+          isCollaboration: link.entry.artists.length > 1,
+          preRating: entryState?.preRating ?? null,
+          status: entryState?.status ?? ("PENDING" as const),
         });
       }
 
@@ -451,7 +471,6 @@ export async function searchCatalogArtists(
         country: artist.country,
         imagePath: artist.imagePath,
         rating: state?.rating ?? null,
-        status: state?.status ?? ("PENDING" as const),
         festivals,
       };
     })
@@ -481,7 +500,7 @@ export async function updateArtistRating(
     db.artist.findUnique({ where: { id: input.artistId }, select: { id: true } }),
     db.userArtistState.findUnique({
       where: { userId_artistId: { userId, artistId: input.artistId } },
-      select: { status: true, notes: true, ratedAt: true },
+      select: { notes: true, ratedAt: true },
     }),
   ]);
 
@@ -489,7 +508,6 @@ export async function updateArtistRating(
     throw new DomainError("Artista no encontrado");
   }
 
-  const nextStatus = resolveStatusOnRating(existingState?.status ?? "PENDING", input.rating);
   const nextRatedAt =
     input.rating !== null ? new Date() : existingState?.notes.trim() ? existingState.ratedAt : null;
 
@@ -499,46 +517,16 @@ export async function updateArtistRating(
       userId,
       artistId: input.artistId,
       rating: input.rating,
-      status: nextStatus,
       ratedAt: nextRatedAt,
     },
     update: {
       rating: input.rating,
-      status: nextStatus,
       ratedAt: nextRatedAt,
     },
   });
 
   await invalidateUserLineupCache(userId);
-  return { id: input.artistId, rating: updated.rating, status: updated.status };
-}
-
-export async function updateArtistStatus(
-  userId: string,
-  rawInput: UpdateArtistStatusInput,
-  db: PrismaClient = getDb(),
-) {
-  const input = updateArtistStatusSchema.parse(rawInput);
-  const artist = await db.artist.findUnique({
-    where: { id: input.artistId },
-    select: { id: true },
-  });
-  if (!artist) {
-    throw new DomainError("Artista no encontrado");
-  }
-
-  const updated = await db.userArtistState.upsert({
-    where: { userId_artistId: { userId, artistId: input.artistId } },
-    create: {
-      userId,
-      artistId: input.artistId,
-      status: input.status,
-    },
-    update: { status: input.status },
-  });
-
-  await invalidateUserLineupCache(userId);
-  return { id: input.artistId, status: updated.status };
+  return { id: input.artistId, rating: updated.rating };
 }
 
 export async function updateArtistNotes(
@@ -594,24 +582,37 @@ export async function updateAlbumPin(
   const input = updateAlbumPinSchema.parse(rawInput);
   const album = await db.album.findUnique({
     where: { id: input.albumId },
-    select: { id: true },
+    select: { id: true, mbid: true },
   });
   if (!album) {
     throw new DomainError("Álbum no encontrado");
   }
 
-  const updated = await db.userAlbumState.upsert({
-    where: { userId_albumId: { userId, albumId: input.albumId } },
-    create: {
-      userId,
-      albumId: input.albumId,
-      isPinned: input.isPinned,
-    },
-    update: { isPinned: input.isPinned },
-  });
+  const targetIds = album.mbid
+    ? (
+        await db.album.findMany({
+          where: { mbid: album.mbid },
+          select: { id: true },
+        })
+      ).map((row) => row.id)
+    : [album.id];
+
+  await db.$transaction(
+    targetIds.map((albumId) =>
+      db.userAlbumState.upsert({
+        where: { userId_albumId: { userId, albumId } },
+        create: {
+          userId,
+          albumId,
+          isPinned: input.isPinned,
+        },
+        update: { isPinned: input.isPinned },
+      }),
+    ),
+  );
 
   await invalidateUserLineupCache(userId);
-  return { id: input.albumId, isPinned: updated.isPinned };
+  return { id: input.albumId, isPinned: input.isPinned };
 }
 
 export async function updateAlbumCustomUrl(
@@ -622,25 +623,38 @@ export async function updateAlbumCustomUrl(
   const input = updateAlbumCustomUrlSchema.parse(rawInput);
   const album = await db.album.findUnique({
     where: { id: input.albumId },
-    select: { id: true },
+    select: { id: true, mbid: true },
   });
   if (!album) {
     throw new DomainError("Álbum no encontrado");
   }
 
   const cleaned = input.customUrl && input.customUrl.length > 0 ? input.customUrl : null;
-  const updated = await db.userAlbumState.upsert({
-    where: { userId_albumId: { userId, albumId: input.albumId } },
-    create: {
-      userId,
-      albumId: input.albumId,
-      customUrl: cleaned,
-    },
-    update: { customUrl: cleaned },
-  });
+  const targetIds = album.mbid
+    ? (
+        await db.album.findMany({
+          where: { mbid: album.mbid },
+          select: { id: true },
+        })
+      ).map((row) => row.id)
+    : [album.id];
+
+  await db.$transaction(
+    targetIds.map((albumId) =>
+      db.userAlbumState.upsert({
+        where: { userId_albumId: { userId, albumId } },
+        create: {
+          userId,
+          albumId,
+          customUrl: cleaned,
+        },
+        update: { customUrl: cleaned },
+      }),
+    ),
+  );
 
   await invalidateUserLineupCache(userId);
-  return { id: input.albumId, customUrl: updated.customUrl };
+  return { id: input.albumId, customUrl: cleaned };
 }
 
 /**
@@ -699,6 +713,9 @@ export async function disambiguateArtist(
         country: input.country ?? null,
         bio: null,
         imagePath: null,
+        imageLocked: false,
+        photoFailures: 0,
+        photoNextAttemptAt: null,
         deezerId: null,
         syncStatus: "PENDING",
         syncError: null,
@@ -724,4 +741,111 @@ export async function disambiguateArtist(
 
   await invalidateCatalogCache([artistCacheTag(input.artistId)]);
   return updated;
+}
+
+interface ArtistPhotoServiceOptions {
+  db?: PrismaClient;
+  queue?: SyncQueue;
+  enqueueSync?: boolean;
+  mediaDir?: string;
+}
+
+/**
+ * Stores an admin-uploaded photo and locks it: automatic searches never replace it again
+ * (only `forceArtistPhotoSearch` or `removeArtistPhoto` unlock the artist).
+ */
+export async function uploadArtistPhoto(
+  artistId: string,
+  buffer: Buffer,
+  options: ArtistPhotoServiceOptions = {},
+): Promise<{ imagePath: string }> {
+  const db = options.db ?? getDb();
+  const existing = await db.artist.findUnique({
+    where: { id: artistId },
+    select: { id: true, imagePath: true },
+  });
+  if (!existing) {
+    throw new DomainError("Artista no encontrado");
+  }
+
+  const imagePath = await processAndSaveArtistPhoto({
+    buffer,
+    artistId,
+    previousPath: existing.imagePath,
+    mediaDir: options.mediaDir,
+  });
+
+  await db.artist.update({
+    where: { id: artistId },
+    data: { imagePath, imageLocked: true, photoFailures: 0, photoNextAttemptAt: null },
+  });
+  await invalidateCatalogCache([artistCacheTag(artistId)]);
+  return { imagePath };
+}
+
+/** Removes the current photo, unlocks the artist and searches a new photo automatically. */
+export async function removeArtistPhoto(
+  artistId: string,
+  options: ArtistPhotoServiceOptions = {},
+): Promise<void> {
+  const db = options.db ?? getDb();
+  const existing = await db.artist.findUnique({
+    where: { id: artistId },
+    select: { id: true, imagePath: true },
+  });
+  if (!existing) {
+    throw new DomainError("Artista no encontrado");
+  }
+
+  await db.artist.update({
+    where: { id: artistId },
+    data: {
+      imagePath: null,
+      imageLocked: false,
+      photoFailures: 0,
+      photoNextAttemptAt: null,
+      syncStatus: "PENDING",
+      syncError: null,
+    },
+  });
+  await deleteMediaFile(existing.imagePath, options.mediaDir);
+
+  if (options.enqueueSync ?? true) {
+    (options.queue ?? getSyncQueue()).enqueue(artistId, { rerunIfActive: true });
+  }
+  await invalidateCatalogCache([artistCacheTag(artistId)]);
+}
+
+/**
+ * Admin-forced photo search: ignores the admin lock, the retry schedule and any existing photo
+ * (an existing photo is only replaced if a new one is actually found).
+ */
+export async function forceArtistPhotoSearch(
+  artistId: string,
+  options: ArtistPhotoServiceOptions = {},
+): Promise<void> {
+  const db = options.db ?? getDb();
+  const existing = await db.artist.findUnique({ where: { id: artistId }, select: { id: true } });
+  if (!existing) {
+    throw new DomainError("Artista no encontrado");
+  }
+
+  await db.artist.update({
+    where: { id: artistId },
+    data: {
+      imageLocked: false,
+      photoFailures: 0,
+      photoNextAttemptAt: null,
+      syncStatus: "PENDING",
+      syncError: null,
+    },
+  });
+
+  if (options.enqueueSync ?? true) {
+    (options.queue ?? getSyncQueue()).enqueue(artistId, {
+      rerunIfActive: true,
+      forcePhoto: true,
+    });
+  }
+  await invalidateCatalogCache([artistCacheTag(artistId)]);
 }
