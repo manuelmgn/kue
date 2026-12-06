@@ -1,5 +1,8 @@
-const CACHE_NAME = "kue-shell-v11";
+const CACHE_NAME = "kue-shell-v12";
+const PAGES_CACHE_NAME = "kue-pages-v1";
+const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";
+const ACTIVE_CACHES = new Set([CACHE_NAME, PAGES_CACHE_NAME, RSC_CACHE_NAME, MEDIA_CACHE_NAME]);
 const STATIC_SHELL_URLS = [
   "/offline",
   "/manifest.webmanifest",
@@ -8,9 +11,17 @@ const STATIC_SHELL_URLS = [
   "/icons/icon.svg?v=2",
   "/icons/icon-192.png?v=2",
   "/icons/icon-512.png?v=2",
+  "/icons/icon-maskable-192.png?v=2",
   "/icons/icon-maskable-512.png?v=2",
   "/icons/badge-96.png?v=2",
 ];
+
+async function trimCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  if (keys.length > maxEntries) {
+    await Promise.all(keys.slice(0, keys.length - maxEntries).map((key) => cache.delete(key)));
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -32,11 +43,7 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== CACHE_NAME && key !== MEDIA_CACHE_NAME)
-            .map((key) => caches.delete(key)),
-        ),
+        Promise.all(keys.filter((key) => !ACTIVE_CACHES.has(key)).map((key) => caches.delete(key))),
       ),
   );
   self.clients.claim();
@@ -71,6 +78,53 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network-first for Next.js App Router SPA transitions (RSC payloads) so
+  // client-side navigation between previously visited festival/lineup/agenda pages works offline.
+  // Skip Next-Router-Prefetch requests so partial prefetches never overwrite full RSC payloads.
+  if (
+    request.headers.get("RSC") === "1" &&
+    request.headers.get("Next-Router-Prefetch") !== "1" &&
+    !url.pathname.startsWith("/api/")
+  ) {
+    const cleanParams = new URLSearchParams(url.search);
+    cleanParams.delete("_rsc");
+    const qs = cleanParams.toString();
+    const rscCacheKey = new Request(`${url.origin}${url.pathname}${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      headers: { RSC: "1" },
+    });
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const contentType = response.headers.get("content-type") ?? "";
+          if (
+            response.ok &&
+            response.type === "basic" &&
+            !response.redirected &&
+            contentType.includes("text/x-component")
+          ) {
+            const copy = response.clone();
+            void caches
+              .open(RSC_CACHE_NAME)
+              .then(async (cache) => {
+                await cache.put(rscCacheKey, copy);
+                await trimCache(cache, 40);
+              })
+              .catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.open(RSC_CACHE_NAME).then((c) => c.match(rscCacheKey));
+          if (cached) {
+            return cached;
+          }
+          throw new Error("Offline RSC miss");
+        }),
+    );
+    return;
+  }
+
   // Network-first for document navigations so fresh data loads when online,
   // falling back to the last cached response when offline inside a venue.
   if (request.mode === "navigate" || url.pathname.startsWith("/festival-mode")) {
@@ -79,9 +133,12 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response.ok && response.type === "basic" && !response.redirected) {
             const copy = response.clone();
-            caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(request, copy))
+            void caches
+              .open(PAGES_CACHE_NAME)
+              .then(async (cache) => {
+                await cache.put(request, copy);
+                await trimCache(cache, 30);
+              })
               .catch(() => undefined);
           }
           return response;
@@ -215,7 +272,21 @@ self.addEventListener("push", (event) => {
           : Promise.resolve()
       : Promise.resolve();
 
-  event.waitUntil(Promise.all([showPromise, badgePromise]));
+  const notifyClientsPromise = self.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((clientList) => {
+      for (const client of clientList) {
+        if (new URL(client.url).origin === self.location.origin) {
+          client.postMessage({
+            type: "KUE_PUSH_RECEIVED",
+            badgeCount: typeof data.badgeCount === "number" ? data.badgeCount : undefined,
+          });
+        }
+      }
+    })
+    .catch(() => undefined);
+
+  event.waitUntil(Promise.all([showPromise, badgePromise, notifyClientsPromise]));
 });
 
 self.addEventListener("notificationclick", (event) => {

@@ -2,10 +2,15 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { type BeforeInstallPromptEvent, setDeferredInstallPrompt } from "@/domain/pwa-client";
+import {
+  type BeforeInstallPromptEvent,
+  setDeferredInstallPrompt,
+  syncAppBadge,
+} from "@/domain/pwa-client";
 import { useI18n } from "@/i18n/context";
 
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const RESUME_REFRESH_INTERVAL_MS = 60 * 1000;
 
 export function ServiceWorkerRegistrar() {
   const router = useRouter();
@@ -15,6 +20,7 @@ export function ServiceWorkerRegistrar() {
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [updating, setUpdating] = useState(false);
   const lastUpdateCheckRef = useRef<number>(0);
+  const lastResumeRefreshRef = useRef<number>(Date.now());
 
   // Track online/offline status for in-venue festival usage
   useEffect(() => {
@@ -86,7 +92,7 @@ export function ServiceWorkerRegistrar() {
     };
 
     const handleMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; url?: string } | null;
+      const data = event.data as { type?: string; url?: string; badgeCount?: number } | null;
       if (
         data?.type === "KUE_NAVIGATE" &&
         typeof data.url === "string" &&
@@ -94,6 +100,13 @@ export function ServiceWorkerRegistrar() {
         !data.url.startsWith("//")
       ) {
         router.push(data.url);
+        return;
+      }
+      if (data?.type === "KUE_PUSH_RECEIVED") {
+        if (typeof data.badgeCount === "number") {
+          syncAppBadge(data.badgeCount);
+        }
+        router.refresh();
       }
     };
 
@@ -104,11 +117,16 @@ export function ServiceWorkerRegistrar() {
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden || !registration) return;
+      if (document.hidden) return;
       const now = Date.now();
-      if (now - lastUpdateCheckRef.current < UPDATE_CHECK_INTERVAL_MS) return;
-      lastUpdateCheckRef.current = now;
-      void registration.update().catch(() => undefined);
+      if (navigator.onLine && now - lastResumeRefreshRef.current >= RESUME_REFRESH_INTERVAL_MS) {
+        lastResumeRefreshRef.current = now;
+        router.refresh();
+      }
+      if (registration && now - lastUpdateCheckRef.current >= UPDATE_CHECK_INTERVAL_MS) {
+        lastUpdateCheckRef.current = now;
+        void registration.update().catch(() => undefined);
+      }
     };
 
     navigator.serviceWorker.addEventListener("message", handleMessage);

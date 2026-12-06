@@ -198,12 +198,25 @@ model Artist {
   updatedAt      DateTime   @updatedAt
 
   albums     Album[]
+  aliases    ArtistAlias[]
   entries    FestivalEntryArtist[]
   userStates UserArtistState[]
 
   @@index([syncStatus])
   @@index([updatedAt])
   @@index([photoNextAttemptAt])
+}
+
+model ArtistAlias {
+  id             String   @id @default(cuid())
+  artistId       String
+  name           String
+  normalizedName String   @unique
+  createdAt      DateTime @default(now())
+
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId])
 }
 
 model Album {

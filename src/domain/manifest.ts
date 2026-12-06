@@ -38,6 +38,12 @@ export function buildManifest(): MetadataRoute.Manifest {
         purpose: "any",
       },
       {
+        src: `/icons/icon-maskable-192.png?v=${v}`,
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
         src: `/icons/icon-maskable-512.png?v=${v}`,
         sizes: "512x512",
         type: "image/png",

@@ -17,10 +17,11 @@ describe("PWA manifest (iOS & Android)", () => {
     expect(data.prefer_related_applications).toBe(false);
 
     const icons = data.icons ?? [];
-    expect(icons.length).toBeGreaterThanOrEqual(3);
+    expect(icons.length).toBeGreaterThanOrEqual(4);
     expect(icons.every((i) => i.type === "image/png")).toBe(true);
     expect(icons.some((i) => i.sizes === "192x192" && i.purpose === "any")).toBe(true);
     expect(icons.some((i) => i.sizes === "512x512" && i.purpose === "any")).toBe(true);
+    expect(icons.some((i) => i.sizes === "192x192" && i.purpose === "maskable")).toBe(true);
     expect(icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable")).toBe(true);
 
     for (const icon of icons) {
@@ -38,6 +39,6 @@ describe("PWA manifest (iOS & Android)", () => {
     expect(response.headers.get("content-type")).toContain("application/manifest+json");
     const json = await response.json();
     expect(json.name).toBe("KUE");
-    expect(json.icons).toHaveLength(3);
+    expect(json.icons).toHaveLength(4);
   });
 });
