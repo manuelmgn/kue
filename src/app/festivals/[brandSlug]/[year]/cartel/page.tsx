@@ -58,7 +58,11 @@ export default async function FestivalCartelPage({
   const parsedRating = ratingFilterSchema.safeParse(queryParams.rating);
   const initialRating = parsedRating.success ? parsedRating.data : "ALL";
   const parsedView = viewModeSchema.safeParse(queryParams.view);
-  const initialView = parsedView.success ? parsedView.data : "grid";
+  const initialView = parsedView.success
+    ? parsedView.data
+    : isPastFestival && isInMyFestivals
+      ? "index"
+      : "grid";
 
   return (
     <Suspense fallback={null}>

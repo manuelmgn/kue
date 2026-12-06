@@ -110,12 +110,12 @@ export function LineupIndex({
                     </span>
                   ) : null}
                 </div>
-                {isPastFestival ? (
+                {isPastFestival && entry.preRating !== null ? (
                   <span
                     title={dict.drawer.preRatingAria(entry.preRating)}
-                    className="shrink-0 border border-line px-1.5 py-0.5 font-mono text-[0.68rem] text-ink-muted"
+                    className="shrink-0 border border-line px-1.5 py-0.5 font-mono text-[0.64rem] uppercase text-ink-muted"
                   >
-                    {entry.preRating !== null ? `${entry.preRating}/5` : "—"}
+                    {dict.drawer.preBadge(entry.preRating)}
                   </span>
                 ) : null}
               </div>

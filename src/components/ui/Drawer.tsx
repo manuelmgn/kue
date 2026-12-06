@@ -9,10 +9,18 @@ interface DrawerProps {
   onClose: () => void;
   headerLabel: string;
   ariaLabel: string;
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
-export function Drawer({ open, onClose, headerLabel, ariaLabel, children }: DrawerProps) {
+export function Drawer({
+  open,
+  onClose,
+  headerLabel,
+  ariaLabel,
+  headerActions,
+  children,
+}: DrawerProps) {
   const { dict } = useI18n();
   const dialogRef = useDialog(open, onClose);
   const closedByProps = { closedby: "any" } as Record<string, string>;
@@ -23,6 +31,7 @@ export function Drawer({ open, onClose, headerLabel, ariaLabel, children }: Draw
         <div className="flex min-w-0 flex-1 items-center px-4 font-mono text-[0.72rem] uppercase tracking-[0.08em] text-ink-muted sm:px-[18px] sm:text-[0.74rem]">
           <span className="truncate">{headerLabel}</span>
         </div>
+        {headerActions}
         <button
           type="button"
           onClick={() => dialogRef.current?.close()}

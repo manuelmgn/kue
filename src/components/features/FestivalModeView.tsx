@@ -1,26 +1,59 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
+import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
+import { RatingControl } from "@/components/ui/RatingControl";
 import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
+
+const ArtistDrawer = dynamic(() =>
+  import("@/components/features/ArtistDrawer").then((mod) => mod.ArtistDrawer),
+);
 
 interface FestivalModeViewProps {
   userId: string;
   festival: FestivalSummary;
   entries: LineupEntryDTO[];
+  isPastFestival?: boolean;
+  isInMyFestivals?: boolean;
+  isAdmin?: boolean;
 }
 
 const ALL_DAYS_KEY = "__ALL__";
 
-export function FestivalModeView({ userId, festival, entries }: FestivalModeViewProps) {
+export function FestivalModeView({
+  userId,
+  festival,
+  entries,
+  isPastFestival = false,
+  isInMyFestivals = true,
+  isAdmin = false,
+}: FestivalModeViewProps) {
   const { dict } = useI18n();
+  const router = useRouter();
   const [selectedDay, setSelectedDay] = useState<string>(ALL_DAYS_KEY);
   const [onlyMustSee, setOnlyMustSee] = useState<boolean>(true);
   const [offlineEntries, setOfflineEntries] = useState<LineupEntryDTO[]>(entries);
+
+  const {
+    optimisticEntries,
+    setOpenEntryId,
+    openEntry,
+    hasOpenedDrawer,
+    actionError,
+    setActionError,
+    handleRateEntryLive,
+    drawerHandlers,
+  } = useLineupEntryState({
+    initialEntries: offlineEntries,
+    onCloseAfterMutation: () => router.refresh(),
+  });
 
   useEffect(() => {
     const cacheKey = `kue-festival-mode:v2:${userId}:${festival.slug}`;
@@ -45,8 +78,12 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
   }, [userId, festival.slug, entries]);
 
   const ratingFiltered = onlyMustSee
-    ? offlineEntries.filter((entry) => entry.preRating !== null && entry.preRating >= 4)
-    : offlineEntries;
+    ? optimisticEntries.filter((entry) =>
+        isPastFestival
+          ? (entry.preRating !== null && entry.preRating >= 4) || entry.liveRating !== null
+          : entry.preRating !== null && entry.preRating >= 4,
+      )
+    : optimisticEntries;
 
   const uniqueDays = Array.from(
     new Set(ratingFiltered.map((entry) => entry.day).filter((day): day is string => Boolean(day))),
@@ -59,12 +96,31 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
       ? ratingFiltered
       : ratingFiltered.filter((entry) => entry.day === effectiveDay);
 
+  const openEntryIndex =
+    openEntry !== null ? visible.findIndex((entry) => entry.id === openEntry.id) : -1;
+  const hasPrevEntry = openEntryIndex > 0;
+  const hasNextEntry = openEntryIndex >= 0 && openEntryIndex < visible.length - 1;
+  const entryPositionLabel =
+    openEntryIndex >= 0 ? `${openEntryIndex + 1} / ${visible.length}` : null;
+  const handlePrevEntry = () => {
+    if (!hasPrevEntry) return;
+    const prev = visible[openEntryIndex - 1];
+    if (prev) setOpenEntryId(prev.id);
+  };
+  const handleNextEntry = () => {
+    if (!hasNextEntry) return;
+    const next = visible[openEntryIndex + 1];
+    if (next) setOpenEntryId(next.id);
+  };
+
   const renderAgendaItem = (entry: LineupEntryDTO, idx: number) => {
     const rating = entry.preRating;
     const noteText =
-      entry.preNotes.trim().length > 0
-        ? entry.preNotes
-        : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
+      isPastFestival && entry.liveNotes.trim().length > 0
+        ? entry.liveNotes
+        : entry.preNotes.trim().length > 0
+          ? entry.preNotes
+          : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
     const metaLine = [entry.day ?? dict.common.tba, entry.setTime, entry.stage]
       .filter(Boolean)
       .join(" · ");
@@ -73,50 +129,91 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
     return (
       <li
         key={entry.id}
-        className={`flex items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5 ${
+        className={`flex flex-col gap-2.5 border-b border-line px-4 py-3.5 transition-colors hover:bg-surface sm:px-5 ${
           idx >= 20 ? "kue-deferred-row" : ""
         }`}
       >
-        <div className="min-w-0 flex-1">
-          <div className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
-            {metaLine}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
-            <span className="font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
-              {entry.billingName}
-            </span>
-            {isCollaboration ? (
-              <span className="border border-line px-1.5 py-0.5 font-mono text-[0.6rem] uppercase text-ink-muted">
-                {dict.workspace.artistsBadgeShort(entry.artists.length)}
-              </span>
-            ) : null}
-          </div>
-          {entry.subtitle ? (
-            <div className="font-serif text-[0.98rem] italic text-ink-muted">{entry.subtitle}</div>
-          ) : null}
-          {isCollaboration ? (
-            <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
-              {entry.artists
-                .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
-                .join(" · ")}
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setOpenEntryId(entry.id)}
+            className="min-w-0 flex-1 cursor-pointer text-left"
+          >
+            <div className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+              {metaLine}
             </div>
-          ) : null}
-          {noteText ? (
-            <p className="mt-1 line-clamp-2 font-serif text-[0.98rem] leading-snug text-ink-muted">
-              {noteText}
-            </p>
-          ) : null}
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+              <span className="font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
+                {entry.billingName}
+              </span>
+              {isCollaboration ? (
+                <span className="border border-line px-1.5 py-0.5 font-mono text-[0.6rem] uppercase text-ink-muted">
+                  {dict.workspace.artistsBadgeShort(entry.artists.length)}
+                </span>
+              ) : null}
+            </div>
+            {entry.subtitle ? (
+              <div className="font-serif text-[0.98rem] italic text-ink-muted">
+                {entry.subtitle}
+              </div>
+            ) : null}
+            {isCollaboration ? (
+              <div className="mt-0.5 truncate font-mono text-[0.6rem] uppercase tracking-[0.05em] text-ink-muted">
+                {entry.artists
+                  .map((artist) => `${artist.name} ${artist.rating ?? "—"}/5`)
+                  .join(" · ")}
+              </div>
+            ) : null}
+            {noteText ? (
+              <p className="mt-1 line-clamp-2 font-serif text-[0.98rem] leading-snug text-ink-muted">
+                {noteText}
+              </p>
+            ) : null}
+          </button>
+
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {isPastFestival ? (
+              rating !== null ? (
+                <span
+                  title={dict.drawer.preRatingAria(rating)}
+                  className="border border-line px-1.5 py-0.5 font-mono text-[0.64rem] uppercase text-ink-muted"
+                >
+                  {dict.drawer.preBadge(rating)}
+                </span>
+              ) : null
+            ) : (
+              <>
+                <span
+                  className={`border px-2 py-0.5 font-mono text-[0.74rem] ${
+                    rating !== null && rating >= 4
+                      ? "border-acid bg-acid font-semibold text-acid-ink"
+                      : "border-line text-ink-muted"
+                  }`}
+                >
+                  {rating !== null ? `${rating}/5` : "—"}
+                </span>
+                {entry.liveRating !== null ? (
+                  <span className="border border-line-strong bg-surface px-1.5 py-0.5 font-mono text-[0.62rem] font-semibold uppercase text-ink">
+                    {dict.drawer.liveBadge(entry.liveRating)}
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
 
-        <span
-          className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${
-            rating !== null && rating >= 4
-              ? "border-acid bg-acid font-semibold text-acid-ink"
-              : "border-line text-ink-muted"
-          }`}
-        >
-          {rating !== null ? `${rating}/5` : "—"}
-        </span>
+        {isPastFestival && isInMyFestivals ? (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
+              {dict.drawer.liveRatingLabel}
+            </span>
+            <RatingControl
+              compact
+              value={entry.liveRating}
+              onRate={(value) => handleRateEntryLive(entry.id, value)}
+            />
+          </div>
+        ) : null}
       </li>
     );
   };
@@ -200,6 +297,22 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
         })}
       </div>
 
+      {actionError ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-xs text-ink sm:px-6"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="cursor-pointer font-mono text-xs uppercase text-ink-muted hover:text-ink"
+          >
+            {dict.common.close}
+          </button>
+        </div>
+      ) : null}
+
       {visible.length === 0 ? (
         <EmptyState
           title={dict.festivalMode.emptyTitle}
@@ -262,6 +375,23 @@ export function FestivalModeView({ userId, festival, entries }: FestivalModeView
           {visible.map(renderAgendaItem)}
         </ul>
       )}
+      {hasOpenedDrawer || openEntry !== null ? (
+        <ArtistDrawer
+          mode="drawer"
+          entry={openEntry}
+          isAdmin={isAdmin}
+          isPastFestival={isPastFestival}
+          isInMyFestivals={isInMyFestivals}
+          onClose={() => setOpenEntryId(null)}
+          onPrevEntry={handlePrevEntry}
+          onNextEntry={handleNextEntry}
+          hasPrevEntry={hasPrevEntry}
+          hasNextEntry={hasNextEntry}
+          entryPositionLabel={entryPositionLabel}
+          {...drawerHandlers}
+          onEntryArtistsSaved={() => router.refresh()}
+        />
+      ) : null}
     </main>
   );
 }

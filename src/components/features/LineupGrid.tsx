@@ -64,16 +64,26 @@ export function LineupGrid({
               onClick={() => onSelectEntry(entry.id)}
               className="flex flex-1 cursor-pointer flex-col gap-3.5 text-left"
             >
-              <div className="flex items-center justify-between font-mono text-[0.72rem] tracking-[0.05em] text-ink-muted">
+              <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] tracking-[0.05em] text-ink-muted">
                 <span className="truncate uppercase">
                   {String(idx + 1).padStart(2, "0")} · {entry.day ?? dict.common.tba}
                   {entry.stage ? ` · ${entry.stage}` : ""}
                 </span>
-                <span
-                  className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${ratingClass}`}
-                >
-                  {rating !== null ? `${rating}/5` : "—"}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {isPastFestival && entry.preRating !== null ? (
+                    <span
+                      title={dict.drawer.preRatingAria(entry.preRating)}
+                      className="border border-line px-1.5 py-0.5 font-mono text-[0.64rem] uppercase text-ink-muted"
+                    >
+                      {dict.drawer.preBadge(entry.preRating)}
+                    </span>
+                  ) : null}
+                  <span
+                    className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${ratingClass}`}
+                  >
+                    {rating !== null ? `${rating}/5` : "—"}
+                  </span>
+                </div>
               </div>
 
               <div className="relative w-full">

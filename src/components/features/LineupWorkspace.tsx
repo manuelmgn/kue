@@ -80,6 +80,7 @@ export function LineupWorkspace({
   const deferredQuery = useDeferredValue(query);
   const [status, setStatus] = useState<StatusFilter>(initialStatus);
   const [rating, setRating] = useState<RatingFilter>(initialRating);
+  const [postFilter, setPostFilter] = useState<"ALL" | "MUST_PRE" | "UNRATED" | "RATED">("ALL");
   const [view, setView] = useState<ViewMode>(initialView);
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [keyboardFocusSeq, setKeyboardFocusSeq] = useState(0);
@@ -166,8 +167,28 @@ export function LineupWorkspace({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  const visibleEntries = optimisticEntries.filter((entry) =>
-    matchesEntryFilters(
+  const showPostTriage = isPastFestival && inMyFestivals;
+  const totalCount = optimisticEntries.length;
+  const liveRatedCount = optimisticEntries.filter((entry) => entry.liveRating !== null).length;
+  const unratedLiveCount = totalCount - liveRatedCount;
+  const mustPreCount = optimisticEntries.filter(
+    (entry) => entry.preRating !== null && entry.preRating >= 4,
+  ).length;
+  const effectivePostFilter = postFilter === "MUST_PRE" && mustPreCount === 0 ? "ALL" : postFilter;
+
+  const visibleEntries = optimisticEntries.filter((entry) => {
+    if (showPostTriage) {
+      if (effectivePostFilter === "MUST_PRE" && (entry.preRating === null || entry.preRating < 4)) {
+        return false;
+      }
+      if (effectivePostFilter === "UNRATED" && entry.liveRating !== null) {
+        return false;
+      }
+      if (effectivePostFilter === "RATED" && entry.liveRating === null) {
+        return false;
+      }
+    }
+    return matchesEntryFilters(
       {
         billingName: entry.billingName,
         subtitle: entry.subtitle,
@@ -186,8 +207,31 @@ export function LineupWorkspace({
         rating,
         useLiveRating: isPastFestival,
       },
-    ),
-  );
+    );
+  });
+
+  const openEntryIndex =
+    openEntryId !== null ? visibleEntries.findIndex((entry) => entry.id === openEntryId) : -1;
+  const hasPrevEntry = openEntryIndex > 0;
+  const hasNextEntry = openEntryIndex >= 0 && openEntryIndex < visibleEntries.length - 1;
+  const entryPositionLabel =
+    openEntryIndex >= 0 ? `${openEntryIndex + 1} / ${visibleEntries.length}` : null;
+  const handlePrevEntry = () => {
+    if (!hasPrevEntry) return;
+    const prev = visibleEntries[openEntryIndex - 1];
+    if (prev) {
+      setFocusedIndex(openEntryIndex - 1);
+      setOpenEntryId(prev.id);
+    }
+  };
+  const handleNextEntry = () => {
+    if (!hasNextEntry) return;
+    const next = visibleEntries[openEntryIndex + 1];
+    if (next) {
+      setFocusedIndex(openEntryIndex + 1);
+      setOpenEntryId(next.id);
+    }
+  };
 
   const actionsRef = useRef({
     rateEntry: handleRateEntry,
@@ -335,6 +379,73 @@ export function LineupWorkspace({
         }}
       />
 
+      {showPostTriage && totalCount > 0 ? (
+        <section
+          aria-label={dict.filters.postFestivalHint}
+          className="border-b border-line bg-surface"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "ALL", label: dict.filters.postFilterAll(totalCount), show: true },
+                  {
+                    id: "MUST_PRE",
+                    label: dict.filters.postFilterMustPre(mustPreCount),
+                    show: mustPreCount > 0,
+                  },
+                  {
+                    id: "UNRATED",
+                    label: dict.filters.postFilterUnrated(unratedLiveCount),
+                    show: true,
+                  },
+                  {
+                    id: "RATED",
+                    label: dict.filters.postFilterRated(liveRatedCount),
+                    show: true,
+                  },
+                ] as const
+              )
+                .filter((pill) => pill.show)
+                .map((pill) => {
+                  const active = effectivePostFilter === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setPostFilter(pill.id);
+                        setFocusedIndex(0);
+                      }}
+                      className={`cursor-pointer border px-2.5 py-1 font-mono text-[0.68rem] uppercase tracking-[0.06em] transition-colors ${
+                        active
+                          ? "border-acid bg-acid font-semibold text-acid-ink"
+                          : "border-line bg-bg text-ink-muted hover:border-ink hover:text-ink"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+            </div>
+
+            <div className="flex items-center gap-3 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+              <span>{dict.filters.postTriageProgress(liveRatedCount, totalCount)}</span>
+              <div
+                aria-hidden="true"
+                className="hidden h-1.5 w-24 overflow-hidden border border-line bg-bg sm:block"
+              >
+                <div
+                  className="h-full bg-acid transition-[width] duration-200"
+                  style={{ width: `${Math.round((liveRatedCount / totalCount) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       {actionError ? (
         <div
           role="alert"
@@ -410,6 +521,11 @@ export function LineupWorkspace({
             onAddFestival={handleAddCurrentEdition}
             addingFestival={addingToMine}
             onClose={() => setOpenEntryId(null)}
+            onPrevEntry={handlePrevEntry}
+            onNextEntry={handleNextEntry}
+            hasPrevEntry={hasPrevEntry}
+            hasNextEntry={hasNextEntry}
+            entryPositionLabel={entryPositionLabel}
             {...drawerHandlers}
             onEntryArtistsSaved={() => router.refresh()}
           />
@@ -426,6 +542,11 @@ export function LineupWorkspace({
           onAddFestival={handleAddCurrentEdition}
           addingFestival={addingToMine}
           onClose={() => setOpenEntryId(null)}
+          onPrevEntry={handlePrevEntry}
+          onNextEntry={handleNextEntry}
+          hasPrevEntry={hasPrevEntry}
+          hasNextEntry={hasNextEntry}
+          entryPositionLabel={entryPositionLabel}
           {...drawerHandlers}
           onEntryArtistsSaved={() => router.refresh()}
         />

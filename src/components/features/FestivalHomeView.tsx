@@ -213,11 +213,15 @@ export function FestivalHomeView({
 
         <div className="mt-6 flex flex-wrap items-center gap-2.5">
           <IntentLink
-            href={festivalCartelPath(routeTarget)}
+            href={
+              !isUpcoming && inMine
+                ? festivalCartelPath(routeTarget, { view: "index" })
+                : festivalCartelPath(routeTarget)
+            }
             showPendingBar
             className="relative inline-flex border border-acid bg-acid px-4 py-2.5 font-mono text-[0.76rem] font-semibold uppercase tracking-[0.08em] text-acid-ink transition-opacity hover:opacity-90"
           >
-            {dict.home.viewLineup}
+            {!isUpcoming && inMine ? dict.festivalHome.rateLiveShows : dict.home.viewLineup}
           </IntentLink>
           <IntentLink
             href={festivalAgendaPath(routeTarget)}
@@ -394,15 +398,27 @@ export function FestivalHomeView({
                           </p>
                         ) : null}
                       </div>
-                      <span
-                        className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${
-                          isHigh
-                            ? "border-acid bg-acid font-semibold text-acid-ink"
-                            : "border-line text-ink"
-                        }`}
-                      >
-                        {displayRating !== null ? `${displayRating}/5` : "—"}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {!isUpcoming && entry.preRating !== null && displayRating !== null ? (
+                          <>
+                            <span className="border border-line px-1.5 py-0.5 font-mono text-[0.68rem] text-ink-muted">
+                              {entry.preRating}/5
+                            </span>
+                            <span aria-hidden="true" className="font-mono text-xs text-ink-muted">
+                              →
+                            </span>
+                          </>
+                        ) : null}
+                        <span
+                          className={`border px-2 py-0.5 font-mono text-[0.74rem] ${
+                            isHigh
+                              ? "border-acid bg-acid font-semibold text-acid-ink"
+                              : "border-line text-ink"
+                          }`}
+                        >
+                          {displayRating !== null ? `${displayRating}/5` : "—"}
+                        </span>
+                      </div>
                     </button>
                   </li>
                 );
