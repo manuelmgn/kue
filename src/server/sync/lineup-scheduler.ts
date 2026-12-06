@@ -2,7 +2,7 @@ import {
   runOneTimeEmptyLineupRecheck,
   runScheduledLineupSyncs,
 } from "@/server/services/lineup-sync";
-import { requeueDueArtistsWithoutPhoto } from "@/server/sync/queue";
+import { requeueDueArtistPhotos } from "@/server/sync/queue";
 
 const SCHEDULER_POLL_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const INITIAL_DELAY_MS = 60 * 1000; // 1 minute after startup
@@ -21,7 +21,7 @@ async function tick(): Promise<void> {
   globalForLineupScheduler.kueLineupSchedulerRunning = true;
   try {
     await runScheduledLineupSyncs();
-    await requeueDueArtistsWithoutPhoto();
+    await requeueDueArtistPhotos();
   } catch (error: unknown) {
     if (process.env.NODE_ENV !== "test") {
       const message = error instanceof Error ? error.message : String(error);

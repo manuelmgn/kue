@@ -4,7 +4,7 @@ import {
   DEFAULT_RATE_LIMIT_MS,
   recoverPendingArtists,
   requeueArtistsWithoutPhoto,
-  requeueDueArtistsWithoutPhoto,
+  requeueDueArtistPhotos,
   SyncQueue,
 } from "@/server/sync/queue";
 
@@ -176,7 +176,7 @@ describe("server/sync/queue", () => {
     expect(seen).toEqual(["no-photo-1", "no-photo-2"]);
   });
 
-  it("re-queues only unlocked photo-less artists whose retry is due", async () => {
+  it("re-queues only unlocked artists whose photo retry or annual refresh is due", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const findMany = vi.fn().mockResolvedValue([{ id: "due-1" }]);
     const mockDb = { artist: { updateMany, findMany } } as unknown as PrismaClient;
@@ -190,13 +190,20 @@ describe("server/sync/queue", () => {
       },
     });
 
-    expect(await requeueDueArtistsWithoutPhoto(mockDb, queue, now)).toBe(1);
+    expect(await requeueDueArtistPhotos(mockDb, queue, now)).toBe(1);
     expect(updateMany).toHaveBeenNthCalledWith(1, {
       where: {
-        imagePath: null,
         imageLocked: false,
         syncStatus: { in: ["SYNCED", "FAILED"] },
-        OR: [{ photoNextAttemptAt: null }, { photoNextAttemptAt: { lte: now } }],
+        OR: [
+          { photoNextAttemptAt: { lte: now } },
+          { imagePath: null, photoNextAttemptAt: null },
+          {
+            imagePath: { not: null },
+            photoNextAttemptAt: null,
+            syncedAt: { lte: new Date("2026-04-02T00:30:00.000Z") },
+          },
+        ],
       },
       data: { syncStatus: "PENDING", syncError: null },
     });

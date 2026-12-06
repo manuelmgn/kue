@@ -15,7 +15,7 @@ import {
   removeArtistPhoto,
   uploadArtistPhoto,
 } from "@/server/services/artists";
-import { requeueDueArtistsWithoutPhoto, SyncQueue } from "@/server/sync/queue";
+import { requeueDueArtistPhotos, SyncQueue } from "@/server/sync/queue";
 import { syncArtist } from "@/server/sync/sync-artist";
 
 vi.mock("@/server/clients/artist-photo", () => ({
@@ -95,12 +95,12 @@ describe("integration: artist photo retry policy and admin photos", () => {
 
     const queue = new SyncQueue({ disabled: true });
     // Not due yet the same day: nothing is re-queued.
-    await requeueDueArtistsWithoutPhoto(db, queue, new Date("2027-03-10T23:59:00.000Z"));
+    await requeueDueArtistPhotos(db, queue, new Date("2027-03-10T23:59:00.000Z"));
     expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
       "SYNCED",
     );
     // Due during the first hour of the next day.
-    await requeueDueArtistsWithoutPhoto(db, queue, new Date("2027-03-11T00:30:00.000Z"));
+    await requeueDueArtistPhotos(db, queue, new Date("2027-03-11T00:30:00.000Z"));
     expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
       "PENDING",
     );
@@ -113,7 +113,7 @@ describe("integration: artist photo retry policy and admin photos", () => {
 
     // Second failure postpones to next month: not due on the following days.
     await db.artist.update({ where: { id: artist.id }, data: { syncStatus: "SYNCED" } });
-    await requeueDueArtistsWithoutPhoto(db, queue, new Date("2027-03-25T00:30:00.000Z"));
+    await requeueDueArtistPhotos(db, queue, new Date("2027-03-25T00:30:00.000Z"));
     expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
       "SYNCED",
     );
@@ -125,11 +125,14 @@ describe("integration: artist photo retry policy and admin photos", () => {
     expect(row.photoNextAttemptAt?.toISOString()).toBe("2027-05-01T00:00:00.000Z");
   });
 
-  it("resets the schedule when a photo is finally found", async () => {
+  it("schedules a 1-year refresh when a photo is found and skips updates until 1 year later", async () => {
     const artist = await createArtist({
       photoFailures: 2,
       photoNextAttemptAt: new Date("2027-04-01T00:00:00.000Z"),
     });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-04-01T10:00:00.000Z"));
+
     const png = await pngBuffer();
     resolveMock.mockResolvedValue({
       deezerId: "42",
@@ -148,12 +151,40 @@ describe("integration: artist photo retry policy and admin photos", () => {
       fetchSpy.mockRestore();
     }
 
-    const row = await db.artist.findUniqueOrThrow({ where: { id: artist.id } });
-    expect(row.imagePath).toMatch(/^artists\/.+\.(webp|png)$/);
+    let row = await db.artist.findUniqueOrThrow({ where: { id: artist.id } });
+    const initialPath = row.imagePath;
+    expect(initialPath).toMatch(/^artists\/.+\.(webp|png)$/);
     expect(row.imageLocked).toBe(false);
     expect(row.photoFailures).toBe(0);
-    expect(row.photoNextAttemptAt).toBeNull();
+    expect(row.photoNextAttemptAt?.toISOString()).toBe("2028-04-01T10:00:00.000Z");
     expect(row.bio).toBe("Bio");
+
+    // Before 1 year elapses: neither cron nor normal sync attempts to update the photo.
+    const queue = new SyncQueue({ disabled: true });
+    vi.setSystemTime(new Date("2028-03-31T23:59:59.000Z"));
+    await requeueDueArtistPhotos(db, queue, new Date("2028-03-31T23:59:59.000Z"));
+    expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
+      "SYNCED",
+    );
+    resolveMock.mockClear();
+    await syncArtist(artist.id, { db, mediaDir });
+    expect(resolveMock).not.toHaveBeenCalled();
+
+    // Once 1 year has elapsed: cron re-queues and syncArtist attempts to update the photo.
+    vi.setSystemTime(new Date("2028-04-01T10:00:00.000Z"));
+    await requeueDueArtistPhotos(db, queue, new Date("2028-04-01T10:00:00.000Z"));
+    expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
+      "PENDING",
+    );
+
+    // Even if the refresh search finds nothing, the existing photo is kept and postponed 1 more year.
+    resolveMock.mockResolvedValue({ deezerId: null, bio: null, photoCandidates: [] });
+    await syncArtist(artist.id, { db, mediaDir });
+    expect(resolveMock).toHaveBeenCalledTimes(1);
+    row = await db.artist.findUniqueOrThrow({ where: { id: artist.id } });
+    expect(row.imagePath).toBe(initialPath);
+    expect(row.photoFailures).toBe(0);
+    expect(row.photoNextAttemptAt?.toISOString()).toBe("2029-04-01T10:00:00.000Z");
   });
 
   it("never searches a photo for admin-uploaded artists unless forced", async () => {
@@ -172,9 +203,16 @@ describe("integration: artist photo retry policy and admin photos", () => {
     expect(row.imagePath).toBe(imagePath);
     expect(row.photoFailures).toBe(0);
 
-    // Scheduled pass ignores locked artists even when "due".
-    await db.artist.update({ where: { id: artist.id }, data: { syncStatus: "SYNCED" } });
-    await requeueDueArtistsWithoutPhoto(db, new SyncQueue({ disabled: true }), new Date());
+    // Scheduled pass ignores locked artists even after 1+ year.
+    await db.artist.update({
+      where: { id: artist.id },
+      data: { syncStatus: "SYNCED", syncedAt: new Date("2025-01-01T00:00:00.000Z") },
+    });
+    await requeueDueArtistPhotos(
+      db,
+      new SyncQueue({ disabled: true }),
+      new Date("2027-06-01T00:00:00.000Z"),
+    );
     expect((await db.artist.findUniqueOrThrow({ where: { id: artist.id } })).syncStatus).toBe(
       "SYNCED",
     );
@@ -202,10 +240,39 @@ describe("integration: artist photo retry policy and admin photos", () => {
     expect(row.photoFailures).toBe(0);
   });
 
-  it("does not re-search photos that already exist (auto or manual) on normal syncs", async () => {
+  it("does not re-search photos that already exist on normal syncs before 1 year", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-06-01T12:00:00.000Z"));
     const artist = await createArtist({ imagePath: "artists/existing-abc.webp" });
     await syncArtist(artist.id, { db, mediaDir });
     expect(resolveMock).not.toHaveBeenCalled();
+
+    const row = await db.artist.findUniqueOrThrow({ where: { id: artist.id } });
+    expect(row.photoNextAttemptAt?.toISOString()).toBe("2028-06-01T12:00:00.000Z");
+  });
+
+  it("refreshes legacy artists with an existing photo only after 1 year since syncedAt", async () => {
+    const queue = new SyncQueue({ disabled: true });
+    const recentLegacy = await createArtist({
+      imagePath: "artists/recent.webp",
+      syncStatus: "SYNCED",
+      syncedAt: new Date("2027-01-01T00:00:00.000Z"),
+      photoNextAttemptAt: null,
+    });
+    const oldLegacy = await createArtist({
+      imagePath: "artists/old.webp",
+      syncStatus: "SYNCED",
+      syncedAt: new Date("2026-01-01T00:00:00.000Z"),
+      photoNextAttemptAt: null,
+    });
+
+    await requeueDueArtistPhotos(db, queue, new Date("2027-06-01T00:00:00.000Z"));
+    expect((await db.artist.findUniqueOrThrow({ where: { id: recentLegacy.id } })).syncStatus).toBe(
+      "SYNCED",
+    );
+    expect((await db.artist.findUniqueOrThrow({ where: { id: oldLegacy.id } })).syncStatus).toBe(
+      "PENDING",
+    );
   });
 
   it("removes a photo, unlocks the artist and queues a new automatic search", async () => {

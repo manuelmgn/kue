@@ -1,4 +1,8 @@
-import { computeNextPhotoAttemptAt } from "@/domain/photo-retry";
+import {
+  computeNextPhotoAttemptAt,
+  computeNextPhotoRefreshAt,
+  isPhotoRefreshDue,
+} from "@/domain/photo-retry";
 import { type Artist, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { resolveAlbumCoverCandidates, resolveArtistMedia } from "@/server/clients/artist-photo";
 import {
@@ -220,8 +224,13 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
       }
     }
 
-    // Never re-search a photo that already exists (auto or admin-uploaded) unless forced.
-    const skipPhoto = !options.forcePhoto && (artist.imageLocked || artist.imagePath !== null);
+    // Never re-search an admin-locked photo automatically. An existing auto-synced photo is
+    // only refreshed once 1 year has elapsed (unless forced by an admin).
+    const now = new Date();
+    const shouldRefreshExistingPhoto = isPhotoRefreshDue(artist, now);
+    const skipPhoto =
+      !options.forcePhoto &&
+      (artist.imageLocked || (artist.imagePath !== null && !shouldRefreshExistingPhoto));
     let resolvedMedia: { deezerId: string | null; bio: string | null; photoCandidates: string[] } =
       {
         deezerId: null,
@@ -251,15 +260,37 @@ export async function syncArtist(artistId: string, options: SyncArtistOptions = 
       return;
     }
 
-    // Retry schedule: 1st miss -> next day; 2nd and later misses -> once a month.
+    // Retry / refresh schedule:
+    // - Photo saved (or refresh attempted while artist already has one) -> next attempt in 1 year.
+    // - Existing unlocked photo skipped with no schedule yet -> backfill 1-year schedule.
+    // - Missing photo failed search -> 1st miss: next day; 2nd and later misses: once a month.
+    const policyNow = new Date();
     let photoPolicy: Prisma.ArtistUpdateManyMutationInput = {};
     if (savedPhoto) {
-      photoPolicy = { imageLocked: false, photoFailures: 0, photoNextAttemptAt: null };
+      photoPolicy = {
+        imageLocked: false,
+        photoFailures: 0,
+        photoNextAttemptAt: computeNextPhotoRefreshAt(policyNow),
+      };
     } else if (!skipPhoto && artist.imagePath === null) {
       const failures = artist.photoFailures + 1;
       photoPolicy = {
         photoFailures: failures,
-        photoNextAttemptAt: computeNextPhotoAttemptAt(failures, new Date()),
+        photoNextAttemptAt: computeNextPhotoAttemptAt(failures, policyNow),
+      };
+    } else if (!skipPhoto && artist.imagePath !== null) {
+      photoPolicy = {
+        photoFailures: 0,
+        photoNextAttemptAt: computeNextPhotoRefreshAt(policyNow),
+      };
+    } else if (
+      skipPhoto &&
+      !artist.imageLocked &&
+      artist.imagePath !== null &&
+      artist.photoNextAttemptAt === null
+    ) {
+      photoPolicy = {
+        photoNextAttemptAt: computeNextPhotoRefreshAt(artist.syncedAt ?? policyNow),
       };
     }
 

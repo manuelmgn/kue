@@ -1,4 +1,5 @@
 import { getDeadline, waitUntil } from "@vercel/functions";
+import { oneYearBeforeUtc } from "@/domain/photo-retry";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { syncArtist } from "@/server/sync/sync-artist";
@@ -248,21 +249,26 @@ export async function requeueArtistsWithoutPhoto(
 }
 
 /**
- * Scheduled (cron) pass: re-queues artists that still have no photo, were not uploaded by an
- * admin, and whose next allowed automatic attempt (see `computeNextPhotoAttemptAt`) is due.
+ * Scheduled (cron) pass: re-queues unlocked artists whose next automatic photo attempt is due:
+ * - Missing photo: never scheduled yet, or retry date (`computeNextPhotoAttemptAt`) has arrived.
+ * - Existing photo: 1-year refresh date (`computeNextPhotoRefreshAt`) has arrived.
  * Returns how many artists were re-queued.
  */
-export async function requeueDueArtistsWithoutPhoto(
+export async function requeueDueArtistPhotos(
   db: PrismaClient = getDb(),
   queue: SyncQueue = getSyncQueue(),
   now: Date = new Date(),
 ): Promise<number> {
+  const oneYearAgo = oneYearBeforeUtc(now);
   await db.artist.updateMany({
     where: {
-      imagePath: null,
       imageLocked: false,
       syncStatus: { in: ["SYNCED", "FAILED"] },
-      OR: [{ photoNextAttemptAt: null }, { photoNextAttemptAt: { lte: now } }],
+      OR: [
+        { photoNextAttemptAt: { lte: now } },
+        { imagePath: null, photoNextAttemptAt: null },
+        { imagePath: { not: null }, photoNextAttemptAt: null, syncedAt: { lte: oneYearAgo } },
+      ],
     },
     data: { syncStatus: "PENDING", syncError: null },
   });
