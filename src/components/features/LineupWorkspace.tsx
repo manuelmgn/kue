@@ -206,13 +206,13 @@ export function LineupWorkspace({
           target.blur();
           return;
         }
-        if (openEntryId && isWideViewport) {
+        if (openEntry && isWideViewport) {
           actionsRef.current.setOpenEntryId(null);
         }
         return;
       }
 
-      if (isTyping || openEntryId !== null) {
+      if (isTyping || openEntry !== null) {
         return;
       }
 
@@ -250,7 +250,7 @@ export function LineupWorkspace({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, visibleEntries, focusedIndex, openEntryId, isWideViewport]);
+  }, [view, visibleEntries, focusedIndex, openEntry, isWideViewport]);
 
   const showInlinePane = isWideViewport && openEntry !== null;
 

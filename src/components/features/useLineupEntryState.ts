@@ -130,6 +130,9 @@ export function useLineupEntryState({
   const [openEntryId, setOpenEntryIdState] = useState<string | null>(initialOpenEntryId);
   const [hasOpenedDrawer, setHasOpenedDrawer] = useState<boolean>(initialOpenEntryId !== null);
   const mutatedWhileOpenRef = useRef(false);
+  const isOpenRef = useRef(initialOpenEntryId !== null);
+  const onCloseAfterMutationRef = useRef(onCloseAfterMutation);
+  onCloseAfterMutationRef.current = onCloseAfterMutation;
 
   useEffect(() => {
     setBaseEntries(initialEntries);
@@ -137,6 +140,7 @@ export function useLineupEntryState({
 
   useEffect(() => {
     setOpenEntryIdState(initialOpenEntryId);
+    isOpenRef.current = initialOpenEntryId !== null;
     if (initialOpenEntryId !== null) {
       setHasOpenedDrawer(true);
     }
@@ -148,13 +152,22 @@ export function useLineupEntryState({
     }
   }, [openEntryId]);
 
+  const markMutated = () => {
+    if (isOpenRef.current) {
+      mutatedWhileOpenRef.current = true;
+    } else {
+      onCloseAfterMutationRef.current?.();
+    }
+  };
+
   const setOpenEntryId = (nextId: string | null) => {
-    const wasOpen = openEntryId !== null;
+    const wasOpen = isOpenRef.current;
+    isOpenRef.current = nextId !== null;
     setOpenEntryIdState(nextId);
     onOpenEntryChange?.(nextId);
     if (nextId === null && wasOpen && mutatedWhileOpenRef.current) {
       mutatedWhileOpenRef.current = false;
-      onCloseAfterMutation?.();
+      onCloseAfterMutationRef.current?.();
     } else if (nextId !== null) {
       mutatedWhileOpenRef.current = false;
     }
@@ -169,7 +182,7 @@ export function useLineupEntryState({
         setActionError(res.error);
         return;
       }
-      mutatedWhileOpenRef.current = true;
+      markMutated();
       setBaseEntries((prev) =>
         applyOptimisticEntryAction(prev, {
           type: "rateArtist",
@@ -181,7 +194,7 @@ export function useLineupEntryState({
   };
 
   const handleNotesSaved = (artistId: string, notes: string) => {
-    mutatedWhileOpenRef.current = true;
+    markMutated();
     setBaseEntries((prev) =>
       applyOptimisticEntryAction(prev, { type: "notesArtist", artistId, notes }),
     );
@@ -198,7 +211,7 @@ export function useLineupEntryState({
         setActionError(res.error);
         return;
       }
-      mutatedWhileOpenRef.current = true;
+      markMutated();
       setBaseEntries((prev) =>
         applyOptimisticEntryAction(prev, {
           type: "rateEntry",
@@ -219,7 +232,7 @@ export function useLineupEntryState({
         setActionError(res.error);
         return;
       }
-      mutatedWhileOpenRef.current = true;
+      markMutated();
       setBaseEntries((prev) =>
         applyOptimisticEntryAction(prev, {
           type: "statusEntry",
@@ -231,14 +244,14 @@ export function useLineupEntryState({
   };
 
   const handlePreNotesSaved = (entryId: string, preNotes: string) => {
-    mutatedWhileOpenRef.current = true;
+    markMutated();
     setBaseEntries((prev) =>
       applyOptimisticEntryAction(prev, { type: "notesEntry", entryId, preNotes }),
     );
   };
 
   const handleEntryUpdated = (entryId: string, patch: EntrySchedulePatch) => {
-    mutatedWhileOpenRef.current = true;
+    markMutated();
     setBaseEntries((prev) => applyOptimisticEntryAction(prev, { type: "entry", entryId, patch }));
   };
 
