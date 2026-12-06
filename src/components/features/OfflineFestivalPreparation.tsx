@@ -1,12 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  festivalAgendaPath,
-  festivalCartelPath,
-  festivalComparisonPath,
-  festivalHomePath,
-} from "@/domain/festival-routes";
+import { festivalAgendaPath, festivalCartelPath, festivalHomePath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 interface OfflineFestivalPreparationProps {
@@ -136,12 +131,7 @@ export function OfflineFestivalPreparation({
     portRef.current = null;
 
     const target = { brandSlug, year };
-    const urls = [
-      festivalHomePath(target),
-      festivalCartelPath(target),
-      festivalAgendaPath(target),
-      festivalComparisonPath(target),
-    ];
+    const urls = [festivalHomePath(target), festivalCartelPath(target), festivalAgendaPath(target)];
     const images = collectVisibleImages();
 
     try {

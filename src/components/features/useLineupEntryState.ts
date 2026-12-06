@@ -233,8 +233,12 @@ export function useLineupEntryState({
       };
 
       if (!isOnline()) {
-        await queueEntryMutation({ entryId, preRating: value });
-        applyLocally();
+        const queued = await queueEntryMutation({ entryId, preRating: value });
+        if (queued) {
+          applyLocally();
+        } else {
+          setActionError("No se pudo guardar la valoración sin conexión");
+        }
         return;
       }
 
@@ -242,8 +246,12 @@ export function useLineupEntryState({
       try {
         res = await setEntryPreRatingAction({ entryId, preRating: value });
       } catch {
-        await queueEntryMutation({ entryId, preRating: value });
-        applyLocally();
+        const queued = await queueEntryMutation({ entryId, preRating: value });
+        if (queued) {
+          applyLocally();
+        } else {
+          setActionError("No se pudo guardar la valoración sin conexión");
+        }
         return;
       }
       if (!res.ok) {
@@ -279,8 +287,12 @@ export function useLineupEntryState({
       };
 
       if (!isOnline()) {
-        await queueEntryMutation({ entryId, liveRating: value });
-        applyLocally();
+        const queued = await queueEntryMutation({ entryId, liveRating: value });
+        if (queued) {
+          applyLocally();
+        } else {
+          setActionError("No se pudo guardar la valoración en directo sin conexión");
+        }
         return;
       }
 
@@ -288,8 +300,12 @@ export function useLineupEntryState({
       try {
         res = await updateEntryScheduleAction({ entryId, liveRating: value });
       } catch {
-        await queueEntryMutation({ entryId, liveRating: value });
-        applyLocally();
+        const queued = await queueEntryMutation({ entryId, liveRating: value });
+        if (queued) {
+          applyLocally();
+        } else {
+          setActionError("No se pudo guardar la valoración en directo sin conexión");
+        }
         return;
       }
       if (!res.ok) {

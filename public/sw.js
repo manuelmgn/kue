@@ -134,7 +134,10 @@ async function precacheImage(url) {
   }
   const response = await fetch(parsed.href, { credentials: "same-origin", cache: "reload" });
   if (response.ok && response.type === "basic") {
-    await cache.put(new Request(parsed.href), response.clone());
+    await cache
+      .put(new Request(parsed.href), response.clone())
+      .then(() => trimCache(cache, 300))
+      .catch(() => undefined);
   }
 }
 
@@ -237,7 +240,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith("/comparativa") ||
     url.pathname.startsWith("/api/profile/") ||
     url.pathname.startsWith("/api/notifications") ||
-    url.pathname.startsWith("/api/push")
+    url.pathname.startsWith("/api/push") ||
+    url.pathname.startsWith("/api/offline-sync")
   ) {
     return;
   }
@@ -272,7 +276,7 @@ self.addEventListener("fetch", (event) => {
               .open(RSC_CACHE_NAME)
               .then(async (cache) => {
                 await cache.put(rscCacheKey, copy);
-                await trimCache(cache, 40);
+                await trimCache(cache, 60);
               })
               .catch(() => undefined);
           }
@@ -301,7 +305,7 @@ self.addEventListener("fetch", (event) => {
               .open(PAGES_CACHE_NAME)
               .then(async (cache) => {
                 await cache.put(request, copy);
-                await trimCache(cache, 30);
+                await trimCache(cache, 60);
               })
               .catch(() => undefined);
           }
@@ -601,20 +605,33 @@ async function flushOfflineMutationsInBackground() {
       return;
     }
     const payload = await response.json();
+    const sentByEntryId = new Map(
+      pending
+        .filter((item) => item && typeof item.entryId === "string")
+        .map((item) => [item.entryId, typeof item.updatedAt === "number" ? item.updatedAt : 0]),
+    );
     const applied = Array.isArray(payload?.applied)
       ? payload.applied.filter((id) => typeof id === "string")
       : [];
-    const failedIds = Array.isArray(payload?.failed)
+    const permanentFailedIds = Array.isArray(payload?.failed)
       ? payload.failed
-          .map((item) => (item && typeof item.entryId === "string" ? item.entryId : null))
-          .filter((id) => typeof id === "string")
+          .filter((item) => item && typeof item.entryId === "string" && item.retryable === false)
+          .map((item) => item.entryId)
       : [];
 
-    if (applied.length > 0 || failedIds.length > 0) {
+    const idsToCheck = [...new Set([...applied, ...permanentFailedIds])];
+    if (idsToCheck.length > 0) {
       const writeTransaction = db.transaction(OFFLINE_STORE_NAME, "readwrite");
       const store = writeTransaction.objectStore(OFFLINE_STORE_NAME);
-      for (const entryId of [...applied, ...failedIds]) {
-        store.delete(entryId);
+      for (const entryId of idsToCheck) {
+        const sentAt = sentByEntryId.get(entryId);
+        if (sentAt === undefined) {
+          continue;
+        }
+        const existing = await offlineRequestResult(store.get(entryId));
+        if (existing && typeof existing.updatedAt === "number" && existing.updatedAt <= sentAt) {
+          store.delete(entryId);
+        }
       }
       await new Promise((resolve, reject) => {
         writeTransaction.oncomplete = () => resolve();

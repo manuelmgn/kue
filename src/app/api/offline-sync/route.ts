@@ -39,6 +39,7 @@ const bodySchema = z.object({
 interface FailedMutation {
   entryId: string;
   error: string;
+  retryable: boolean;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -92,13 +93,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       applied.push(mutation.entryId);
     } catch (error) {
       if (error instanceof DomainError) {
-        failed.push({ entryId: mutation.entryId, error: error.message });
+        failed.push({ entryId: mutation.entryId, error: error.message, retryable: false });
         continue;
       }
       console.error("[KUE] Offline sync mutation error:", error);
       failed.push({
         entryId: mutation.entryId,
         error: "No se pudo guardar el cambio en el servidor",
+        retryable: true,
       });
     }
   }

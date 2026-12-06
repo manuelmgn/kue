@@ -1,5 +1,7 @@
 "use client";
 
+import { clearPendingMutations } from "@/domain/offline-queue";
+
 type NavigatorWithPwa = Navigator & {
   standalone?: boolean;
   install?: (options?: { manifest?: string; manifestId?: string }) => Promise<void>;
@@ -102,6 +104,17 @@ export function syncAppBadge(unreadCount: number): void {
 
 export async function unsubscribeCurrentDevicePush(): Promise<void> {
   syncAppBadge(0);
+  await clearPendingMutations().catch(() => undefined);
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith("kue-offline-festival:")) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
     return;
   }

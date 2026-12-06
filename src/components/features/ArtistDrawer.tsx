@@ -386,8 +386,12 @@ export function ArtistDrawer({
     };
 
     if (!isOnline()) {
-      await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
-      commitPreNotes(text, true);
+      const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+      if (queued) {
+        commitPreNotes(text, true);
+      } else {
+        setPreNotesState("error");
+      }
       return;
     }
 
@@ -399,8 +403,12 @@ export function ArtistDrawer({
       }
       commitPreNotes(res.data.preNotes, false);
     } catch {
-      await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
-      commitPreNotes(text, true);
+      const queued = await queueEntryMutation({ entryId: targetEntryId, preNotes: text });
+      if (queued) {
+        commitPreNotes(text, true);
+      } else {
+        setPreNotesState("error");
+      }
     }
   };
 
@@ -541,11 +549,18 @@ export function ArtistDrawer({
         }
         return;
       }
-      await queueEntryMutation({
+      const queued = await queueEntryMutation({
         entryId: targetEntryId,
         liveRating: next.liveRating,
         liveNotes: next.liveNotes,
       });
+      if (!queued) {
+        if (activeEntryIdRef.current === targetEntryId && liveSaveSeqRef.current === seq) {
+          setLiveSaveState("error");
+          setLiveSaveError(dict.common.saveError);
+        }
+        return;
+      }
       // Shared schedule edits require an admin connection; keep the last saved
       // schedule locally and only queue the private live review.
       commitLiveReview(

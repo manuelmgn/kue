@@ -138,18 +138,17 @@ export async function queueEntryMutation(
     return false;
   }
   try {
-    const readTransaction = db.transaction(OFFLINE_STORE_NAME, "readonly");
-    const current = await requestResult(
-      readTransaction.objectStore(OFFLINE_STORE_NAME).get(patch.entryId),
-    );
+    // Use a single readwrite transaction so concurrent edits on the same entry
+    // cannot lose updates between get() and put().
+    const transaction = db.transaction(OFFLINE_STORE_NAME, "readwrite");
+    const store = transaction.objectStore(OFFLINE_STORE_NAME);
+    const current = await requestResult(store.get(patch.entryId));
     const merged = mergeOfflineMutation(current as OfflineEntryMutation | undefined, {
       ...patch,
       updatedAt: Date.now(),
     });
-
-    const writeTransaction = db.transaction(OFFLINE_STORE_NAME, "readwrite");
-    writeTransaction.objectStore(OFFLINE_STORE_NAME).put(merged);
-    await waitForTransaction(writeTransaction);
+    store.put(merged);
+    await waitForTransaction(transaction);
     notifyQueueChange();
     void requestBackgroundSync();
     return true;
@@ -191,7 +190,68 @@ export async function countPendingMutations(): Promise<number> {
   }
 }
 
-export async function removePendingMutations(entryIds: string[]): Promise<void> {
+export interface OfflineSyncReconciliation {
+  removableTimestamps: Map<string, number>;
+  appliedCount: number;
+  permanentFailedCount: number;
+  retryableFailedCount: number;
+}
+
+/**
+ * Computes which queued entries are safe to remove after `/api/offline-sync` responds.
+ * - `applied` entries and permanent (`retryable === false`) failures are marked removable
+ *   with the `updatedAt` timestamp that was actually sent, so newer in-flight edits are kept.
+ * - Transient server errors (`retryable !== false`) are preserved in IndexedDB for retry.
+ */
+export function resolveOfflineSyncReconciliation(
+  sent: OfflineEntryMutation[],
+  payload: { applied?: unknown; failed?: unknown },
+): OfflineSyncReconciliation {
+  const sentByEntryId = new Map(sent.map((item) => [item.entryId, item.updatedAt]));
+  const removableTimestamps = new Map<string, number>();
+
+  const applied = Array.isArray(payload.applied)
+    ? payload.applied.filter((id): id is string => typeof id === "string")
+    : [];
+  for (const entryId of applied) {
+    const sentAt = sentByEntryId.get(entryId);
+    if (sentAt !== undefined) {
+      removableTimestamps.set(entryId, sentAt);
+    }
+  }
+
+  let permanentFailedCount = 0;
+  let retryableFailedCount = 0;
+  const failedItems = Array.isArray(payload.failed)
+    ? (payload.failed as Array<{ entryId?: unknown; retryable?: unknown }>)
+    : [];
+  for (const item of failedItems) {
+    if (!item || typeof item.entryId !== "string") {
+      continue;
+    }
+    if (item.retryable === false) {
+      permanentFailedCount += 1;
+      const sentAt = sentByEntryId.get(item.entryId);
+      if (sentAt !== undefined) {
+        removableTimestamps.set(item.entryId, sentAt);
+      }
+    } else {
+      retryableFailedCount += 1;
+    }
+  }
+
+  return {
+    removableTimestamps,
+    appliedCount: applied.length,
+    permanentFailedCount,
+    retryableFailedCount,
+  };
+}
+
+export async function removePendingMutations(
+  entryIds: string[],
+  expectedUpdatedAt?: Map<string, number>,
+): Promise<void> {
   if (entryIds.length === 0) {
     return;
   }
@@ -203,7 +263,17 @@ export async function removePendingMutations(entryIds: string[]): Promise<void> 
     const transaction = db.transaction(OFFLINE_STORE_NAME, "readwrite");
     const store = transaction.objectStore(OFFLINE_STORE_NAME);
     for (const entryId of entryIds) {
-      store.delete(entryId);
+      const maxUpdatedAt = expectedUpdatedAt?.get(entryId);
+      if (maxUpdatedAt === undefined) {
+        store.delete(entryId);
+        continue;
+      }
+      const existing = (await requestResult(store.get(entryId))) as
+        | OfflineEntryMutation
+        | undefined;
+      if (existing && existing.updatedAt <= maxUpdatedAt) {
+        store.delete(entryId);
+      }
     }
     await waitForTransaction(transaction);
     notifyQueueChange();
@@ -283,23 +353,23 @@ export function flushOfflineQueue(): Promise<OfflineSyncResult> {
         applied?: unknown;
         failed?: unknown;
       };
-      const applied = Array.isArray(payload.applied)
-        ? payload.applied.filter((id): id is string => typeof id === "string")
-        : [];
-      const failedEntries = Array.isArray(payload.failed)
-        ? (payload.failed as Array<{ entryId?: unknown }>).filter(
-            (item): item is { entryId: string } =>
-              Boolean(item) && typeof item.entryId === "string",
-          )
-        : [];
-      const failedIds = failedEntries.map((item) => item.entryId);
-      await removePendingMutations([...applied, ...failedIds]);
-      if (applied.length > 0 && typeof window !== "undefined") {
+      const reconciled = resolveOfflineSyncReconciliation(pending, payload);
+      await removePendingMutations(
+        Array.from(reconciled.removableTimestamps.keys()),
+        reconciled.removableTimestamps,
+      );
+      if (reconciled.appliedCount > 0 && typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent(OFFLINE_QUEUE_SYNCED_EVENT, { detail: { applied: applied.length } }),
+          new CustomEvent(OFFLINE_QUEUE_SYNCED_EVENT, {
+            detail: { applied: reconciled.appliedCount },
+          }),
         );
       }
-      return { applied: applied.length, failed: failedIds.length, offline: false };
+      return {
+        applied: reconciled.appliedCount,
+        failed: reconciled.permanentFailedCount + reconciled.retryableFailedCount,
+        offline: false,
+      };
     } catch {
       return { applied: 0, failed: pending.length, offline: true };
     }
