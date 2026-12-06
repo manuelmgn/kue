@@ -278,7 +278,7 @@ export const es: Dictionary = {
     artistRatingGlobal: "Valoración general del artista",
     jointBadge: "ACTUACIÓN CONJUNTA",
     preBadge: (rating: number) => `GANAS ${rating}/5`,
-    entrySectionTitle: "ACTUACIÓN EN ESTE FESTIVAL · GANAS DE VERLA",
+    entrySectionTitle: "GANAS DE VER ESTA ACTUACIÓN",
     entryPreNotesLabel: "Notas de esta actuación",
     entryPreNotesPlaceholder: "Expectativas, quién toca, recordatorios para el concierto...",
     jointAlbumsTitle: "Discografía conjunta",
@@ -287,7 +287,7 @@ export const es: Dictionary = {
     editArtists: "Editar artistas",
     editArtistsPlaceholder: "Nombres separados por comas",
     reparseArtists: "Reanalizar",
-    postFestivalTitle: "POST-FESTIVAL · VALORACIÓN EN DIRECTO",
+    postFestivalTitle: "VALORACIÓN DEL DIRECTO",
   },
   disambiguate: {
     title: "Desambiguar en MusicBrainz",

@@ -278,7 +278,7 @@ export const ptPT: Dictionary = {
     artistRatingGlobal: "Avaliação geral do artista",
     jointBadge: "ATUAÇÃO CONJUNTA",
     preBadge: (rating: number) => `VONTADE ${rating}/5`,
-    entrySectionTitle: "ATUAÇÃO NESTE FESTIVAL · VONTADE DE A VER",
+    entrySectionTitle: "VONTADE DE VER ESTA ATUAÇÃO",
     entryPreNotesLabel: "Notas desta atuação",
     entryPreNotesPlaceholder: " expetativas, quem toca, lembretes para o concerto...",
     jointAlbumsTitle: "Discografia conjunta",
@@ -287,7 +287,7 @@ export const ptPT: Dictionary = {
     editArtists: "Editar artistas",
     editArtistsPlaceholder: "Nomes separados por vírgulas",
     reparseArtists: "Reanalisar",
-    postFestivalTitle: "PÓS-FESTIVAL · AVALIAÇÃO AO VIVO",
+    postFestivalTitle: "AVALIAÇÃO AO VIVO",
   },
   disambiguate: {
     title: "Desambiguar no MusicBrainz",
