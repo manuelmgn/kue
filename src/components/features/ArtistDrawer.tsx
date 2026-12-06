@@ -1505,7 +1505,10 @@ export function ArtistDrawer({
         ) : null}
         <button
           type="button"
-          onClick={onPrevEntry}
+          onClick={() => {
+            flushLiveOnBlur();
+            onPrevEntry?.();
+          }}
           disabled={!hasPrevEntry}
           aria-label={dict.drawer.prevEntryAria}
           className="cursor-pointer border-l border-line px-3 font-mono text-xs text-ink transition-colors hover:bg-surface-elevated disabled:cursor-not-allowed disabled:opacity-35"
@@ -1514,7 +1517,10 @@ export function ArtistDrawer({
         </button>
         <button
           type="button"
-          onClick={onNextEntry}
+          onClick={() => {
+            flushLiveOnBlur();
+            onNextEntry?.();
+          }}
           disabled={!hasNextEntry}
           aria-label={dict.drawer.nextEntryAria}
           className="cursor-pointer border-l border-line px-3 font-mono text-xs text-ink transition-colors hover:bg-surface-elevated disabled:cursor-not-allowed disabled:opacity-35"
