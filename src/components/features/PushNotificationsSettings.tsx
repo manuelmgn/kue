@@ -21,6 +21,19 @@ type PushUiState =
   | "inactive"
   | "active";
 
+function keysEqual(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.byteLength) {
+    return false;
+  }
+  const view = new Uint8Array(a);
+  for (let i = 0; i < view.length; i += 1) {
+    if (view[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function PushNotificationsSettings({ initialStatus }: PushNotificationsSettingsProps) {
   const { locale, dict } = useI18n();
   const [vapidPublicKey, setVapidPublicKey] = useState(initialStatus.vapidPublicKey);
@@ -77,8 +90,20 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
         if (cancelled) return;
 
         if (existingSub && Notification.permission === "granted") {
-          setCurrentEndpoint(existingSub.endpoint);
-          setUiState("active");
+          const expectedKey = initialStatus.vapidPublicKey
+            ? urlBase64ToUint8Array(initialStatus.vapidPublicKey)
+            : null;
+          const keyMatches =
+            !expectedKey || keysEqual(existingSub.options?.applicationServerKey, expectedKey);
+
+          if (!keyMatches || initialStatus.devices.length === 0) {
+            // Browser has a stale subscription or server no longer has it (e.g. deleted remotely)
+            setCurrentEndpoint(null);
+            setUiState("inactive");
+          } else {
+            setCurrentEndpoint(existingSub.endpoint);
+            setUiState("active");
+          }
         } else {
           setCurrentEndpoint(null);
           setUiState("inactive");
@@ -94,7 +119,7 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialStatus.devices.length, initialStatus.vapidPublicKey]);
 
   const refreshServerStatus = async () => {
     try {
@@ -143,11 +168,17 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
       }
 
       const registration = await navigator.serviceWorker.ready;
+      const expectedKey = urlBase64ToUint8Array(activeKey);
       let subscription = await registration.pushManager.getSubscription();
+      if (subscription && !keysEqual(subscription.options?.applicationServerKey, expectedKey)) {
+        // VAPID key rotated: unsubscribe stale browser subscription before re-subscribing
+        await subscription.unsubscribe().catch(() => undefined);
+        subscription = null;
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(activeKey),
+          applicationServerKey: expectedKey,
         });
       }
 
@@ -291,7 +322,14 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
         body: JSON.stringify({ subscriptionId }),
       });
       if (res.ok) {
-        setDevices((prev) => prev.filter((d) => d.id !== subscriptionId));
+        setDevices((prev) => {
+          const remaining = prev.filter((d) => d.id !== subscriptionId);
+          if (remaining.length === 0 && uiState === "active") {
+            setUiState("inactive");
+            setCurrentEndpoint(null);
+          }
+          return remaining;
+        });
       }
     } finally {
       setRemovingId(null);
