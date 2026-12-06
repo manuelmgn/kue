@@ -44,6 +44,7 @@ export async function searchArtistsAction(query: string) {
 
 function revalidateArtistViews() {
   revalidatePath("/");
+  revalidatePath("/admin");
   revalidatePath("/festivals", "layout");
   revalidatePath("/search");
   revalidatePath("/lineup");

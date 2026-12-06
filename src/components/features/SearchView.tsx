@@ -260,6 +260,11 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
                           </span>
                         ) : null}
                       </div>
+                      {artist.aliases && artist.aliases.length > 0 ? (
+                        <div className="mt-0.5 truncate font-mono text-[0.64rem] text-ink-muted">
+                          {artist.aliases.join(" · ")}
+                        </div>
+                      ) : null}
                       <div className="mt-1 font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
                         {[artist.country, dict.search.festivalsAppearances(artist.festivals.length)]
                           .filter(Boolean)

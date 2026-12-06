@@ -2,10 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
+import type { AdminArtistListDTO, AdminArtistRowDTO } from "@/components/features/types";
 import {
+  type AdminAddArtistAliasInput,
+  type AdminCreateArtistInput,
   type AdminCreateUserInput,
+  type AdminDeleteArtistInput,
   type AdminDeleteUserInput,
+  type AdminListArtistsInput,
+  type AdminMergeArtistsInput,
+  type AdminRemoveArtistAliasInput,
   type AdminResetPasswordInput,
+  type AdminResyncArtistInput,
+  type AdminUpdateArtistInput,
   type AdminUpdateUserActiveInput,
   type AdminUpdateUserRoleInput,
   type CreateInvitationInput,
@@ -19,6 +28,17 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requireActionAdmin } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
+import {
+  adminAddArtistAlias,
+  adminCreateArtist,
+  adminDeleteArtist,
+  adminMergeArtists,
+  adminRemoveArtistAlias,
+  adminResyncArtist,
+  adminUpdateArtist,
+  getAdminArtistRow,
+  listAdminArtists,
+} from "@/server/services/artists";
 import {
   deleteFestivalBrand,
   deleteFestivalEdition,
@@ -251,4 +271,112 @@ export async function adminDeleteFestivalAction(
     revalidateCatalogPaths();
     return { deleted: true };
   });
+}
+
+export async function adminListArtistsAction(
+  input: AdminListArtistsInput = {},
+): Promise<ActionResult<AdminArtistListDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    return listAdminArtists(input);
+  }, dict.common.unexpectedError);
+}
+
+export async function adminGetArtistRowAction(
+  artistId: string,
+): Promise<ActionResult<AdminArtistRowDTO | null>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const cleanId = typeof artistId === "string" ? artistId.trim() : "";
+    if (!cleanId || cleanId.length > 128) {
+      return null;
+    }
+    return getAdminArtistRow(cleanId);
+  }, dict.common.unexpectedError);
+}
+
+export async function adminCreateArtistAction(
+  input: AdminCreateArtistInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminCreateArtist(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminUpdateArtistAction(
+  input: AdminUpdateArtistInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminUpdateArtist(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminAddArtistAliasAction(
+  input: AdminAddArtistAliasInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminAddArtistAlias(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminRemoveArtistAliasAction(
+  input: AdminRemoveArtistAliasInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminRemoveArtistAlias(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminMergeArtistsAction(
+  input: AdminMergeArtistsInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminMergeArtists(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminResyncArtistAction(
+  input: AdminResyncArtistInput,
+): Promise<ActionResult<AdminArtistRowDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const artist = await adminResyncArtist(input);
+    revalidateCatalogPaths();
+    return artist;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminDeleteArtistAction(
+  input: AdminDeleteArtistInput,
+): Promise<ActionResult<{ deleted: true }>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    await adminDeleteArtist(input);
+    revalidateCatalogPaths();
+    return { deleted: true };
+  }, dict.common.unexpectedError);
 }

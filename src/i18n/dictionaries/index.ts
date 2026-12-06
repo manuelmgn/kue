@@ -165,6 +165,7 @@ export interface Dictionary {
   festivalHome: {
     summaryLabel: string;
     pastEditionLabel: string;
+    rateLiveShows: string;
     officialWeb: string;
     instagram: string;
     youtube: string;
@@ -213,6 +214,11 @@ export interface Dictionary {
     viewGrid: string;
     viewIndex: string;
     postFestivalHint: string;
+    postTriageProgress: (rated: number, total: number) => string;
+    postFilterAll: (count: number) => string;
+    postFilterMustPre: (count: number) => string;
+    postFilterUnrated: (count: number) => string;
+    postFilterRated: (count: number) => string;
   };
   ratingControl: {
     rateAria: (step: number) => string;
@@ -281,6 +287,8 @@ export interface Dictionary {
     preRatingAria: (rating: number | null) => string;
     addFestivalToRateTitle: string;
     addFestivalToRateHint: string;
+    prevEntryAria: string;
+    nextEntryAria: string;
   };
   disambiguate: {
     title: string;
@@ -646,10 +654,12 @@ export interface Dictionary {
     tabUsers: (count: number) => string;
     tabInvitations: (count: number) => string;
     tabCatalog: (count: number) => string;
+    tabArtists: (count: number) => string;
     statUsers: string;
     statActiveSessions: string;
     statFestivals: string;
     statEditions: string;
+    statArtists: string;
     newInvitationButton: string;
     invitationsTitle: string;
     invitationsDescription: string;
@@ -723,6 +733,66 @@ export interface Dictionary {
     deleteFestival: string;
     deleteFestivalConfirm: (name: string) => string;
     followersCount: (count: number) => string;
+    artists: {
+      newArtistButton: string;
+      createArtistTitle: string;
+      createArtistDescription: string;
+      nameLabel: string;
+      namePlaceholder: string;
+      aliasesLabel: string;
+      aliasesPlaceholder: string;
+      countryLabel: string;
+      countryPlaceholder: string;
+      createSubmit: string;
+      creating: string;
+      createdNotice: (name: string) => string;
+      searchPlaceholder: string;
+      filterAll: string;
+      filterUnassigned: string;
+      filterNoPhoto: string;
+      filterUnidentified: string;
+      filterWithAliases: string;
+      empty: string;
+      noFestivalBadge: string;
+      photoLockedBadge: string;
+      noPhotoBadge: string;
+      mbidMissing: string;
+      alsoKnownAs: string;
+      albumsCount: (count: number) => string;
+      ratingsCount: (count: number) => string;
+      manageButton: string;
+      reidentifyButton: string;
+      resyncButton: string;
+      clearIdentityButton: string;
+      clearIdentityConfirm: (name: string) => string;
+      identityClearedNotice: string;
+      resyncQueuedNotice: string;
+      reidentifiedNotice: string;
+      editDetailsTitle: string;
+      keepOldNameAsAlias: string;
+      saveDetails: string;
+      updatedNotice: string;
+      aliasesTitle: string;
+      aliasesHint: string;
+      addAliasPlaceholder: string;
+      addAliasButton: string;
+      removeAliasAria: (name: string) => string;
+      aliasAddedNotice: string;
+      aliasRemovedNotice: string;
+      photoTitle: string;
+      mergeTitle: string;
+      mergeHint: string;
+      mergeSearchPlaceholder: string;
+      mergeButton: string;
+      mergeConfirm: (source: string, target: string) => string;
+      mergedNotice: (source: string, target: string) => string;
+      deleteButton: string;
+      deleteConfirm: (name: string) => string;
+      deletedNotice: (name: string) => string;
+      showingRange: (from: number, to: number, total: number) => string;
+      prevPage: string;
+      nextPage: string;
+    };
   };
   groupPlanning: {
     tabComparison: string;

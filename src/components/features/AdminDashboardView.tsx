@@ -16,6 +16,7 @@ import {
   adminUpdateFestivalAction,
 } from "@/actions/admin-actions";
 import { createFestivalAction, createFestivalEditionAction } from "@/actions/festival-actions";
+import { AdminArtistsPanel } from "@/components/features/AdminArtistsPanel";
 import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
 import {
   type EditableSocialLinkRow,
@@ -25,7 +26,7 @@ import {
   validateEditableSocialLinkRows,
 } from "@/components/features/FestivalSocialLinksField";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
-import type { CatalogFestivalDTO } from "@/components/features/types";
+import type { AdminArtistListDTO, CatalogFestivalDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange, formatDateTime } from "@/domain/date-format";
@@ -51,9 +52,17 @@ interface AdminDashboardViewProps {
   initialUsers: AdminUserRowDTO[];
   initialInvitations: InvitationLinkDTO[];
   initialCatalog: CatalogFestivalDTO[];
-  initialTab?: "users" | "invitations" | "catalog" | undefined;
+  initialArtists?: AdminArtistListDTO | undefined;
+  initialTab?: "users" | "invitations" | "catalog" | "artists" | undefined;
   initialEditFestivalId?: string | undefined;
 }
+
+const EMPTY_ADMIN_ARTISTS: AdminArtistListDTO = {
+  items: [],
+  total: 0,
+  page: 1,
+  pageSize: 50,
+};
 
 const INVITATION_USES_OPTIONS = Array.from(
   { length: INVITATION_MAX_USES - INVITATION_MIN_USES + 1 },
@@ -82,6 +91,7 @@ export function AdminDashboardView({
   initialUsers,
   initialInvitations,
   initialCatalog,
+  initialArtists,
   initialTab = "users",
   initialEditFestivalId,
 }: AdminDashboardViewProps) {
@@ -93,7 +103,7 @@ export function AdminDashboardView({
     ? (initialCatalog.find((f) => f.id === initialEditFestivalId) ?? null)
     : null;
 
-  const [activeTab, setActiveTab] = useState<"users" | "invitations" | "catalog">(
+  const [activeTab, setActiveTab] = useState<"users" | "invitations" | "catalog" | "artists">(
     initialEditFestival ? "catalog" : initialTab,
   );
   const [stats, setStats] = useState(initialStats);
@@ -867,18 +877,19 @@ export function AdminDashboardView({
       </div>
 
       {/* Structural 1px metrics strip */}
-      <div className="grid grid-cols-2 border-b border-line sm:grid-cols-4">
+      <div className="grid grid-cols-2 border-b border-line sm:grid-cols-5">
         {[
           { label: dict.admin.statUsers, value: `${stats.activeUsers}/${stats.totalUsers}` },
           { label: dict.admin.statActiveSessions, value: String(stats.activeSessions) },
           { label: dict.admin.statFestivals, value: String(stats.totalFestivals) },
           { label: dict.admin.statEditions, value: String(stats.totalEditions) },
+          { label: dict.admin.statArtists, value: String(stats.totalArtists) },
         ].map((item, idx) => (
           <div
             key={item.label}
             className={`px-5 py-4 sm:px-6 ${idx % 2 === 0 ? "border-r border-line" : ""} ${
-              idx < 2 ? "border-b border-line sm:border-b-0" : ""
-            } ${idx < 3 ? "sm:border-r sm:border-line" : ""}`}
+              idx < 4 ? "border-b border-line sm:border-b-0 sm:border-r sm:border-line" : ""
+            } ${idx === 4 ? "col-span-2 border-r-0 sm:col-span-1" : ""}`}
           >
             <div className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
               {item.label}
@@ -1005,14 +1016,14 @@ export function AdminDashboardView({
         </p>
       ) : null}
 
-      {/* Tabs: Users | Invitations | Catalog */}
-      <div role="tablist" className="grid grid-cols-3 border-b border-line">
+      {/* Tabs: Users | Invitations | Catalog | Artists */}
+      <div role="tablist" className="grid grid-cols-2 border-b border-line sm:grid-cols-4">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "users"}
           onClick={() => setActiveTab("users")}
-          className={`cursor-pointer border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+          className={`cursor-pointer border-b border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors sm:border-b-0 ${
             activeTab === "users"
               ? "bg-acid font-semibold text-acid-ink"
               : "text-ink-muted hover:bg-surface hover:text-ink"
@@ -1025,7 +1036,7 @@ export function AdminDashboardView({
           role="tab"
           aria-selected={activeTab === "invitations"}
           onClick={() => setActiveTab("invitations")}
-          className={`cursor-pointer border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+          className={`cursor-pointer border-b border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors sm:border-b-0 sm:border-r ${
             activeTab === "invitations"
               ? "bg-acid font-semibold text-acid-ink"
               : "text-ink-muted hover:bg-surface hover:text-ink"
@@ -1038,13 +1049,26 @@ export function AdminDashboardView({
           role="tab"
           aria-selected={activeTab === "catalog"}
           onClick={() => setActiveTab("catalog")}
-          className={`cursor-pointer px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+          className={`cursor-pointer border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
             activeTab === "catalog"
               ? "bg-acid font-semibold text-acid-ink"
               : "text-ink-muted hover:bg-surface hover:text-ink"
           }`}
         >
           {dict.admin.tabCatalog(catalog.length)}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "artists"}
+          onClick={() => setActiveTab("artists")}
+          className={`cursor-pointer px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+            activeTab === "artists"
+              ? "bg-acid font-semibold text-acid-ink"
+              : "text-ink-muted hover:bg-surface hover:text-ink"
+          }`}
+        >
+          {dict.admin.tabArtists(stats.totalArtists)}
         </button>
       </div>
 
@@ -1916,6 +1940,19 @@ export function AdminDashboardView({
             </ul>
           )}
         </section>
+      ) : null}
+
+      {/* TAB 4: Global Artists */}
+      {activeTab === "artists" ? (
+        <AdminArtistsPanel
+          initialData={initialArtists ?? EMPTY_ADMIN_ARTISTS}
+          onTotalArtistsChange={(delta) =>
+            setStats((prev) => ({
+              ...prev,
+              totalArtists: Math.max(0, prev.totalArtists + delta),
+            }))
+          }
+        />
       ) : null}
     </main>
   );

@@ -630,6 +630,74 @@ export const disambiguateArtistSchema = z.object({
 });
 export type DisambiguateArtistInput = z.infer<typeof disambiguateArtistSchema>;
 
+// Admin Artist Catalog & Aliases schemas
+
+export const ADMIN_ARTIST_FILTERS = [
+  "ALL",
+  "UNASSIGNED",
+  "NO_PHOTO",
+  "UNIDENTIFIED",
+  "WITH_ALIASES",
+] as const;
+export const adminArtistFilterSchema = z.enum(ADMIN_ARTIST_FILTERS);
+export type AdminArtistFilter = z.infer<typeof adminArtistFilterSchema>;
+
+export const adminListArtistsSchema = z.object({
+  query: z.string().trim().max(160).optional(),
+  filter: adminArtistFilterSchema.default("ALL"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type AdminListArtistsInput = z.input<typeof adminListArtistsSchema>;
+
+export const adminCreateArtistSchema = z.object({
+  name: z.string().trim().min(1, "El nombre del artista es obligatorio").max(160),
+  aliases: z
+    .array(z.string().trim().min(1).max(160))
+    .max(20, "No se pueden añadir más de 20 nombres alternativos")
+    .optional(),
+  country: z.string().trim().max(10).nullable().optional(),
+  mbid: z.guid({ error: "MBID inválido" }).nullable().optional(),
+});
+export type AdminCreateArtistInput = z.infer<typeof adminCreateArtistSchema>;
+
+export const adminUpdateArtistSchema = z.object({
+  artistId: z.string().min(1),
+  name: z.string().trim().min(1, "El nombre del artista es obligatorio").max(160),
+  country: z.string().trim().max(10).nullable().optional(),
+  keepOldNameAsAlias: z.boolean().optional(),
+});
+export type AdminUpdateArtistInput = z.infer<typeof adminUpdateArtistSchema>;
+
+export const adminAddArtistAliasSchema = z.object({
+  artistId: z.string().min(1),
+  name: z.string().trim().min(1, "El nombre alternativo es obligatorio").max(160),
+});
+export type AdminAddArtistAliasInput = z.infer<typeof adminAddArtistAliasSchema>;
+
+export const adminRemoveArtistAliasSchema = z.object({
+  artistId: z.string().min(1),
+  aliasId: z.string().min(1),
+});
+export type AdminRemoveArtistAliasInput = z.infer<typeof adminRemoveArtistAliasSchema>;
+
+export const adminMergeArtistsSchema = z.object({
+  sourceArtistId: z.string().min(1),
+  targetArtistId: z.string().min(1),
+});
+export type AdminMergeArtistsInput = z.infer<typeof adminMergeArtistsSchema>;
+
+export const adminDeleteArtistSchema = z.object({
+  artistId: z.string().min(1),
+});
+export type AdminDeleteArtistInput = z.infer<typeof adminDeleteArtistSchema>;
+
+export const adminResyncArtistSchema = z.object({
+  artistId: z.string().min(1),
+  clearIdentity: z.boolean().optional(),
+});
+export type AdminResyncArtistInput = z.infer<typeof adminResyncArtistSchema>;
+
 export const updateAlbumPinSchema = z.object({
   albumId: z.string().min(1),
   isPinned: z.boolean(),

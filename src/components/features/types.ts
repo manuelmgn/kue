@@ -180,6 +180,7 @@ export interface FestivalAppearanceDTO {
 export interface ArtistDetailDTO {
   id: string;
   name: string;
+  aliases?: string[];
   mbid: string | null;
   country: string | null;
   bio: string | null;
@@ -326,6 +327,7 @@ export interface SocialPostItemDTO {
 export interface GlobalArtistSearchItemDTO {
   id: string;
   name: string;
+  aliases?: string[];
   country: string | null;
   imagePath: string | null;
   rating: number | null;
@@ -340,6 +342,42 @@ export interface GlobalArtistSearchItemDTO {
     preRating: number | null;
     status: ArtistStatus;
   }>;
+}
+
+export interface AdminArtistAliasDTO {
+  id: string;
+  name: string;
+}
+
+export interface AdminArtistFestivalAppearanceDTO {
+  editionId: string;
+  festivalName: string;
+  festivalBrandSlug: string;
+  editionSlug: string;
+  year: number;
+}
+
+export interface AdminArtistRowDTO {
+  id: string;
+  name: string;
+  aliases: AdminArtistAliasDTO[];
+  mbid: string | null;
+  country: string | null;
+  imagePath: string | null;
+  imageLocked: boolean;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  albumsCount: number;
+  ratingsCount: number;
+  festivals: AdminArtistFestivalAppearanceDTO[];
+  createdAt: string;
+}
+
+export interface AdminArtistListDTO {
+  items: AdminArtistRowDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface SharedFestivalMatchDTO {

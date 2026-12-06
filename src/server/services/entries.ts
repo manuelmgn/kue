@@ -484,13 +484,25 @@ export async function updateEntryArtists(
   );
 
   const { createdIds: newArtistIds, orderedArtistIds } = await db.$transaction(async (tx) => {
-    const existingArtists = await tx.artist.findMany({
-      where: { normalizedName: { in: uniqueNames.map((item) => item.normalized) } },
-      select: { id: true, normalizedName: true },
-    });
+    const uniqueNormalized = uniqueNames.map((item) => item.normalized);
+    const [existingArtists, existingAliases] = await Promise.all([
+      tx.artist.findMany({
+        where: { normalizedName: { in: uniqueNormalized } },
+        select: { id: true, normalizedName: true },
+      }),
+      tx.artistAlias.findMany({
+        where: { normalizedName: { in: uniqueNormalized } },
+        select: { artistId: true, normalizedName: true },
+      }),
+    ]);
     const artistIdByNormalized = new Map(
       existingArtists.map((artist) => [artist.normalizedName, artist.id]),
     );
+    for (const alias of existingAliases) {
+      if (!artistIdByNormalized.has(alias.normalizedName)) {
+        artistIdByNormalized.set(alias.normalizedName, alias.artistId);
+      }
+    }
 
     const createdIds: string[] = [];
     for (const item of uniqueNames) {
@@ -514,7 +526,7 @@ export async function updateEntryArtists(
     if (ordered.some((id) => !id)) {
       throw new DomainError("No se pudieron resolver los artistas de la actuación");
     }
-    const resolvedIds = ordered as string[];
+    const resolvedIds = Array.from(new Set(ordered as string[]));
 
     await tx.festivalEntryArtist.deleteMany({ where: { entryId: input.entryId } });
     await tx.festivalEntryArtist.createMany({

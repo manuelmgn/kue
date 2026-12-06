@@ -80,7 +80,7 @@ export async function importFestivalLineup(
   const executeImportTransaction = () =>
     db.$transaction(
       async (tx) => {
-        const [existingMax, existingEntries, existingArtists] = await Promise.all([
+        const [existingMax, existingEntries, existingArtists, existingAliases] = await Promise.all([
           tx.festivalEntry.aggregate({
             where: { editionId: input.festivalId },
             _max: { sortOrder: true },
@@ -92,6 +92,10 @@ export async function importFestivalLineup(
           tx.artist.findMany({
             where: { normalizedName: { in: Array.from(allNormalized) } },
             select: { id: true, normalizedName: true },
+          }),
+          tx.artistAlias.findMany({
+            where: { normalizedName: { in: Array.from(allNormalized) } },
+            select: { artistId: true, normalizedName: true },
           }),
         ]);
 
@@ -105,6 +109,11 @@ export async function importFestivalLineup(
         const artistCache = new Map<string, string>(
           existingArtists.map((artist) => [artist.normalizedName, artist.id]),
         );
+        for (const alias of existingAliases) {
+          if (!artistCache.has(alias.normalizedName)) {
+            artistCache.set(alias.normalizedName, alias.artistId);
+          }
+        }
         const newArtistsToCreate: Array<{
           id: string;
           name: string;
@@ -136,6 +145,7 @@ export async function importFestivalLineup(
 
           const resolvedArtistIds: string[] = [];
           const seenInEntry = new Set<string>();
+          const seenArtistIdsInEntry = new Set<string>();
 
           for (const rawName of row.artistNames) {
             const displayName = rawName.trim();
@@ -157,7 +167,10 @@ export async function importFestivalLineup(
               });
             }
 
-            resolvedArtistIds.push(artistId);
+            if (!seenArtistIdsInEntry.has(artistId)) {
+              seenArtistIdsInEntry.add(artistId);
+              resolvedArtistIds.push(artistId);
+            }
           }
 
           if (resolvedArtistIds.length === 0) {

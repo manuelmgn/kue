@@ -1,9 +1,31 @@
-import type { FriendArtistReviewDTO, GlobalArtistSearchItemDTO } from "@/components/features/types";
+import type {
+  AdminArtistFestivalAppearanceDTO,
+  AdminArtistListDTO,
+  AdminArtistRowDTO,
+  FriendArtistReviewDTO,
+  GlobalArtistSearchItemDTO,
+} from "@/components/features/types";
 import { normalizeArtistName } from "@/domain/artist-matching";
 import { DomainError } from "@/domain/errors";
 import { normalizeLegacyEntryState, sortAlbumsForShelf } from "@/domain/rating";
 import {
+  type AdminAddArtistAliasInput,
+  type AdminCreateArtistInput,
+  type AdminDeleteArtistInput,
+  type AdminListArtistsInput,
+  type AdminMergeArtistsInput,
+  type AdminRemoveArtistAliasInput,
+  type AdminResyncArtistInput,
+  type AdminUpdateArtistInput,
   type ArtistStatus,
+  adminAddArtistAliasSchema,
+  adminCreateArtistSchema,
+  adminDeleteArtistSchema,
+  adminListArtistsSchema,
+  adminMergeArtistsSchema,
+  adminRemoveArtistAliasSchema,
+  adminResyncArtistSchema,
+  adminUpdateArtistSchema,
   type DisambiguateArtistInput,
   disambiguateArtistSchema,
   type UpdateAlbumCustomUrlInput,
@@ -16,6 +38,7 @@ import {
   updateArtistRatingSchema,
 } from "@/domain/schemas";
 import type {
+  Prisma,
   ArtistStatus as PrismaArtistStatus,
   PrismaClient,
   ReleaseType,
@@ -71,6 +94,7 @@ interface ArtistDetailEntryRow {
 export interface ArtistDetailResult {
   id: string;
   name: string;
+  aliases: string[];
   mbid: string | null;
   country: string | null;
   bio: string | null;
@@ -137,6 +161,10 @@ export async function getArtistDetail(
         imagePath: true,
         syncStatus: true,
         syncError: true,
+        aliases: {
+          select: { name: true },
+          orderBy: { name: "asc" },
+        },
       },
     }),
     db.userArtistState.findUnique({
@@ -306,6 +334,7 @@ export async function getArtistDetail(
   const detail = {
     id: artist.id,
     name: artist.name,
+    aliases: artist.aliases.map((alias) => alias.name),
     mbid: artist.mbid,
     country: artist.country,
     bio: artist.bio,
@@ -374,6 +403,7 @@ export async function searchCatalogArtists(
     ? {
         OR: [
           { normalizedName: { contains: normalizedNeedle } },
+          { aliases: { some: { normalizedName: { contains: normalizedNeedle } } } },
           {
             entries: {
               some: {
@@ -403,6 +433,10 @@ export async function searchCatalogArtists(
         name: true,
         country: true,
         imagePath: true,
+        aliases: {
+          select: { name: true },
+          orderBy: { name: "asc" },
+        },
         userStates: {
           where: { userId },
           take: 1,
@@ -479,6 +513,7 @@ export async function searchCatalogArtists(
       return {
         id: artist.id,
         name: artist.name,
+        aliases: artist.aliases.map((alias) => alias.name),
         country: artist.country,
         imagePath: artist.imagePath,
         rating: state?.rating ?? null,
@@ -859,4 +894,728 @@ export async function forceArtistPhotoSearch(
     });
   }
   await invalidateCatalogCache([artistCacheTag(artistId)]);
+}
+
+const adminArtistSelect = {
+  id: true,
+  name: true,
+  mbid: true,
+  country: true,
+  imagePath: true,
+  imageLocked: true,
+  syncStatus: true,
+  syncError: true,
+  createdAt: true,
+  aliases: {
+    select: { id: true, name: true },
+    orderBy: { name: "asc" as const },
+  },
+  _count: {
+    select: {
+      albums: true,
+      userStates: true,
+    },
+  },
+  entries: {
+    select: {
+      entry: {
+        select: {
+          edition: {
+            select: {
+              id: true,
+              slug: true,
+              year: true,
+              festival: {
+                select: { slug: true, name: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ArtistSelect;
+
+type AdminArtistSelected = Prisma.ArtistGetPayload<{ select: typeof adminArtistSelect }>;
+
+function mapAdminArtistRow(artist: AdminArtistSelected): AdminArtistRowDTO {
+  const seenEditions = new Set<string>();
+  const festivals: AdminArtistFestivalAppearanceDTO[] = [];
+
+  for (const link of artist.entries) {
+    const ed = link.entry.edition;
+    if (seenEditions.has(ed.id)) continue;
+    seenEditions.add(ed.id);
+    festivals.push({
+      editionId: ed.id,
+      festivalName: ed.festival.name,
+      festivalBrandSlug: ed.festival.slug,
+      editionSlug: ed.slug,
+      year: ed.year,
+    });
+  }
+
+  festivals.sort((a, b) => b.year - a.year || a.festivalName.localeCompare(b.festivalName));
+
+  return {
+    id: artist.id,
+    name: artist.name,
+    aliases: artist.aliases,
+    mbid: artist.mbid,
+    country: artist.country,
+    imagePath: artist.imagePath,
+    imageLocked: artist.imageLocked,
+    syncStatus: artist.syncStatus,
+    syncError: artist.syncError,
+    albumsCount: artist._count.albums,
+    ratingsCount: artist._count.userStates,
+    festivals,
+    createdAt: artist.createdAt.toISOString(),
+  };
+}
+
+export async function getAdminArtistRow(
+  artistId: string,
+  db: PrismaClient = getDb(),
+): Promise<AdminArtistRowDTO | null> {
+  const artist = await db.artist.findUnique({
+    where: { id: artistId },
+    select: adminArtistSelect,
+  });
+  return artist ? mapAdminArtistRow(artist) : null;
+}
+
+export async function listAdminArtists(
+  rawInput: AdminListArtistsInput = {},
+  db: PrismaClient = getDb(),
+): Promise<AdminArtistListDTO> {
+  const input = adminListArtistsSchema.parse(rawInput);
+  const rawQuery = input.query?.trim() ?? "";
+  const normalizedNeedle = normalizeArtistName(rawQuery);
+
+  const conditions: Prisma.ArtistWhereInput[] = [];
+
+  if (rawQuery) {
+    const orClauses: Prisma.ArtistWhereInput[] = [
+      { mbid: { contains: rawQuery } },
+      { country: { contains: rawQuery } },
+    ];
+    if (normalizedNeedle) {
+      orClauses.push(
+        { normalizedName: { contains: normalizedNeedle } },
+        { aliases: { some: { normalizedName: { contains: normalizedNeedle } } } },
+        {
+          entries: {
+            some: {
+              entry: {
+                edition: {
+                  festival: { normalizedName: { contains: normalizedNeedle } },
+                },
+              },
+            },
+          },
+        },
+      );
+    }
+    conditions.push({ OR: orClauses });
+  }
+
+  switch (input.filter) {
+    case "UNASSIGNED":
+      conditions.push({ entries: { none: {} } });
+      break;
+    case "NO_PHOTO":
+      conditions.push({ imagePath: null });
+      break;
+    case "UNIDENTIFIED":
+      conditions.push({ OR: [{ mbid: null }, { syncStatus: "FAILED" }] });
+      break;
+    case "WITH_ALIASES":
+      conditions.push({ aliases: { some: {} } });
+      break;
+    case "ALL":
+      break;
+  }
+
+  const where: Prisma.ArtistWhereInput = conditions.length > 0 ? { AND: conditions } : {};
+  const skip = (input.page - 1) * input.pageSize;
+
+  const [total, rows] = await Promise.all([
+    db.artist.count({ where }),
+    db.artist.findMany({
+      where,
+      select: adminArtistSelect,
+      orderBy: [{ name: "asc" }, { createdAt: "asc" }],
+      skip,
+      take: input.pageSize,
+    }),
+  ]);
+
+  return {
+    items: rows.map(mapAdminArtistRow),
+    total,
+    page: input.page,
+    pageSize: input.pageSize,
+  };
+}
+
+async function assertArtistNamesAvailable(
+  tx: Prisma.TransactionClient,
+  normalizedNames: string[],
+  excludeArtistId?: string,
+): Promise<void> {
+  if (normalizedNames.length === 0) return;
+
+  const [primaryConflicts, aliasConflicts] = await Promise.all([
+    tx.artist.findMany({
+      where: {
+        normalizedName: { in: normalizedNames },
+        ...(excludeArtistId ? { id: { not: excludeArtistId } } : {}),
+      },
+      select: { id: true, name: true },
+    }),
+    tx.artistAlias.findMany({
+      where: {
+        normalizedName: { in: normalizedNames },
+        ...(excludeArtistId ? { artistId: { not: excludeArtistId } } : {}),
+      },
+      select: {
+        name: true,
+        artist: { select: { id: true, name: true } },
+      },
+    }),
+  ]);
+
+  const primary = primaryConflicts[0];
+  if (primary) {
+    throw new DomainError(
+      `Ya existe un artista con ese nombre («${primary.name}»). Puedes fusionarlos desde el panel.`,
+    );
+  }
+  const alias = aliasConflicts[0];
+  if (alias) {
+    throw new DomainError(
+      `El nombre «${alias.name}» ya está registrado como nombre alternativo de «${alias.artist.name}».`,
+    );
+  }
+}
+
+export async function adminCreateArtist(
+  rawInput: AdminCreateArtistInput,
+  options: ArtistPhotoServiceOptions = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminCreateArtistSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+  const normalizedName = normalizeArtistName(input.name);
+  if (!normalizedName) {
+    throw new DomainError("El nombre del artista no es válido");
+  }
+
+  const uniqueAliases: Array<{ name: string; normalizedName: string }> = [];
+  const seenNormalized = new Set<string>([normalizedName]);
+  for (const rawAlias of input.aliases ?? []) {
+    const clean = rawAlias.trim();
+    const norm = normalizeArtistName(clean);
+    if (!norm || seenNormalized.has(norm)) continue;
+    seenNormalized.add(norm);
+    uniqueAliases.push({ name: clean, normalizedName: norm });
+  }
+
+  const created = await db.$transaction(async (tx) => {
+    await assertArtistNamesAvailable(tx, Array.from(seenNormalized));
+
+    if (input.mbid) {
+      const mbidConflict = await tx.artist.findUnique({
+        where: { mbid: input.mbid },
+        select: { name: true },
+      });
+      if (mbidConflict) {
+        throw new DomainError(
+          `Este artista de MusicBrainz ya está vinculado a la ficha de «${mbidConflict.name}».`,
+        );
+      }
+    }
+
+    const artist = await tx.artist.create({
+      data: {
+        name: input.name,
+        normalizedName,
+        country: input.country && input.country.length > 0 ? input.country : null,
+        mbid: input.mbid ?? null,
+        syncStatus: "PENDING",
+        ...(uniqueAliases.length > 0
+          ? {
+              aliases: {
+                create: uniqueAliases,
+              },
+            }
+          : {}),
+      },
+      select: adminArtistSelect,
+    });
+
+    return artist;
+  });
+
+  if (options.enqueueSync ?? true) {
+    (options.queue ?? getSyncQueue()).enqueue(created.id);
+  }
+
+  await invalidateCatalogCache([artistCacheTag(created.id)]);
+  return mapAdminArtistRow(created);
+}
+
+export async function adminUpdateArtist(
+  rawInput: AdminUpdateArtistInput,
+  options: { db?: PrismaClient } = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminUpdateArtistSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+  const nextNormalized = normalizeArtistName(input.name);
+  if (!nextNormalized) {
+    throw new DomainError("El nombre del artista no es válido");
+  }
+
+  const updated = await db.$transaction(async (tx) => {
+    const existing = await tx.artist.findUnique({
+      where: { id: input.artistId },
+      select: { id: true, name: true, normalizedName: true },
+    });
+    if (!existing) {
+      throw new DomainError("Artista no encontrado");
+    }
+
+    const nameChanged = nextNormalized !== existing.normalizedName;
+    if (nameChanged) {
+      await assertArtistNamesAvailable(tx, [nextNormalized], existing.id);
+      // If the new primary name was already an alias of this same artist, promote it by deleting the alias row.
+      await tx.artistAlias.deleteMany({
+        where: { artistId: existing.id, normalizedName: nextNormalized },
+      });
+    }
+
+    if (nameChanged && input.keepOldNameAsAlias) {
+      await tx.artistAlias.upsert({
+        where: { normalizedName: existing.normalizedName },
+        create: {
+          artistId: existing.id,
+          name: existing.name,
+          normalizedName: existing.normalizedName,
+        },
+        update: {
+          artistId: existing.id,
+          name: existing.name,
+        },
+      });
+    }
+
+    return tx.artist.update({
+      where: { id: existing.id },
+      data: {
+        name: input.name,
+        normalizedName: nextNormalized,
+        ...(input.country !== undefined
+          ? { country: input.country && input.country.length > 0 ? input.country : null }
+          : {}),
+      },
+      select: adminArtistSelect,
+    });
+  });
+
+  await invalidateCatalogCache([artistCacheTag(input.artistId)]);
+  return mapAdminArtistRow(updated);
+}
+
+export async function adminAddArtistAlias(
+  rawInput: AdminAddArtistAliasInput,
+  options: { db?: PrismaClient } = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminAddArtistAliasSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+  const normalizedAlias = normalizeArtistName(input.name);
+  if (!normalizedAlias) {
+    throw new DomainError("El nombre alternativo no es válido");
+  }
+
+  const updated = await db.$transaction(async (tx) => {
+    const artist = await tx.artist.findUnique({
+      where: { id: input.artistId },
+      select: { id: true, normalizedName: true },
+    });
+    if (!artist) {
+      throw new DomainError("Artista no encontrado");
+    }
+    if (artist.normalizedName === normalizedAlias) {
+      throw new DomainError("Ese nombre ya es el nombre principal del artista");
+    }
+
+    const existingOwnAlias = await tx.artistAlias.findUnique({
+      where: { normalizedName: normalizedAlias },
+      select: { artistId: true },
+    });
+    if (existingOwnAlias && existingOwnAlias.artistId === artist.id) {
+      throw new DomainError("Este artista ya tiene ese nombre alternativo");
+    }
+
+    await assertArtistNamesAvailable(tx, [normalizedAlias], artist.id);
+
+    await tx.artistAlias.create({
+      data: {
+        artistId: artist.id,
+        name: input.name,
+        normalizedName: normalizedAlias,
+      },
+    });
+
+    const refreshed = await tx.artist.findUnique({
+      where: { id: artist.id },
+      select: adminArtistSelect,
+    });
+    if (!refreshed) {
+      throw new DomainError("Artista no encontrado");
+    }
+    return refreshed;
+  });
+
+  await invalidateCatalogCache([artistCacheTag(input.artistId)]);
+  return mapAdminArtistRow(updated);
+}
+
+export async function adminRemoveArtistAlias(
+  rawInput: AdminRemoveArtistAliasInput,
+  options: { db?: PrismaClient } = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminRemoveArtistAliasSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+
+  const updated = await db.$transaction(async (tx) => {
+    const alias = await tx.artistAlias.findUnique({
+      where: { id: input.aliasId },
+      select: { id: true, artistId: true },
+    });
+    if (!alias || alias.artistId !== input.artistId) {
+      throw new DomainError("Nombre alternativo no encontrado");
+    }
+
+    await tx.artistAlias.delete({ where: { id: alias.id } });
+
+    const refreshed = await tx.artist.findUnique({
+      where: { id: input.artistId },
+      select: adminArtistSelect,
+    });
+    if (!refreshed) {
+      throw new DomainError("Artista no encontrado");
+    }
+    return refreshed;
+  });
+
+  await invalidateCatalogCache([artistCacheTag(input.artistId)]);
+  return mapAdminArtistRow(updated);
+}
+
+/**
+ * Merges `sourceArtistId` into `targetArtistId`:
+ * - Moves all festival entry links, user ratings/notes, and aliases to target.
+ * - Preserves `source.name` as an alias of target (so future imports match target).
+ * - Inherits source's photo or MBID if target doesn't have one.
+ * - Deletes source artist and cleans up any unreferenced media files.
+ */
+export async function adminMergeArtists(
+  rawInput: AdminMergeArtistsInput,
+  options: { db?: PrismaClient; mediaDir?: string } = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminMergeArtistsSchema.parse(rawInput);
+  if (input.sourceArtistId === input.targetArtistId) {
+    throw new DomainError("No puedes fusionar un artista consigo mismo");
+  }
+  const db = options.db ?? getDb();
+
+  const { merged, staleMediaPaths } = await db.$transaction(async (tx) => {
+    const [source, target] = await Promise.all([
+      tx.artist.findUnique({
+        where: { id: input.sourceArtistId },
+        include: {
+          aliases: true,
+          entries: true,
+          userStates: true,
+          albums: { select: { id: true, coverPath: true } },
+        },
+      }),
+      tx.artist.findUnique({
+        where: { id: input.targetArtistId },
+        include: {
+          aliases: true,
+          entries: true,
+          userStates: true,
+        },
+      }),
+    ]);
+
+    if (!source || !target) {
+      throw new DomainError("Uno de los artistas no existe");
+    }
+
+    // 1. Move festival entry links without duplicating [entryId, artistId]
+    const targetEntryIds = new Set(target.entries.map((e) => e.entryId));
+    for (const link of source.entries) {
+      if (targetEntryIds.has(link.entryId)) {
+        await tx.festivalEntryArtist.delete({
+          where: { entryId_artistId: { entryId: link.entryId, artistId: source.id } },
+        });
+      } else {
+        await tx.festivalEntryArtist.update({
+          where: { entryId_artistId: { entryId: link.entryId, artistId: source.id } },
+          data: { artistId: target.id },
+        });
+      }
+    }
+
+    // 2. Merge per-user artist ratings & notes
+    const targetStateByUser = new Map(target.userStates.map((s) => [s.userId, s]));
+    for (const srcState of source.userStates) {
+      const dstState = targetStateByUser.get(srcState.userId);
+      if (!dstState) {
+        await tx.userArtistState.update({
+          where: { userId_artistId: { userId: srcState.userId, artistId: source.id } },
+          data: { artistId: target.id },
+        });
+      } else {
+        const nextRating = dstState.rating ?? srcState.rating;
+        const dstNotes = dstState.notes.trim();
+        const srcNotes = srcState.notes.trim();
+        const nextNotes =
+          dstNotes && srcNotes && dstNotes !== srcNotes
+            ? `${dstNotes}\n\n${srcNotes}`
+            : dstNotes || srcNotes;
+        const nextRatedAt = dstState.ratedAt ?? srcState.ratedAt;
+
+        await tx.userArtistState.update({
+          where: { userId_artistId: { userId: srcState.userId, artistId: target.id } },
+          data: {
+            rating: nextRating,
+            notes: nextNotes,
+            ratedAt: nextRatedAt,
+          },
+        });
+        await tx.userArtistState.delete({
+          where: { userId_artistId: { userId: srcState.userId, artistId: source.id } },
+        });
+      }
+    }
+
+    // 3. Move aliases and preserve source primary name as an alias of target
+    const targetAliasNorms = new Set<string>([
+      target.normalizedName,
+      ...target.aliases.map((a) => a.normalizedName),
+    ]);
+    for (const alias of source.aliases) {
+      if (targetAliasNorms.has(alias.normalizedName)) {
+        await tx.artistAlias.delete({ where: { id: alias.id } });
+      } else {
+        await tx.artistAlias.update({
+          where: { id: alias.id },
+          data: { artistId: target.id },
+        });
+        targetAliasNorms.add(alias.normalizedName);
+      }
+    }
+
+    const inheritPhoto = !target.imagePath && Boolean(source.imagePath);
+    const inheritMbid = !target.mbid && Boolean(source.mbid);
+    const stalePaths: string[] = [];
+
+    if (source.imagePath && !inheritPhoto) {
+      stalePaths.push(source.imagePath);
+    }
+    for (const album of source.albums) {
+      if (album.coverPath) {
+        stalePaths.push(album.coverPath);
+      }
+    }
+
+    // Clear unique fields on source before deleting/transferring to target
+    if (inheritMbid) {
+      await tx.artist.update({
+        where: { id: source.id },
+        data: { mbid: null },
+      });
+    }
+
+    await tx.artist.delete({ where: { id: source.id } });
+
+    if (!targetAliasNorms.has(source.normalizedName)) {
+      await tx.artistAlias.create({
+        data: {
+          artistId: target.id,
+          name: source.name,
+          normalizedName: source.normalizedName,
+        },
+      });
+    }
+
+    const patch: Prisma.ArtistUpdateInput = {};
+    if (inheritPhoto) {
+      patch.imagePath = source.imagePath;
+      patch.imageLocked = source.imageLocked;
+    }
+    if (inheritMbid) {
+      patch.mbid = source.mbid;
+      if (!target.country && source.country) {
+        patch.country = source.country;
+      }
+    }
+    if (!target.bio && source.bio) {
+      patch.bio = source.bio;
+    }
+
+    const updatedTarget =
+      Object.keys(patch).length > 0
+        ? await tx.artist.update({
+            where: { id: target.id },
+            data: patch,
+            select: adminArtistSelect,
+          })
+        : await tx.artist.findUniqueOrThrow({
+            where: { id: target.id },
+            select: adminArtistSelect,
+          });
+
+    return { merged: updatedTarget, staleMediaPaths: stalePaths };
+  });
+
+  if (staleMediaPaths.length > 0) {
+    await Promise.all(staleMediaPaths.map((p) => deleteMediaFile(p, options.mediaDir)));
+  }
+
+  await invalidateCatalogCache([
+    artistCacheTag(input.sourceArtistId),
+    artistCacheTag(input.targetArtistId),
+  ]);
+  return mapAdminArtistRow(merged);
+}
+
+/**
+ * Re-queues an artist for automatic sync, optionally clearing a wrong MBID first.
+ */
+export async function adminResyncArtist(
+  rawInput: AdminResyncArtistInput,
+  options: ArtistPhotoServiceOptions = {},
+): Promise<AdminArtistRowDTO> {
+  const input = adminResyncArtistSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+
+  const { updated, staleMediaPaths } = await db.$transaction(async (tx) => {
+    const existing = await tx.artist.findUnique({
+      where: { id: input.artistId },
+      select: { id: true, imagePath: true, imageLocked: true },
+    });
+    if (!existing) {
+      throw new DomainError("Artista no encontrado");
+    }
+
+    const stalePaths: string[] = [];
+    if (input.clearIdentity) {
+      const albumsToDelete = await tx.album.findMany({
+        where: {
+          artistId: existing.id,
+          userStates: {
+            none: {
+              OR: [{ isPinned: true }, { customUrl: { not: null } }],
+            },
+          },
+        },
+        select: { id: true, coverPath: true },
+      });
+      if (albumsToDelete.length > 0) {
+        await tx.album.deleteMany({
+          where: { id: { in: albumsToDelete.map((a) => a.id) } },
+        });
+        for (const a of albumsToDelete) {
+          if (a.coverPath) stalePaths.push(a.coverPath);
+        }
+      }
+      if (existing.imagePath && !existing.imageLocked) {
+        stalePaths.push(existing.imagePath);
+      }
+    }
+
+    const artist = await tx.artist.update({
+      where: { id: existing.id },
+      data: input.clearIdentity
+        ? {
+            mbid: null,
+            country: null,
+            bio: null,
+            deezerId: null,
+            ...(existing.imageLocked ? {} : { imagePath: null }),
+            photoFailures: 0,
+            photoNextAttemptAt: null,
+            syncStatus: "PENDING",
+            syncError: null,
+            syncedAt: null,
+          }
+        : {
+            syncStatus: "PENDING",
+            syncError: null,
+          },
+      select: adminArtistSelect,
+    });
+
+    return { updated: artist, staleMediaPaths: stalePaths };
+  });
+
+  if (staleMediaPaths.length > 0) {
+    await Promise.all(staleMediaPaths.map((p) => deleteMediaFile(p, options.mediaDir)));
+  }
+
+  if (options.enqueueSync ?? true) {
+    (options.queue ?? getSyncQueue()).enqueue(updated.id, { rerunIfActive: true });
+  }
+
+  await invalidateCatalogCache([artistCacheTag(updated.id)]);
+  return mapAdminArtistRow(updated);
+}
+
+/**
+ * Deletes an artist only if it is not linked to any festival entry.
+ */
+export async function adminDeleteArtist(
+  rawInput: AdminDeleteArtistInput,
+  options: { db?: PrismaClient; mediaDir?: string } = {},
+): Promise<{ deleted: true }> {
+  const input = adminDeleteArtistSchema.parse(rawInput);
+  const db = options.db ?? getDb();
+
+  const staleMediaPaths = await db.$transaction(async (tx) => {
+    const artist = await tx.artist.findUnique({
+      where: { id: input.artistId },
+      select: {
+        id: true,
+        imagePath: true,
+        albums: { select: { coverPath: true } },
+        _count: { select: { entries: true } },
+      },
+    });
+    if (!artist) {
+      throw new DomainError("Artista no encontrado");
+    }
+    if (artist._count.entries > 0) {
+      throw new DomainError(
+        "No se puede eliminar un artista asociado a festivales; fusiónalo con otro o quítalo primero del cartel.",
+      );
+    }
+
+    await tx.artist.delete({ where: { id: artist.id } });
+
+    return [artist.imagePath, ...artist.albums.map((a) => a.coverPath)].filter((p): p is string =>
+      Boolean(p),
+    );
+  });
+
+  if (staleMediaPaths.length > 0) {
+    await Promise.all(staleMediaPaths.map((p) => deleteMediaFile(p, options.mediaDir)));
+  }
+
+  await invalidateCatalogCache([artistCacheTag(input.artistId)]);
+  return { deleted: true };
 }

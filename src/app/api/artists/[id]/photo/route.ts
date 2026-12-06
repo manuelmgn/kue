@@ -14,6 +14,7 @@ interface RouteContext {
 
 function revalidateArtistMediaPaths() {
   revalidatePath("/");
+  revalidatePath("/admin");
   revalidatePath("/festivals", "layout");
   revalidatePath("/search");
   revalidatePath("/lineup");

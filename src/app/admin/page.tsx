@@ -5,6 +5,7 @@ import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageAdmin } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
+import { listAdminArtists } from "@/server/services/artists";
 import { listAllCatalogFestivals } from "@/server/services/festivals";
 import { listInvitationLinks } from "@/server/services/invitations";
 import { getAdminDashboardData } from "@/server/services/users";
@@ -17,21 +18,25 @@ interface AdminPageProps {
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
   const admin = await requirePageAdmin();
-  const [params, { locale }, dashboard, invitations, rawCatalog] = await Promise.all([
-    searchParams,
-    getServerDictionary(),
-    getAdminDashboardData(),
-    listInvitationLinks(),
-    listAllCatalogFestivals(admin.id),
-  ]);
+  const [params, { locale }, dashboard, invitations, rawCatalog, initialArtists] =
+    await Promise.all([
+      searchParams,
+      getServerDictionary(),
+      getAdminDashboardData(),
+      listInvitationLinks(),
+      listAllCatalogFestivals(admin.id),
+      listAdminArtists({ page: 1, pageSize: 50 }),
+    ]);
 
   const initialEditFestivalId = params.editFestival?.trim() || undefined;
-  const initialTab: "users" | "invitations" | "catalog" =
+  const initialTab: "users" | "invitations" | "catalog" | "artists" =
     initialEditFestivalId || params.tab === "catalog"
       ? "catalog"
-      : params.tab === "invitations"
-        ? "invitations"
-        : "users";
+      : params.tab === "artists"
+        ? "artists"
+        : params.tab === "invitations"
+          ? "invitations"
+          : "users";
 
   const placesLang = getPlacesApiLanguage(locale);
   const uniquePlaceIds = new Set<string>();
@@ -97,6 +102,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       initialUsers={dashboard.users}
       initialInvitations={invitations}
       initialCatalog={catalog}
+      initialArtists={initialArtists}
       initialTab={initialTab}
       initialEditFestivalId={initialEditFestivalId}
     />
