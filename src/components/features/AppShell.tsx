@@ -53,7 +53,12 @@ function parseSyncStats(payload: SyncApiResponse): SyncStats | null {
  * where the browser chrome (and its reload button) is not available.
  */
 function supportsPullToRefresh(pathname: string): boolean {
-  if (pathname === "/" || pathname === "/notifications" || pathname === "/social") {
+  if (
+    pathname === "/" ||
+    pathname === "/notifications" ||
+    pathname === "/social" ||
+    pathname === "/festival-mode"
+  ) {
     return true;
   }
   return /^\/festivals\/[^/]+\/[^/]+\/agenda\/?$/.test(pathname);

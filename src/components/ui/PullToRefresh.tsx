@@ -29,6 +29,7 @@ export function PullToRefresh({ enabled, children }: PullToRefreshProps) {
   const pullRef = useRef(0);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const refreshingRef = useRef(false);
+  const refreshTimerRef = useRef<number | null>(null);
 
   const updatePull = useCallback((next: number) => {
     pullRef.current = next;
@@ -43,12 +44,25 @@ export function PullToRefresh({ enabled, children }: PullToRefreshProps) {
     setRefreshing(true);
     updatePull(PULL_THRESHOLD);
     router.refresh();
-    window.setTimeout(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
       refreshingRef.current = false;
       setRefreshing(false);
       updatePull(0);
     }, REFRESH_MIN_DURATION);
   }, [router, updatePull]);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled || !isStandalonePwa()) {
@@ -64,6 +78,18 @@ export function PullToRefresh({ enabled, children }: PullToRefreshProps) {
       }
       if (document.querySelector("dialog[open]")) {
         return false;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("textarea, select, [data-no-pull-refresh]")) {
+        return false;
+      }
+      // Do not hijack gestures starting inside a scrolled nested container.
+      let node = target;
+      while (node && node !== document.documentElement) {
+        if (node.scrollTop > 0) {
+          return false;
+        }
+        node = node.parentElement;
       }
       return true;
     };
@@ -98,8 +124,12 @@ export function PullToRefresh({ enabled, children }: PullToRefreshProps) {
         updatePull(0);
         return;
       }
-      // Let horizontal swipes and scrollers win.
+      // Let horizontal swipes and scrollers win and cancel the pull gesture.
       if (Math.abs(deltaX) > deltaY) {
+        if (Math.abs(deltaX) > 10) {
+          startRef.current = null;
+          updatePull(0);
+        }
         return;
       }
       if (window.scrollY > 0) {
@@ -160,7 +190,7 @@ export function PullToRefresh({ enabled, children }: PullToRefreshProps) {
           data-pull-refresh-indicator
           className="pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-opacity duration-150 motion-reduce:transition-none"
           style={{
-            top: "calc(3rem + env(safe-area-inset-top, 0px))",
+            top: "var(--kue-sticky-top)",
             transform: `translateY(${Math.max(-40, pull - 52)}px)`,
             opacity: active ? 1 : 0,
           }}

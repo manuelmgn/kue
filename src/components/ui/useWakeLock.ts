@@ -67,15 +67,24 @@ export function useWakeLock(enabled: boolean): { status: WakeLockStatus } {
     }
     try {
       const sentinel = await navigator.wakeLock.request("screen");
+      if (!enabledRef.current) {
+        await sentinel.release().catch(() => undefined);
+        return;
+      }
       sentinelRef.current = sentinel;
       sentinel.addEventListener("release", () => {
         if (sentinelRef.current === sentinel) {
           sentinelRef.current = null;
+          if (enabledRef.current && document.visibilityState === "visible") {
+            setStatus("idle");
+          }
         }
       });
       setStatus("active");
     } catch {
-      setStatus("denied");
+      if (enabledRef.current) {
+        setStatus("denied");
+      }
     }
   }, []);
 

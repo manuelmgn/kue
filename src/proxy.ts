@@ -16,7 +16,8 @@ function isPublicPath(pathname: string): boolean {
     pathname === "/sw.js" ||
     pathname === "/apple-touch-icon.png" ||
     pathname === "/apple-touch-icon-precomposed.png" ||
-    pathname.startsWith("/icons/")
+    pathname.startsWith("/icons/") ||
+    pathname.startsWith("/splash/")
   ) {
     return true;
   }
@@ -87,6 +88,6 @@ export function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|apple-touch-icon(?:-precomposed)?\\.png|icons/|manifest\\.webmanifest|sw\\.js|robots\\.txt).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|apple-touch-icon(?:-precomposed)?\\.png|icons/|splash/|manifest\\.webmanifest|sw\\.js|robots\\.txt).*)",
   ],
 };

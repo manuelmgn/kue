@@ -136,6 +136,12 @@ export function SettingsView({
     };
   }, []);
 
+  useEffect(() => {
+    if (theme === "system") {
+      syncAppleStatusBarStyle("system", systemScheme);
+    }
+  }, [theme, systemScheme]);
+
   const handleLocaleSelect = async (next: Locale) => {
     if (next === locale || savingLocale) {
       return;

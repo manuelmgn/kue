@@ -360,10 +360,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for static Next assets and icons
+  // Cache-first for static Next assets, icons, and device splash screens
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/splash/") ||
     url.pathname === "/apple-touch-icon.png" ||
     url.pathname === "/favicon.ico"
   ) {
