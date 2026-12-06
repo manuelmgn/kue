@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { type BeforeInstallPromptEvent, setDeferredInstallPrompt } from "@/domain/pwa-client";
 import { useI18n } from "@/i18n/context";
@@ -9,6 +9,7 @@ const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 export function ServiceWorkerRegistrar() {
   const router = useRouter();
+  const pathname = usePathname();
   const { dict } = useI18n();
   const [isOffline, setIsOffline] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
@@ -134,13 +135,15 @@ export function ServiceWorkerRegistrar() {
     waitingWorker.postMessage({ type: "KUE_SKIP_WAITING" });
   };
 
-  if (!isOffline && !waitingWorker) {
+  const showOfflineBanner = isOffline && pathname !== "/offline";
+
+  if (!showOfflineBanner && !waitingWorker) {
     return null;
   }
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-col items-center gap-2 px-3 sm:bottom-4 sm:items-end sm:px-5">
-      {isOffline ? (
+      {showOfflineBanner ? (
         <div
           role="status"
           className="pointer-events-auto border border-line-strong bg-surface px-3.5 py-2 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink shadow-sm"

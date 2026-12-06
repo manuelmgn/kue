@@ -16,7 +16,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(STATIC_SHELL_URLS))
+      .then((cache) => Promise.allSettled(STATIC_SHELL_URLS.map((url) => cache.add(url))))
       .catch(() => undefined),
   );
 });
