@@ -2,7 +2,7 @@ import { SettingsView } from "@/components/features/SettingsView";
 import { requirePageUser } from "@/server/auth/dal";
 import { getCachedUnreadNotificationCount } from "@/server/services/cached-queries";
 import { getOwnAccountProfileAndPrivacy } from "@/server/services/profile";
-import packageJson from "../../../package.json";
+import versionInfo from "../../../version.json";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function SettingsPage() {
       initialProfile={accountData.profile}
       initialPrivacy={accountData.privacy}
       unreadNotificationsCount={unreadCount}
-      appVersion={packageJson.version}
+      appVersion={versionInfo.version}
     />
   );
 }

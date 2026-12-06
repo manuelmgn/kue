@@ -1,6 +1,9 @@
 # Versionado semántico (a partir de 1.0.0)
 
-La aplicación está en producción a partir de la versión `1.0.0` (definida en `package.json` y `package-lock.json`, y mostrada en Ajustes).
+La aplicación está en producción a partir de la versión `1.0.0`.
+
+- **Archivo de versión:** la versión actual se guarda en el archivo dedicado `version.json` en la raíz del repositorio (manteniendo sincronizado `package.json`/`package-lock.json` al subir versión), y es la fuente que se muestra en Ajustes.
+- **Versión en commits:** todos los commits deben incluir la versión actual en el mensaje, con el formato `[vX.Y.Z] <mensaje>` (por ejemplo, `[v1.0.1] Corrige alineación en móvil`).
 
 Al incrementar la versión tras cambios en el proyecto:
 
