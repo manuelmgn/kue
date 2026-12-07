@@ -64,7 +64,7 @@ export function ShareButton({
   };
 
   return (
-    <span className={`inline-flex items-center gap-2 ${className}`}>
+    <span className={`inline-flex items-center ${status !== "idle" ? "gap-2" : ""} ${className}`}>
       <HairlineButton
         type="button"
         size={size}
@@ -76,9 +76,13 @@ export function ShareButton({
       <span
         role="status"
         aria-live="polite"
-        className={`font-mono text-[0.64rem] uppercase tracking-[0.05em] ${
-          status === "error" ? "text-ink" : "text-ink-muted"
-        }`}
+        className={
+          status === "idle"
+            ? "sr-only"
+            : `font-mono text-[0.64rem] uppercase tracking-[0.05em] ${
+                status === "error" ? "text-ink" : "text-ink-muted"
+              }`
+        }
       >
         {status === "copied" ? dict.share.copied : status === "error" ? dict.share.error : ""}
       </span>

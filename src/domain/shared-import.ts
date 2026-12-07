@@ -26,8 +26,28 @@ function sanitizeSharedUrl(value: string | undefined): string {
   }
 }
 
-function firstToken(value: string): string {
-  return value.split(/\s+/)[0] ?? "";
+const INLINE_URL_RE = /https?:\/\/[^\s<>()]+/i;
+
+function stripTrailingUrlPunctuation(candidate: string): string {
+  return candidate.replace(/[.,;:!?)\]]+$/, "");
+}
+
+function extractUrlFromText(value: string): { url: string; remainingText: string } {
+  const match = value.match(INLINE_URL_RE);
+  if (!match) {
+    return { url: "", remainingText: value };
+  }
+  const rawMatch = match[0];
+  const cleaned = stripTrailingUrlPunctuation(rawMatch);
+  const url = sanitizeSharedUrl(cleaned);
+  if (!url) {
+    return { url: "", remainingText: value };
+  }
+  const remainingText = value
+    .replace(rawMatch, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return { url, remainingText };
 }
 
 /**
@@ -45,18 +65,25 @@ export function resolveSharedImport(
   const title = normalizeWhitespace(params.title ?? "");
   const rawText = normalizeWhitespace(params.text ?? "");
   const explicitUrl = sanitizeSharedUrl(params.url);
-  const urlFromText = explicitUrl ? "" : sanitizeSharedUrl(firstToken(rawText));
-  const url = explicitUrl || urlFromText;
 
+  let url = explicitUrl;
   let text = rawText;
-  if (url && firstToken(text) === url) {
-    text = text.slice(url.length).trim();
-  }
-  if (text === url) {
-    text = "";
+
+  if (!url && rawText) {
+    const extracted = extractUrlFromText(rawText);
+    url = extracted.url;
+    text = extracted.remainingText;
+  } else if (url && text) {
+    // Strip duplicated URL when Android passes it in both `url` and `text`.
+    const stripped = text.replace(url, "").trim();
+    text = stripped;
   }
 
-  const combinedText = [title, text].filter(Boolean).join("\n").slice(0, SHARED_IMPORT_TEXT_LIMIT);
+  // When sharing a webpage from Chrome/Safari Android, the OS sends `title` + `url`
+  // with no lineup body. Keep `text` empty so the editor opens Auto-sync directly
+  // instead of prefilling the raw lineup textarea with the webpage title.
+  const combinedText =
+    url && !text ? "" : [title, text].filter(Boolean).join("\n").slice(0, SHARED_IMPORT_TEXT_LIMIT);
 
   if (!combinedText && !url) {
     return null;

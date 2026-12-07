@@ -1,4 +1,4 @@
-const CACHE_NAME = "kue-shell-v13";
+const CACHE_NAME = "kue-shell-v14";
 const PAGES_CACHE_NAME = "kue-pages-v1";
 const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";

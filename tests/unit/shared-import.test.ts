@@ -29,7 +29,7 @@ describe("shared import (Web Share Target)", () => {
     expect(resolveSharedImport({ url: "javascript:alert(1)" })).toBeNull();
   });
 
-  it("extracts a URL from the shared text and removes it from the body", () => {
+  it("extracts a URL from anywhere in the shared text and strips trailing punctuation", () => {
     expect(
       resolveSharedImport({
         text: "https://example.com/festival Ana Frango Elétrico",
@@ -37,6 +37,27 @@ describe("shared import (Web Share Target)", () => {
     ).toEqual({
       text: "Ana Frango Elétrico",
       url: "https://example.com/festival",
+    });
+
+    expect(
+      resolveSharedImport({
+        text: "Mira el cartel oficial: https://primaverasound.com/lineup.",
+      }),
+    ).toEqual({
+      text: "Mira el cartel oficial:",
+      url: "https://primaverasound.com/lineup",
+    });
+  });
+
+  it("drops the webpage title when only title and url are shared (Android Chrome share)", () => {
+    expect(
+      resolveSharedImport({
+        title: "Primavera Sound 2026 Lineup",
+        url: "https://primaverasound.com/lineup",
+      }),
+    ).toEqual({
+      text: "",
+      url: "https://primaverasound.com/lineup",
     });
   });
 
