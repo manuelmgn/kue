@@ -682,7 +682,9 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
 
   const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
   const relativePath = `avatars/usr_${sanitizeBaseName(userId)}-${contentHash}.webp`;
-  await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  if (!(previousAvatarPath === relativePath && isVercelBlobEnabled(mediaDir))) {
+    await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  }
 
   if (previousAvatarPath && previousAvatarPath !== relativePath) {
     await deleteMediaFile(previousAvatarPath, mediaDir);
@@ -787,7 +789,9 @@ export async function processAndSaveFestivalLogo(
 
   const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
   const relativePath = `festivals/fest_${sanitizeBaseName(festivalId)}-${contentHash}.webp`;
-  await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  if (!(previousLogoPath === relativePath && isVercelBlobEnabled(mediaDir))) {
+    await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  }
 
   if (previousLogoPath && previousLogoPath !== relativePath) {
     await deleteMediaFile(previousLogoPath, mediaDir);
@@ -884,7 +888,9 @@ export async function processAndSaveArtistPhoto(
 
   const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
   const relativePath = `artists/${sanitizeBaseName(artistId)}-${contentHash}.webp`;
-  await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  if (!(previousPath === relativePath && isVercelBlobEnabled(mediaDir))) {
+    await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
+  }
 
   if (previousPath && previousPath !== relativePath) {
     await deleteMediaFile(previousPath, mediaDir);

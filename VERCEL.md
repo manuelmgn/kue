@@ -34,6 +34,14 @@ En Vercel el sistema de archivos es efímero, por lo que KUE usa **Vercel Blob**
 2. Conéctalo al proyecto de Vercel para que inyecte `BLOB_READ_WRITE_TOKEN` (y/o `BLOB_STORE_ID`).
 3. Las subidas propias (avatares, logos de festivales y fotos de artistas subidas manualmente por admin) se guardan en Vercel Blob y se sirven autenticadas a través de `/api/media/[...path]` usando `get(..., { access: 'private' })`.
    - Las portadas de discos y fotos de artistas obtenidas automáticamente durante el sync se referencian directamente por su URL externa HTTPS (Deezer, iTunes, Wikimedia, Cover Art Archive, TheAudioDB) para no consumir operaciones avanzadas (`put()`) del plan gratuito de Blob.
+   - Si tu base de datos conserva artwork antiguo en Blob (`artists/...`, `albums/...`), puedes migrarlo a URLs externas y purgar esos blobs con **0 Advanced Operations** (lee claves desde PostgreSQL sin `list()` y borra con `del()`, que es gratuito):
+
+     ```bash
+     vercel env pull .env.local --environment=production
+     npm run blob:migrate-artwork -- --dry-run --limit 10 --verbose
+     npm run blob:migrate-artwork
+     ```
+
    - Si ya creaste un Blob Store **público**, añade la variable `BLOB_ACCESS=public`.
 
 ## 4. Variables de entorno opcionales

@@ -20,7 +20,8 @@
     "db:generate": "prisma generate",
     "push:vapid": "node scripts/generate-vapid-keys.mjs",
     "splash:ios": "node scripts/generate-ios-splash.mjs",
-    "icons:shortcuts": "node scripts/generate-shortcut-icons.mjs"
+    "icons:shortcuts": "node scripts/generate-shortcut-icons.mjs",
+    "blob:migrate-artwork": "npx tsx scripts/migrate-blob-artwork.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
