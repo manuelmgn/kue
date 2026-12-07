@@ -29,8 +29,90 @@ export interface MigrateBlobArtworkProgress {
   error?: string;
 }
 
+export interface LegacyArtistRecord {
+  id: string;
+  name: string;
+  mbid: string | null;
+  bio: string | null;
+  deezerId: string | null;
+  imagePath: string | null;
+}
+
+export interface LegacyAlbumRecord {
+  id: string;
+  title: string;
+  mbid: string | null;
+  coverPath: string | null;
+  artist: {
+    name: string;
+  };
+}
+
+export interface BlobMigrationDb {
+  artist: {
+    findMany(args: {
+      where: {
+        imageLocked: false;
+        imagePath: { not: null };
+        NOT: [{ imagePath: { startsWith: "https://" } }, { imagePath: { startsWith: "http://" } }];
+      };
+      select: {
+        id: true;
+        name: true;
+        mbid: true;
+        bio: true;
+        deezerId: true;
+        imagePath: true;
+      };
+      orderBy: { id: "asc" };
+      take?: number;
+    }): Promise<LegacyArtistRecord[]>;
+    updateMany(args: {
+      where: {
+        id: string;
+        imagePath: string;
+        imageLocked: false;
+      };
+      data: {
+        imagePath: string;
+        deezerId?: string;
+      };
+    }): Promise<{ count: number }>;
+  };
+  album: {
+    findMany(args: {
+      where: {
+        coverPath: { not: null };
+        NOT: [{ coverPath: { startsWith: "https://" } }, { coverPath: { startsWith: "http://" } }];
+      };
+      select: {
+        id: true;
+        title: true;
+        mbid: true;
+        coverPath: true;
+        artist: {
+          select: {
+            name: true;
+          };
+        };
+      };
+      orderBy: { id: "asc" };
+      take?: number;
+    }): Promise<LegacyAlbumRecord[]>;
+    updateMany(args: {
+      where: {
+        id: string;
+        coverPath: string;
+      };
+      data: {
+        coverPath: string;
+      };
+    }): Promise<{ count: number }>;
+  };
+}
+
 export interface MigrateBlobArtworkOptions {
-  db?: PrismaClient;
+  db?: PrismaClient | BlobMigrationDb;
   dryRun?: boolean;
   limit?: number;
   concurrency?: number;
@@ -100,7 +182,7 @@ async function runWithConcurrency<T>(
 export async function migrateLegacyBlobArtwork(
   options: MigrateBlobArtworkOptions = {},
 ): Promise<MigrateBlobArtworkResult> {
-  const db = options.db ?? getDb();
+  const db = (options.db ?? getDb()) as BlobMigrationDb;
   const dryRun = options.dryRun ?? false;
   const concurrency = Math.max(1, Math.min(10, Math.floor(options.concurrency ?? 3)));
   const includeArtists = options.includeArtists ?? true;

@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { config as loadDotenv } from "dotenv";
+import { Pool } from "pg";
+import type { BlobMigrationDb } from "@/server/sync/migrate-blob-artwork";
 
 interface CliArgs {
   dryRun: boolean;
@@ -113,12 +115,105 @@ function loadEnvironment(explicitEnvFile: string | undefined): void {
   }
 }
 
+function createPgMigrationDb(pool: Pool): BlobMigrationDb {
+  return {
+    artist: {
+      async findMany(args) {
+        const limitClause = args.take !== undefined ? "LIMIT $1" : "";
+        const params = args.take !== undefined ? [args.take] : [];
+        const { rows } = await pool.query<{
+          id: string;
+          name: string;
+          mbid: string | null;
+          bio: string | null;
+          deezerId: string | null;
+          imagePath: string | null;
+        }>(
+          `SELECT "id", "name", "mbid", "bio", "deezerId", "imagePath"
+           FROM "Artist"
+           WHERE "imageLocked" = false
+             AND "imagePath" IS NOT NULL
+             AND "imagePath" NOT LIKE 'https://%'
+             AND "imagePath" NOT LIKE 'http://%'
+           ORDER BY "id" ASC
+           ${limitClause}`,
+          params,
+        );
+        return rows;
+      },
+      async updateMany(args) {
+        if (args.data.deezerId !== undefined) {
+          const result = await pool.query(
+            `UPDATE "Artist"
+             SET "imagePath" = $1, "deezerId" = $2, "updatedAt" = NOW()
+             WHERE "id" = $3 AND "imagePath" = $4 AND "imageLocked" = false`,
+            [args.data.imagePath, args.data.deezerId, args.where.id, args.where.imagePath],
+          );
+          return { count: result.rowCount ?? 0 };
+        }
+        const result = await pool.query(
+          `UPDATE "Artist"
+           SET "imagePath" = $1, "updatedAt" = NOW()
+           WHERE "id" = $2 AND "imagePath" = $3 AND "imageLocked" = false`,
+          [args.data.imagePath, args.where.id, args.where.imagePath],
+        );
+        return { count: result.rowCount ?? 0 };
+      },
+    },
+    album: {
+      async findMany(args) {
+        const limitClause = args.take !== undefined ? "LIMIT $1" : "";
+        const params = args.take !== undefined ? [args.take] : [];
+        const { rows } = await pool.query<{
+          id: string;
+          title: string;
+          mbid: string | null;
+          coverPath: string | null;
+          artistName: string;
+        }>(
+          `SELECT a."id", a."title", a."mbid", a."coverPath", ar."name" AS "artistName"
+           FROM "Album" a
+           INNER JOIN "Artist" ar ON ar."id" = a."artistId"
+           WHERE a."coverPath" IS NOT NULL
+             AND a."coverPath" NOT LIKE 'https://%'
+             AND a."coverPath" NOT LIKE 'http://%'
+           ORDER BY a."id" ASC
+           ${limitClause}`,
+          params,
+        );
+        return rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          mbid: row.mbid,
+          coverPath: row.coverPath,
+          artist: { name: row.artistName },
+        }));
+      },
+      async updateMany(args) {
+        const result = await pool.query(
+          `UPDATE "Album"
+           SET "coverPath" = $1, "updatedAt" = NOW()
+           WHERE "id" = $2 AND "coverPath" = $3`,
+          [args.data.coverPath, args.where.id, args.where.coverPath],
+        );
+        return { count: result.rowCount ?? 0 };
+      },
+    },
+  };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   loadEnvironment(args.envFile);
 
-  const [{ getDb }, { isVercelBlobEnabled }, { migrateLegacyBlobArtwork }] = await Promise.all([
+  const [
+    { getDb, normalizePostgresConnectionString },
+    { cleanEnvString },
+    { isVercelBlobEnabled },
+    { migrateLegacyBlobArtwork },
+  ] = await Promise.all([
     import("@/server/db"),
+    import("@/server/env"),
     import("@/server/media-storage"),
     import("@/server/sync/migrate-blob-artwork"),
   ]);
@@ -133,8 +228,29 @@ async function main(): Promise<void> {
     `[KUE] Iniciando migración de artwork legacy (${args.dryRun ? "DRY-RUN" : "EJECUCIÓN REAL"}, concurrency=${args.concurrency}${args.limit ? `, limit=${args.limit}` : ""})...`,
   );
 
+  const rawDbUrl =
+    cleanEnvString(process.env.DATABASE_URL_POOLED) ?? cleanEnvString(process.env.DATABASE_URL);
+  const isPostgres = Boolean(rawDbUrl && /^postgres(ql)?:\/\//i.test(rawDbUrl));
+
+  let pgPool: Pool | null = null;
+  let prismaDb: ReturnType<typeof getDb> | null = null;
+  let db: BlobMigrationDb | ReturnType<typeof getDb>;
+
+  if (isPostgres && rawDbUrl) {
+    // Query PostgreSQL directly via pg.Pool so local runs work without regenerating Prisma for PG.
+    pgPool = new Pool({
+      connectionString: normalizePostgresConnectionString(rawDbUrl),
+      max: 5,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 20_000,
+    });
+    db = createPgMigrationDb(pgPool);
+  } else {
+    prismaDb = getDb();
+    db = prismaDb;
+  }
+
   let processed = 0;
-  const db = getDb();
   try {
     const result = await migrateLegacyBlobArtwork({
       db,
@@ -162,7 +278,8 @@ async function main(): Promise<void> {
     console.log("\n=== Resumen de migración ===");
     console.log(JSON.stringify(result, null, 2));
   } finally {
-    await db.$disconnect();
+    await pgPool?.end();
+    await prismaDb?.$disconnect();
   }
 }
 
