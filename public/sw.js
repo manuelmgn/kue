@@ -1,4 +1,4 @@
-const CACHE_NAME = "kue-shell-v14";
+const CACHE_NAME = "kue-shell-v15";
 const PAGES_CACHE_NAME = "kue-pages-v1";
 const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";
@@ -12,16 +12,16 @@ const STATIC_SHELL_URLS = [
   "/offline",
   "/manifest.webmanifest",
   "/favicon.ico",
-  "/apple-touch-icon.png?v=2",
-  "/icons/icon.svg?v=2",
-  "/icons/icon-192.png?v=2",
-  "/icons/icon-512.png?v=2",
-  "/icons/icon-maskable-192.png?v=2",
-  "/icons/icon-maskable-512.png?v=2",
-  "/icons/badge-96.png?v=2",
-  "/icons/shortcut-lineup-192.png?v=2",
-  "/icons/shortcut-agenda-192.png?v=2",
-  "/icons/shortcut-festivals-192.png?v=2",
+  "/apple-touch-icon.png?v=3",
+  "/icons/icon.svg?v=3",
+  "/icons/icon-192.png?v=3",
+  "/icons/icon-512.png?v=3",
+  "/icons/icon-maskable-192.png?v=3",
+  "/icons/icon-maskable-512.png?v=3",
+  "/icons/badge-96.png?v=3",
+  "/icons/shortcut-lineup-192.png?v=3",
+  "/icons/shortcut-agenda-192.png?v=3",
+  "/icons/shortcut-festivals-192.png?v=3",
 ];
 
 async function trimCache(cache, maxEntries) {
@@ -404,8 +404,8 @@ self.addEventListener("push", (event) => {
     body: "",
     url: "/notifications",
     tag: "kue-notification",
-    icon: "/icons/icon-192.png?v=2",
-    badge: "/icons/badge-96.png?v=2",
+    icon: "/icons/icon-192.png?v=3",
+    badge: "/icons/badge-96.png?v=3",
     badgeCount: undefined,
     type: "NOTIFICATION",
     actions: [],
@@ -445,8 +445,8 @@ self.addEventListener("push", (event) => {
 
   const notificationOptions = {
     body: data.body || "",
-    icon: data.icon || "/icons/icon-192.png?v=2",
-    badge: data.badge || "/icons/badge-96.png?v=2",
+    icon: data.icon || "/icons/icon-192.png?v=3",
+    badge: data.badge || "/icons/badge-96.png?v=3",
     tag: data.tag || "kue-notification",
     renotify: true,
     data: {

@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { DEFAULT_LOCALE } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 
-export const ICON_ASSET_VERSION = "2";
+export const ICON_ASSET_VERSION = "3";
 
 export function buildManifest(): MetadataRoute.Manifest {
   const dict = getDictionary(DEFAULT_LOCALE);

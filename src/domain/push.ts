@@ -3,6 +3,7 @@ import {
   festivalCartelPath,
   festivalComparisonPath,
 } from "@/domain/festival-routes";
+import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import type { NotificationPayload, NotificationType } from "@/domain/schemas";
 import type { Dictionary } from "@/i18n/dictionaries";
 
@@ -203,8 +204,8 @@ export function buildPushNotificationPayload(params: {
     tag,
     type,
     badgeCount,
-    icon: "/icons/icon-192.png?v=2",
-    badge: "/icons/badge-96.png?v=2",
+    icon: `/icons/icon-192.png?v=${ICON_ASSET_VERSION}`,
+    badge: `/icons/badge-96.png?v=${ICON_ASSET_VERSION}`,
     actions: buildNotificationActions(type, dict),
   };
 }

@@ -3,6 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import * as webpushModule from "web-push";
 import type { PushDeviceDTO, PushPreferencesDTO, PushStatusDTO } from "@/components/features/types";
 import { DomainError } from "@/domain/errors";
+import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import {
   buildPushNotificationPayload,
   isGroupNotificationType,
@@ -582,8 +583,8 @@ export async function sendTestPushNotification(
         url: "/notifications",
         tag: "kue-push-test",
         type: "TEST",
-        icon: "/icons/icon-192.png?v=2",
-        badge: "/icons/badge-96.png?v=2",
+        icon: `/icons/icon-192.png?v=${ICON_ASSET_VERSION}`,
+        badge: `/icons/badge-96.png?v=${ICON_ASSET_VERSION}`,
         actions: [],
       };
     },

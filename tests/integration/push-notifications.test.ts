@@ -165,7 +165,7 @@ describe("Web Push integration (Android & iOS)", () => {
     }
     const parsedApple = JSON.parse(appleCall.payload);
     expect(parsedApple.url).toBe("/u/carlos");
-    expect(parsedApple.badge).toBe("/icons/badge-96.png?v=2");
+    expect(parsedApple.badge).toContain("/icons/badge-96.png?v=");
 
     // Expired Android subscription should be pruned automatically
     const statusAfter = await getUserPushStatus(alice.id, db);

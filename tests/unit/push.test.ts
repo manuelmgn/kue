@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import {
   buildPushNotificationPayload,
   hashPushEndpoint,
@@ -54,8 +55,8 @@ describe("Web Push domain helpers (Android & iOS)", () => {
     expect(esPayload.url).toBe("/festivals/primavera-sound/2026/cartel");
     expect(esPayload.tag).toBe("kue-lineup-ed-1");
     expect(esPayload.badgeCount).toBe(3);
-    expect(esPayload.badge).toBe("/icons/badge-96.png?v=2");
-    expect(esPayload.icon).toBe("/icons/icon-192.png?v=2");
+    expect(esPayload.badge).toBe(`/icons/badge-96.png?v=${ICON_ASSET_VERSION}`);
+    expect(esPayload.icon).toBe(`/icons/icon-192.png?v=${ICON_ASSET_VERSION}`);
 
     const glFriendPayload = buildPushNotificationPayload({
       type: "FRIEND_REQUEST_RECEIVED",
