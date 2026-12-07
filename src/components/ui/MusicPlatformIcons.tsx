@@ -41,36 +41,42 @@ export function YouTubeLogoIcon({ className = "", ...props }: PlatformIconProps)
 }
 
 /**
- * Monochrome Spotify circular emblem SVG with even-odd sound-wave cutouts.
+ * Monochrome Spotify circular emblem SVG with bold, high-contrast even-odd
+ * sound-wave cutouts tuned for legibility at compact badge sizes.
  */
 export function SpotifyLogoIcon({ className = "", ...props }: PlatformIconProps) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`h-[1.05em] w-auto shrink-0 fill-current ${className}`}
+      className={`h-[1.15em] w-auto shrink-0 fill-current ${className}`}
       {...props}
     >
-      <path d="M12 0C5.37 0 0 5.37 0 12s5.37 12 12 12 12-5.37 12-12S18.63 0 12 0Zm5.5 17.31a.75.75 0 0 1-1.03.25c-2.82-1.72-6.37-2.11-10.55-1.16a.75.75 0 0 1-.33-1.46c4.58-1.05 8.5-.6 11.66 1.34a.75.75 0 0 1 .25 1.03Zm1.47-3.27a.94.94 0 0 1-1.29.31c-3.23-1.99-8.15-2.56-11.97-1.4a.94.94 0 1 1-.54-1.79c4.36-1.32 9.79-.68 13.49 1.59a.94.94 0 0 1 .31 1.29Zm.13-3.4c-3.87-2.3-10.26-2.51-13.96-1.39a1.12 1.12 0 1 1-.65-2.15c4.25-1.29 11.31-1.04 15.76 1.6a1.12 1.12 0 0 1-1.15 1.94Z" />
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 0C5.37 0 0 5.37 0 12s5.37 12 12 12 12-5.37 12-12S18.63 0 12 0Zm5.51 17.31a.9.9 0 0 1-1.24.3c-3.39-2.07-7.66-2.54-12.69-1.39a.9.9 0 1 1-.4-1.75c5.5-1.26 10.22-.72 14.03 1.6a.9.9 0 0 1 .3 1.24Zm1.47-3.27a1.12 1.12 0 0 1-1.54.37c-3.88-2.38-9.79-3.07-14.38-1.68a1.12 1.12 0 1 1-.65-2.15c5.24-1.59 11.75-.82 16.2 1.92a1.12 1.12 0 0 1 .37 1.54Zm.13-3.41c-4.65-2.76-12.32-3.02-16.76-1.67a1.35 1.35 0 1 1-.78-2.58c5.1-1.55 13.57-1.25 18.92 1.93a1.35 1.35 0 0 1-1.38 2.32Z"
+      />
     </svg>
   );
 }
 
 /**
- * Monochrome Qobuz vinyl-Q emblem SVG with an even-odd center cutout.
+ * Monochrome Qobuz vinyl-Q emblem SVG with a bold disc silhouette, center
+ * spindle cutout, and integrated diagonal Q tail for small-size clarity.
  */
 export function QobuzLogoIcon({ className = "", ...props }: PlatformIconProps) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`h-[1.05em] w-auto shrink-0 fill-current ${className}`}
+      className={`h-[1.15em] w-auto shrink-0 fill-current ${className}`}
       {...props}
     >
       <path
         fillRule="evenodd"
         clipRule="evenodd"
-        d="M11.5 1a10.5 10.5 0 1 0 5.65 19.35l2.7 2.7a1.25 1.25 0 0 0 1.77-1.77l-2.7-2.7A10.5 10.5 0 0 0 11.5 1Zm0 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 4.25a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5Z"
+        d="M11.2 1a10.2 10.2 0 1 0 6.13 18.36l3.06 3.06a1.45 1.45 0 0 0 2.05-2.05l-3.06-3.06A10.2 10.2 0 0 0 11.2 1Zm0 4.2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm0 3.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"
       />
     </svg>
   );
@@ -83,11 +89,11 @@ export function BandcampLogoIcon({ className = "", ...props }: PlatformIconProps
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 24 17"
+      viewBox="0 0 24 16"
       className={`h-[0.95em] w-auto shrink-0 fill-current ${className}`}
       {...props}
     >
-      <path d="M0 15.5 6.8 1.5H24l-6.8 14H0Z" />
+      <path d="M0 15 6.7 1H24l-6.7 14H0Z" />
     </svg>
   );
 }
