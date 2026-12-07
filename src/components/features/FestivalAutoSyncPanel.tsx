@@ -11,6 +11,7 @@ import {
 import type { FestivalEditDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { formatDateTime } from "@/domain/date-format";
+import { formatSlotLabel } from "@/domain/entry-slots";
 import type { PendingLineupDiff } from "@/domain/lineup-diff";
 import type { LineupSyncMode } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
@@ -492,9 +493,9 @@ export function FestivalAutoSyncPanel({
                         {[
                           entry.artistNames.join(", "),
                           entry.subtitle,
-                          entry.day,
-                          entry.stage,
-                          entry.setTime,
+                          entry.slots && entry.slots.length > 1
+                            ? entry.slots.map((slot) => formatSlotLabel(slot)).join(" / ")
+                            : [entry.day, entry.stage, entry.setTime].filter(Boolean).join(" · "),
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -528,9 +529,18 @@ export function FestivalAutoSyncPanel({
                       <p className="font-mono text-[0.7rem] text-ink-muted">
                         {[
                           item.changes.subtitle && `+ ${item.changes.subtitle}`,
-                          item.changes.day && `+ ${item.changes.day}`,
-                          item.changes.stage && `+ ${item.changes.stage}`,
-                          item.changes.setTime && `+ ${item.changes.setTime}`,
+                          item.changes.slots && item.changes.slots.length > 0
+                            ? item.changes.slots
+                                .map((slot) => formatSlotLabel(slot))
+                                .filter(Boolean)
+                                .join(" / ")
+                            : [
+                                item.changes.day && `+ ${item.changes.day}`,
+                                item.changes.stage && `+ ${item.changes.stage}`,
+                                item.changes.setTime && `+ ${item.changes.setTime}`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · "),
                         ]
                           .filter(Boolean)
                           .join(" · ")}

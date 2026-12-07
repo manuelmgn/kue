@@ -150,7 +150,7 @@ describe("computeLineupDiff", () => {
     expect(diff.updated).toHaveLength(0);
   });
 
-  it("does not steal one of several same-artist entries when the schedule differs", () => {
+  it("merges multiple same-form sets into a single entry with multiple slots instead of duplicating", () => {
     const existing = [
       {
         id: "e1",
@@ -161,15 +161,6 @@ describe("computeLineupDiff", () => {
         setTime: "20:00",
         artistNames: ["Kali Malone"],
       },
-      {
-        id: "e2",
-        billingName: "Kali Malone",
-        subtitle: null,
-        day: "Saturday",
-        stage: "PAARD",
-        setTime: "22:00",
-        artistNames: ["Kali Malone"],
-      },
     ];
 
     const incoming = [
@@ -177,20 +168,76 @@ describe("computeLineupDiff", () => {
         billingName: "Kali Malone",
         artistNames: ["Kali Malone"],
         subtitle: null,
-        day: "Sunday",
-        stage: "Amare",
-        setTime: "21:00",
+        day: "Friday",
+        stage: "Grote Kerk",
+        setTime: "20:00",
+      },
+      {
+        billingName: "Kali Malone",
+        artistNames: ["Kali Malone"],
+        subtitle: null,
+        day: "Saturday",
+        stage: "PAARD",
+        setTime: "22:00",
       },
     ];
 
     const diff = computeLineupDiff(existing, incoming);
-    expect(diff.updated).toHaveLength(0);
-    expect(diff.added).toHaveLength(1);
-    expect(diff.added[0]?.day).toBe("Sunday");
-    expect(diff.missing).toEqual([
-      { entryId: "e1", billingName: "Kali Malone" },
-      { entryId: "e2", billingName: "Kali Malone" },
+    expect(diff.added).toHaveLength(0);
+    expect(diff.missing).toHaveLength(0);
+    expect(diff.updated).toEqual([
+      {
+        entryId: "e1",
+        billingName: "Kali Malone",
+        changes: {
+          slots: [
+            { day: "Friday", stage: "Grote Kerk", setTime: "20:00" },
+            { day: "Saturday", stage: "PAARD", setTime: "22:00" },
+          ],
+        },
+      },
     ]);
+  });
+
+  it("groups multiple same-form sets for a new artist into one added entry with multiple slots", () => {
+    const diff = computeLineupDiff(
+      [],
+      [
+        {
+          billingName: "Four Tet",
+          artistNames: ["Four Tet"],
+          subtitle: null,
+          day: "Friday",
+          stage: "Main",
+          setTime: "22:00",
+        },
+        {
+          billingName: "Four Tet",
+          artistNames: ["Four Tet"],
+          subtitle: null,
+          day: "Saturday",
+          stage: "Club",
+          setTime: "02:30",
+        },
+        {
+          billingName: "Four Tet & Floating Points",
+          artistNames: ["Four Tet", "Floating Points"],
+          subtitle: null,
+          day: "Sunday",
+          stage: "Main",
+          setTime: "23:00",
+        },
+      ],
+    );
+
+    expect(diff.added).toHaveLength(2);
+    const solo = diff.added.find((item) => item.billingName === "Four Tet");
+    const collab = diff.added.find((item) => item.billingName === "Four Tet & Floating Points");
+    expect(solo?.slots).toEqual([
+      { day: "Friday", stage: "Main", setTime: "22:00" },
+      { day: "Saturday", stage: "Club", setTime: "02:30" },
+    ]);
+    expect(collab?.slots).toEqual([{ day: "Sunday", stage: "Main", setTime: "23:00" }]);
   });
 
   it("keeps multi-day sets for the same artist in added instead of colliding", () => {

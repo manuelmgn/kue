@@ -1,3 +1,4 @@
+import { buildSlotKey, parseEntrySlots } from "@/domain/entry-slots";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { createNotification, parseNotificationPayload } from "@/server/services/notifications";
@@ -214,6 +215,7 @@ export function entryDayMatchesContext(
 
 interface ReminderEntryCandidate {
   id: string;
+  slotKey: string;
   billingName: string;
   day: string | null;
   setTime: string;
@@ -257,8 +259,10 @@ export async function runSetReminders(
         select: { userId: true },
       },
       entries: {
-        where: { setTime: { not: null } },
-        select: { id: true, billingName: true, day: true, setTime: true, stage: true },
+        where: {
+          OR: [{ setTime: { not: null } }, { slots: { not: "[]" } }],
+        },
+        select: { id: true, billingName: true, day: true, setTime: true, stage: true, slots: true },
       },
     },
   });
@@ -268,28 +272,36 @@ export async function runSetReminders(
   for (const edition of editions) {
     followerSetByEdition.set(edition.id, new Set(edition.followers.map((f) => f.userId)));
     for (const entry of edition.entries) {
-      if (!entry.setTime || !entryDayMatchesContext(entry.day, context, edition.startDate)) {
-        continue;
-      }
-      const minutes = minutesUntilSetTime(entry.setTime, context.minutes);
-      if (minutes === null) {
-        continue;
-      }
-      if (minutes < REMINDER_MIN_LEAD_MINUTES || minutes > REMINDER_MAX_LEAD_MINUTES) {
-        continue;
-      }
-      candidates.push({
-        id: entry.id,
-        billingName: entry.billingName,
+      const slots = parseEntrySlots(entry.slots, {
         day: entry.day,
-        setTime: entry.setTime,
         stage: entry.stage,
-        editionId: edition.id,
-        festivalName: edition.festival.name,
-        festivalYear: edition.year,
-        festivalSlug: edition.slug,
-        festivalBrandSlug: edition.festival.slug,
+        setTime: entry.setTime,
       });
+      for (const slot of slots) {
+        if (!slot.setTime || !entryDayMatchesContext(slot.day, context, edition.startDate)) {
+          continue;
+        }
+        const minutes = minutesUntilSetTime(slot.setTime, context.minutes);
+        if (minutes === null) {
+          continue;
+        }
+        if (minutes < REMINDER_MIN_LEAD_MINUTES || minutes > REMINDER_MAX_LEAD_MINUTES) {
+          continue;
+        }
+        candidates.push({
+          id: entry.id,
+          slotKey: buildSlotKey(slot),
+          billingName: entry.billingName,
+          day: slot.day,
+          setTime: slot.setTime,
+          stage: slot.stage,
+          editionId: edition.id,
+          festivalName: edition.festival.name,
+          festivalYear: edition.year,
+          festivalSlug: edition.slug,
+          festivalBrandSlug: edition.festival.slug,
+        });
+      }
     }
   }
 
@@ -302,8 +314,13 @@ export async function runSetReminders(
     };
   }
 
-  const entryIds = candidates.map((entry) => entry.id);
-  const entryById = new Map(candidates.map((entry) => [entry.id, entry]));
+  const entryIds = Array.from(new Set(candidates.map((entry) => entry.id)));
+  const candidatesByEntryId = new Map<string, ReminderEntryCandidate[]>();
+  for (const candidate of candidates) {
+    const list = candidatesByEntryId.get(candidate.id) ?? [];
+    list.push(candidate);
+    candidatesByEntryId.set(candidate.id, list);
+  }
 
   const [mustSeeStates, agendaItems] = await Promise.all([
     db.userEntryState.findMany({
@@ -344,25 +361,29 @@ export async function runSetReminders(
   const pending = new Map<string, PendingReminder>();
 
   for (const state of mustSeeStates) {
-    const entry = entryById.get(state.entryId);
-    if (!entry) {
+    const matchingSlots = candidatesByEntryId.get(state.entryId);
+    if (!matchingSlots) {
       continue;
     }
-    const followers = followerSetByEdition.get(entry.editionId);
-    if (!followers?.has(state.userId)) {
-      continue;
+    for (const entry of matchingSlots) {
+      const followers = followerSetByEdition.get(entry.editionId);
+      if (!followers?.has(state.userId)) {
+        continue;
+      }
+      pending.set(`${state.userId}:${entry.id}:${entry.slotKey}`, { userId: state.userId, entry });
     }
-    pending.set(`${state.userId}:${entry.id}`, { userId: state.userId, entry });
   }
   for (const item of agendaItems) {
-    const entry = entryById.get(item.entryId);
-    if (!entry) {
+    const matchingSlots = candidatesByEntryId.get(item.entryId);
+    if (!matchingSlots) {
       continue;
     }
-    for (const member of item.agenda.members) {
-      const key = `${member.userId}:${entry.id}`;
-      if (!pending.has(key)) {
-        pending.set(key, { userId: member.userId, entry, agendaName: item.agenda.name });
+    for (const entry of matchingSlots) {
+      for (const member of item.agenda.members) {
+        const key = `${member.userId}:${entry.id}:${entry.slotKey}`;
+        if (!pending.has(key)) {
+          pending.set(key, { userId: member.userId, entry, agendaName: item.agenda.name });
+        }
       }
     }
   }
@@ -376,8 +397,8 @@ export async function runSetReminders(
     };
   }
 
-  // A FestivalEntry represents a single performance, so a reminder only needs to
-  // be sent once per user + entry regardless of how often the cron job runs.
+  // Deduplicate reminders per user + entry + schedule slot so multi-set artists
+  // still trigger a reminder for each distinct performance time.
   const existing = await db.notification.findMany({
     where: {
       type: "SET_REMINDER",
@@ -389,7 +410,12 @@ export async function runSetReminders(
   for (const notification of existing) {
     const payload = parseNotificationPayload(notification.payload);
     if (payload.entryId) {
-      alreadySent.add(`${notification.userId}:${payload.entryId}`);
+      const sentSlotKey = buildSlotKey({
+        day: payload.day ?? null,
+        stage: payload.stage ?? null,
+        setTime: payload.setTime ?? null,
+      });
+      alreadySent.add(`${notification.userId}:${payload.entryId}:${sentSlotKey}`);
     }
   }
 

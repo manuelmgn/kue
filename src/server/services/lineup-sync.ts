@@ -1,5 +1,11 @@
 import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  areSlotListsEqual,
+  mergeEntrySlots,
+  parseEntrySlots,
+  serializeEntrySlots,
+} from "@/domain/entry-slots";
 import { DomainError } from "@/domain/errors";
 import {
   computeLineupDiff,
@@ -164,6 +170,7 @@ async function applyDiffChanges(
   const db = options.db ?? getDb();
 
   let createdEntriesCount = 0;
+  let updatedEntriesCount = 0;
   let newArtistsCount = 0;
 
   if (diff.added.length > 0) {
@@ -190,6 +197,7 @@ async function applyDiffChanges(
           day: row.day,
           stage: row.stage,
           setTime: row.setTime,
+          ...(row.slots && row.slots.length > 0 ? { slots: row.slots } : {}),
           included: true,
         })),
       },
@@ -197,15 +205,15 @@ async function applyDiffChanges(
     );
     createdEntriesCount = importResult.createdEntriesCount;
     newArtistsCount = importResult.newArtistsCount;
+    updatedEntriesCount += importResult.updatedEntriesCount;
   }
 
-  let updatedEntriesCount = 0;
   if (diff.updated.length > 0) {
     await db.$transaction(async (tx) => {
       const targetIds = diff.updated.map((item) => item.entryId);
       const currentRows = await tx.festivalEntry.findMany({
         where: { id: { in: targetIds }, editionId },
-        select: { id: true, subtitle: true, day: true, stage: true, setTime: true },
+        select: { id: true, subtitle: true, day: true, stage: true, setTime: true, slots: true },
       });
       const currentById = new Map(currentRows.map((row) => [row.id, row]));
 
@@ -216,21 +224,38 @@ async function applyDiffChanges(
         }
         const data: {
           subtitle?: string;
-          day?: string;
-          stage?: string;
-          setTime?: string;
+          day?: string | null;
+          stage?: string | null;
+          setTime?: string | null;
+          slots?: string;
         } = {};
         if (!current.subtitle?.trim() && item.changes.subtitle) {
           data.subtitle = item.changes.subtitle;
         }
-        if (!current.day?.trim() && item.changes.day) {
-          data.day = item.changes.day;
-        }
-        if (!current.stage?.trim() && item.changes.stage) {
-          data.stage = item.changes.stage;
-        }
-        if (!current.setTime?.trim() && item.changes.setTime) {
-          data.setTime = item.changes.setTime;
+
+        const currentSlots = parseEntrySlots(current.slots, {
+          day: current.day,
+          stage: current.stage,
+          setTime: current.setTime,
+        });
+        const incomingSlots =
+          item.changes.slots && item.changes.slots.length > 0
+            ? parseEntrySlots(item.changes.slots)
+            : parseEntrySlots(undefined, {
+                day: !current.day?.trim() ? (item.changes.day ?? null) : null,
+                stage: !current.stage?.trim() ? (item.changes.stage ?? null) : null,
+                setTime: !current.setTime?.trim() ? (item.changes.setTime ?? null) : null,
+              });
+
+        if (incomingSlots.length > 0) {
+          const merged = mergeEntrySlots(currentSlots, incomingSlots);
+          if (!areSlotListsEqual(currentSlots, merged)) {
+            const serialized = serializeEntrySlots(merged);
+            data.day = serialized.day;
+            data.stage = serialized.stage;
+            data.setTime = serialized.setTime;
+            data.slots = serialized.slotsJson;
+          }
         }
 
         if (Object.keys(data).length === 0) {
@@ -402,6 +427,11 @@ async function runCheckFestivalLineupSync(
       day: entry.day,
       stage: entry.stage,
       setTime: entry.setTime,
+      slots: parseEntrySlots(entry.slots, {
+        day: entry.day,
+        stage: entry.stage,
+        setTime: entry.setTime,
+      }),
       artistNames: entry.artists.map((link) => link.artist.name),
     }));
 

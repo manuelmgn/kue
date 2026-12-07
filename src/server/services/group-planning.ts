@@ -1,3 +1,4 @@
+import { type EntryScheduleSlot, parseEntrySlots } from "@/domain/entry-slots";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import {
   buildComparisonMatrix,
@@ -387,6 +388,7 @@ interface FlatComparisonEntryRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  slots: string | null;
   sort_order: number;
   artist_id: string | null;
   artist_name: string | null;
@@ -414,6 +416,7 @@ async function hydrateComparisonTable(params: {
       e."day" AS day,
       e."stage" AS stage,
       e."setTime" AS set_time,
+      e."slots" AS slots,
       e."sortOrder" AS sort_order,
       a."id" AS artist_id,
       a."name" AS artist_name,
@@ -435,6 +438,7 @@ async function hydrateComparisonTable(params: {
       day: string | null;
       stage: string | null;
       setTime: string | null;
+      slots: EntryScheduleSlot[];
       sortOrder: number;
       artists: Array<{ id: string; name: string; imagePath: string | null }>;
     }
@@ -442,13 +446,19 @@ async function hydrateComparisonTable(params: {
   for (const row of rows) {
     let entry = entryMap.get(row.entry_id);
     if (!entry) {
+      const slots = parseEntrySlots(row.slots, {
+        day: row.day,
+        stage: row.stage,
+        setTime: row.set_time,
+      });
       entry = {
         id: row.entry_id,
         billingName: row.billing_name,
         subtitle: row.subtitle,
-        day: row.day,
-        stage: row.stage,
-        setTime: row.set_time,
+        day: slots[0]?.day ?? row.day,
+        stage: slots[0]?.stage ?? row.stage,
+        setTime: slots[0]?.setTime ?? row.set_time,
+        slots,
         sortOrder: Number(row.sort_order),
         artists: [],
       };

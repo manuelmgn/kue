@@ -21,6 +21,7 @@ import type { FestivalSummary } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { formatEntryScheduleSummary } from "@/domain/entry-slots";
 import { festivalEntryPath } from "@/domain/festival-routes";
 import {
   type CoincidingFriendDTO,
@@ -540,7 +541,7 @@ export function FestivalGroupPlanningView({
 
     return (
       <li
-        key={item.entryId}
+        key={`${item.entryId}:${item.slotIndex}`}
         className={`flex flex-col gap-2.5 border-b border-line px-4 py-3.5 sm:px-5 ${
           item.hasClash ? "border-l-4 border-l-line-strong bg-surface" : ""
         }`}
@@ -549,6 +550,11 @@ export function FestivalGroupPlanningView({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
               <span>{metaLine}</span>
+              {item.slotCount > 1 ? (
+                <span className="border border-acid/60 bg-surface px-1.5 py-0.5 text-[0.58rem] font-semibold text-ink">
+                  {dict.workspace.setNumberBadge(item.slotIndex + 1, item.slotCount)}
+                </span>
+              ) : null}
               {item.hasClash ? (
                 <span className="border border-line-strong bg-ink px-1.5 py-0.5 text-[0.6rem] font-semibold text-bg">
                   {gp.clashBadge}
@@ -1069,9 +1075,18 @@ export function FestivalGroupPlanningView({
                                 >
                                   {consensusLabel(row.consensusTag)}
                                 </span>
-                                {row.day || row.stage ? (
+                                {row.slots.length > 1 ? (
+                                  <span className="border border-acid/60 bg-surface px-1.5 py-0.5 font-mono text-[0.58rem] font-semibold uppercase text-ink">
+                                    {dict.workspace.setsBadge(row.slots.length)}
+                                  </span>
+                                ) : null}
+                                {row.day || row.stage || row.slots.length > 0 ? (
                                   <span className="truncate font-mono text-[0.62rem] uppercase text-ink-muted">
-                                    {[row.day, row.setTime, row.stage].filter(Boolean).join(" · ")}
+                                    {row.slots.length > 1
+                                      ? formatEntryScheduleSummary(row, dict.common.tba)
+                                      : [row.day, row.setTime, row.stage]
+                                          .filter(Boolean)
+                                          .join(" · ")}
                                   </span>
                                 ) : null}
                               </div>
@@ -1198,10 +1213,19 @@ export function FestivalGroupPlanningView({
                                   >
                                     {row.billingName}
                                   </Link>
+                                  {row.slots.length > 1 ? (
+                                    <span className="shrink-0 border border-acid/60 bg-surface px-1.5 py-0.5 font-mono text-[0.58rem] font-semibold uppercase text-ink">
+                                      {dict.workspace.setsBadge(row.slots.length)}
+                                    </span>
+                                  ) : null}
                                 </div>
-                                {row.day || row.stage || row.setTime ? (
+                                {row.day || row.stage || row.setTime || row.slots.length > 0 ? (
                                   <div className="mt-0.5 truncate font-mono text-[0.64rem] uppercase text-ink-muted">
-                                    {[row.day, row.setTime, row.stage].filter(Boolean).join(" · ")}
+                                    {row.slots.length > 1
+                                      ? formatEntryScheduleSummary(row, dict.common.tba)
+                                      : [row.day, row.setTime, row.stage]
+                                          .filter(Boolean)
+                                          .join(" · ")}
                                   </div>
                                 ) : null}
                               </td>

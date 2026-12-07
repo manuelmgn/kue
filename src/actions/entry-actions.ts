@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
+import type { EntryScheduleSlot } from "@/domain/entry-slots";
 import type {
   ArtistStatus,
   DeleteEntryInput,
@@ -48,6 +49,7 @@ export async function updateEntryScheduleAction(input: UpdateEntryScheduleInput)
     day: string | null;
     stage: string | null;
     setTime: string | null;
+    slots: EntryScheduleSlot[];
     liveRating: number | null;
     liveNotes: string;
   }>

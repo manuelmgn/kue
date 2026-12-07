@@ -774,6 +774,7 @@ function deduplicateEntries(entries: ReadonlyArray<ParsedLineupEntry>): ParsedLi
       normalizeArtistName(entry.billingName),
       normalizeArtistName(entry.day ?? ""),
       normalizeArtistName(entry.stage ?? ""),
+      normalizeArtistName(entry.setTime ?? ""),
     ].join("|");
     if (!normalizeArtistName(entry.billingName) || seen.has(key)) {
       continue;

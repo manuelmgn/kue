@@ -209,6 +209,8 @@ export const es: Dictionary = {
     indexAria: "Cartel en índice de triaje",
     artistsBadge: (count: number) => `${count} ARTISTAS`,
     artistsBadgeShort: (count: number) => `${count} ART`,
+    setsBadge: (count: number) => `${count} PASES`,
+    setNumberBadge: (index: number, total: number) => `PASE ${index}/${total}`,
   },
   filters: {
     sectionAria: "Filtros del cartel",
@@ -272,6 +274,9 @@ export const es: Dictionary = {
     stageAria: "Escenario",
     timePlaceholder: "Hora (22:30)",
     timeAria: "Hora del pase",
+    scheduleTitle: "Horarios",
+    addSlot: "+ Añadir pase",
+    removeSlotAria: (index: number) => `Quitar pase ${index}`,
     liveRatingLabel: "Nota de directo",
     liveNotesPlaceholder: "¿Qué tal estuvo en directo?",
     liveNotesAria: "Comentario de directo",

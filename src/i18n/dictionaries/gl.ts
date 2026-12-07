@@ -208,6 +208,8 @@ export const gl: Dictionary = {
     indexAria: "Cartaz en índice de triaxe",
     artistsBadge: (count: number) => `${count} ARTISTAS`,
     artistsBadgeShort: (count: number) => `${count} ART`,
+    setsBadge: (count: number) => `${count} PASES`,
+    setNumberBadge: (index: number, total: number) => `PASE ${index}/${total}`,
   },
   filters: {
     sectionAria: "Filtros do cartaz",
@@ -271,6 +273,9 @@ export const gl: Dictionary = {
     stageAria: "Escenario",
     timePlaceholder: "Hora (22:30)",
     timeAria: "Hora da actuación",
+    scheduleTitle: "Horarios",
+    addSlot: "+ Engadir pase",
+    removeSlotAria: (index: number) => `Quitar pase ${index}`,
     liveRatingLabel: "Nota ao vivo",
     liveNotesPlaceholder: "Como foi ao vivo?",
     liveNotesAria: "Comentario ao vivo",

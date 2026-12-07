@@ -4,6 +4,7 @@ import type { LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
 import { ScoreBadge } from "@/components/ui/ScoreBadge";
+import { formatEntryScheduleSummary, parseEntrySlots } from "@/domain/entry-slots";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
 
@@ -46,6 +47,15 @@ export function LineupGrid({
             ? entry.preNotes
             : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
         const isCollaboration = entry.artists.length > 1;
+        const entrySlots = parseEntrySlots(entry.slots, {
+          day: entry.day,
+          stage: entry.stage,
+          setTime: entry.setTime,
+        });
+        const scheduleSummary = formatEntryScheduleSummary(
+          { day: entry.day, stage: entry.stage, setTime: entry.setTime, slots: entrySlots },
+          dict.common.tba,
+        );
 
         return (
           <article
@@ -61,10 +71,14 @@ export function LineupGrid({
             >
               <div className="flex items-center justify-between gap-2 font-mono text-[0.72rem] tracking-[0.05em] text-ink-muted">
                 <span className="truncate uppercase">
-                  {String(idx + 1).padStart(2, "0")} · {entry.day ?? dict.common.tba}
-                  {entry.stage ? ` · ${entry.stage}` : ""}
+                  {String(idx + 1).padStart(2, "0")} · {scheduleSummary}
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {entrySlots.length > 1 ? (
+                    <span className="border border-acid/60 bg-surface px-1.5 py-0.5 font-mono text-[0.62rem] font-semibold uppercase text-ink">
+                      {dict.workspace.setsBadge(entrySlots.length)}
+                    </span>
+                  ) : null}
                   {isPastFestival && entry.preRating !== null ? (
                     <span
                       title={dict.drawer.preRatingAria(entry.preRating)}

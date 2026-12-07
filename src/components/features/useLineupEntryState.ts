@@ -8,6 +8,7 @@ import {
   updateEntryScheduleAction,
 } from "@/actions/entry-actions";
 import type { HomeEntryItemDTO, LineupEntryDTO } from "@/components/features/types";
+import { type EntryScheduleSlot, parseEntrySlots } from "@/domain/entry-slots";
 import { isOnline, queueEntryMutation } from "@/domain/offline-queue";
 import { resolveStatusOnRating } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
@@ -16,6 +17,7 @@ export interface EntrySchedulePatch {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots: EntryScheduleSlot[];
   liveRating: number | null;
   liveNotes: string;
 }
@@ -97,6 +99,11 @@ export function homeEntryToLineupEntry(entry: HomeEntryItemDTO): LineupEntryDTO 
     day: entry.day,
     stage: entry.stage,
     setTime: entry.setTime,
+    slots: parseEntrySlots(entry.slots, {
+      day: entry.day,
+      stage: entry.stage,
+      setTime: entry.setTime,
+    }),
     status: entry.status,
     preRating: entry.preRating,
     preNotes: entry.preNotes,

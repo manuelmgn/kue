@@ -17,11 +17,13 @@ import {
   useWakeLock,
   writeWakeLockPreference,
 } from "@/components/ui/useWakeLock";
+import { type EntryScheduleSlot, parseEntrySlots } from "@/domain/entry-slots";
 import {
   festivalAgendaPath,
   festivalCartelPath,
   festivalComparisonPath,
 } from "@/domain/festival-routes";
+import { parseSetTimeMinutes } from "@/domain/group-planning";
 import { useI18n } from "@/i18n/context";
 
 const ArtistDrawer = dynamic(() =>
@@ -87,7 +89,7 @@ export function FestivalModeView({
   });
 
   useEffect(() => {
-    const cacheKey = `kue-festival-mode:v2:${userId}:${festival.slug}`;
+    const cacheKey = `kue-festival-mode:v3:${userId}:${festival.slug}`;
     if (entries.length > 0) {
       setOfflineEntries(entries);
       try {
@@ -116,35 +118,107 @@ export function FestivalModeView({
       )
     : optimisticEntries;
 
+  interface AgendaSlotItem {
+    key: string;
+    entry: LineupEntryDTO;
+    slot: EntryScheduleSlot;
+    slotIndex: number;
+    slotCount: number;
+    sortIndex: number;
+  }
+
+  const expandedSlots: AgendaSlotItem[] = [];
+  ratingFiltered.forEach((entry, sortIndex) => {
+    const slots = parseEntrySlots(entry.slots, {
+      day: entry.day,
+      stage: entry.stage,
+      setTime: entry.setTime,
+    });
+    if (slots.length === 0) {
+      expandedSlots.push({
+        key: `${entry.id}:0`,
+        entry,
+        slot: { day: null, stage: null, setTime: null },
+        slotIndex: 0,
+        slotCount: 1,
+        sortIndex,
+      });
+    } else {
+      slots.forEach((slot, slotIndex) => {
+        expandedSlots.push({
+          key: `${entry.id}:${slotIndex}`,
+          entry,
+          slot,
+          slotIndex,
+          slotCount: slots.length,
+          sortIndex,
+        });
+      });
+    }
+  });
+
   const uniqueDays = Array.from(
-    new Set(ratingFiltered.map((entry) => entry.day).filter((day): day is string => Boolean(day))),
+    new Set(
+      expandedSlots.map((item) => item.slot.day).filter((day): day is string => Boolean(day)),
+    ),
   );
   const days = [ALL_DAYS_KEY, ...uniqueDays];
 
+  const dayOrder = new Map<string, number>(uniqueDays.map((day, index) => [day, index]));
+  const sortAgendaSlots = (items: AgendaSlotItem[]): AgendaSlotItem[] =>
+    [...items].sort((a, b) => {
+      const aDayRank = a.slot.day
+        ? (dayOrder.get(a.slot.day) ?? Number.MAX_SAFE_INTEGER - 1)
+        : Number.MAX_SAFE_INTEGER;
+      const bDayRank = b.slot.day
+        ? (dayOrder.get(b.slot.day) ?? Number.MAX_SAFE_INTEGER - 1)
+        : Number.MAX_SAFE_INTEGER;
+      if (aDayRank !== bDayRank) {
+        return aDayRank - bDayRank;
+      }
+      const aInterval = parseSetTimeMinutes(a.slot.setTime);
+      const bInterval = parseSetTimeMinutes(b.slot.setTime);
+      const aHasTime = aInterval !== null;
+      const bHasTime = bInterval !== null;
+      if (aHasTime !== bHasTime) {
+        return aHasTime ? -1 : 1;
+      }
+      if (aInterval && bInterval && aInterval.startMinutes !== bInterval.startMinutes) {
+        return aInterval.startMinutes - bInterval.startMinutes;
+      }
+      return a.sortIndex - b.sortIndex || a.slotIndex - b.slotIndex;
+    });
+
   const effectiveDay = days.includes(selectedDay) ? selectedDay : ALL_DAYS_KEY;
-  const visible =
+  const visibleSlots = sortAgendaSlots(
     effectiveDay === ALL_DAYS_KEY
-      ? ratingFiltered
-      : ratingFiltered.filter((entry) => entry.day === effectiveDay);
+      ? expandedSlots
+      : expandedSlots.filter((item) => item.slot.day === effectiveDay),
+  );
+
+  const visibleEntries = Array.from(
+    new Map(visibleSlots.map((item) => [item.entry.id, item.entry])).values(),
+  );
 
   const openEntryIndex =
-    openEntry !== null ? visible.findIndex((entry) => entry.id === openEntry.id) : -1;
+    openEntry !== null ? visibleEntries.findIndex((entry) => entry.id === openEntry.id) : -1;
   const hasPrevEntry = openEntryIndex > 0;
-  const hasNextEntry = openEntryIndex >= 0 && openEntryIndex < visible.length - 1;
+  const hasNextEntry = openEntryIndex >= 0 && openEntryIndex < visibleEntries.length - 1;
   const entryPositionLabel =
-    openEntryIndex >= 0 ? `${openEntryIndex + 1} / ${visible.length}` : null;
+    openEntryIndex >= 0 ? `${openEntryIndex + 1} / ${visibleEntries.length}` : null;
   const handlePrevEntry = () => {
     if (!hasPrevEntry) return;
-    const prev = visible[openEntryIndex - 1];
+    const prev = visibleEntries[openEntryIndex - 1];
     if (prev) setOpenEntryId(prev.id);
   };
   const handleNextEntry = () => {
     if (!hasNextEntry) return;
-    const next = visible[openEntryIndex + 1];
+    const next = visibleEntries[openEntryIndex + 1];
     if (next) setOpenEntryId(next.id);
   };
 
-  const renderAgendaItem = (entry: LineupEntryDTO, idx: number) => {
+  const renderAgendaItem = (item: AgendaSlotItem, idx: number) => {
+    const { entry, slot, slotIndex, slotCount } = item;
     const rating = entry.preRating;
     const noteText =
       isPastFestival && entry.liveNotes.trim().length > 0
@@ -152,14 +226,14 @@ export function FestivalModeView({
         : entry.preNotes.trim().length > 0
           ? entry.preNotes
           : (entry.artists.find((a) => a.notes.trim().length > 0)?.notes ?? "");
-    const metaLine = [entry.day ?? dict.common.tba, entry.setTime, entry.stage]
+    const metaLine = [slot.day ?? dict.common.tba, slot.setTime, slot.stage]
       .filter(Boolean)
       .join(" · ");
     const isCollaboration = entry.artists.length > 1;
 
     return (
       <li
-        key={entry.id}
+        key={item.key}
         className={`flex flex-col gap-2.5 border-b border-line px-4 py-3.5 transition-colors hover:bg-surface sm:px-5 ${
           idx >= 20 ? "kue-deferred-row" : ""
         }`}
@@ -177,6 +251,11 @@ export function FestivalModeView({
               <span className="font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
                 {entry.billingName}
               </span>
+              {slotCount > 1 ? (
+                <span className="border border-acid/60 bg-surface px-1.5 py-0.5 font-mono text-[0.6rem] font-semibold uppercase text-ink">
+                  {dict.workspace.setNumberBadge(slotIndex + 1, slotCount)}
+                </span>
+              ) : null}
               {isCollaboration ? (
                 <span className="border border-line px-1.5 py-0.5 font-mono text-[0.6rem] uppercase text-ink-muted">
                   {dict.workspace.artistsBadgeShort(entry.artists.length)}
@@ -255,14 +334,14 @@ export function FestivalModeView({
           ...uniqueDays.map((day) => ({
             key: day,
             label: day,
-            items: ratingFiltered.filter((entry) => entry.day === day),
+            items: sortAgendaSlots(expandedSlots.filter((item) => item.slot.day === day)),
           })),
-          ...(ratingFiltered.some((entry) => !entry.day)
+          ...(expandedSlots.some((item) => !item.slot.day)
             ? [
                 {
                   key: "__TBA__",
                   label: dict.common.tba,
-                  items: ratingFiltered.filter((entry) => !entry.day),
+                  items: sortAgendaSlots(expandedSlots.filter((item) => !item.slot.day)),
                 },
               ]
             : []),
@@ -370,7 +449,7 @@ export function FestivalModeView({
         </div>
       ) : null}
 
-      {visible.length === 0 ? (
+      {visibleSlots.length === 0 ? (
         <EmptyState
           title={dict.festivalMode.emptyTitle}
           description={
@@ -403,7 +482,7 @@ export function FestivalModeView({
             aria-label={dict.festivalMode.listAria}
             className="grid grid-cols-1 tablet-h:grid-cols-2 tablet-h:[&>li]:border-r tablet-h:[&>li]:border-line wide:hidden"
           >
-            {visible.map(renderAgendaItem)}
+            {visibleSlots.map(renderAgendaItem)}
           </ul>
 
           <section
@@ -429,7 +508,7 @@ export function FestivalModeView({
           aria-label={dict.festivalMode.listAria}
           className="grid grid-cols-1 tablet-h:grid-cols-2 tablet-h:[&>li]:border-r tablet-h:[&>li]:border-line"
         >
-          {visible.map(renderAgendaItem)}
+          {visibleSlots.map(renderAgendaItem)}
         </ul>
       )}
       {hasOpenedDrawer || openEntry !== null ? (

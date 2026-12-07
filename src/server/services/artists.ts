@@ -6,6 +6,7 @@ import type {
   GlobalArtistSearchItemDTO,
 } from "@/components/features/types";
 import { normalizeArtistName } from "@/domain/artist-matching";
+import { type EntryScheduleSlot, parseEntrySlots } from "@/domain/entry-slots";
 import { DomainError } from "@/domain/errors";
 import { normalizeLegacyEntryState, sortAlbumsForShelf } from "@/domain/rating";
 import {
@@ -82,6 +83,7 @@ interface ArtistDetailEntryRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  slots: string | null;
   pre_rating: number | null;
   entry_status: PrismaArtistStatus | null;
   live_rating: number | null;
@@ -123,6 +125,7 @@ export interface ArtistDetailResult {
     day: string | null;
     stage: string | null;
     setTime: string | null;
+    slots: EntryScheduleSlot[];
     preRating: number | null;
     status: ArtistStatus;
     isCollaboration: boolean;
@@ -139,7 +142,7 @@ export async function getArtistDetail(
   db: PrismaClient = getDb(),
 ): Promise<ArtistDetailResult | null> {
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
-  const cacheKey = `user:${userId}:artist:${artistId}:v2`;
+  const cacheKey = `user:${userId}:artist:${artistId}:v3`;
   if (canUseRuntimeCache) {
     const cached = await runtimeCacheGet<ArtistDetailResult>(cacheKey);
     if (cached) {
@@ -197,6 +200,7 @@ export async function getArtistDetail(
         e."day" AS day,
         e."stage" AS stage,
         e."setTime" AS set_time,
+        e."slots" AS slots,
         ues."preRating" AS pre_rating,
         ues."status" AS entry_status,
         ues."liveRating" AS live_rating,
@@ -361,6 +365,11 @@ export async function getArtistDetail(
           day: row.day,
           stage: row.stage,
           setTime: row.set_time,
+          slots: parseEntrySlots(row.slots, {
+            day: row.day,
+            stage: row.stage,
+            setTime: row.set_time,
+          }),
           preRating: normalized.preRating,
           status: normalized.status,
           isCollaboration: Number(row.artists_count ?? 0) > 1,

@@ -716,11 +716,19 @@ export const updateAlbumPinSchema = z.object({
 });
 export type UpdateAlbumPinInput = z.infer<typeof updateAlbumPinSchema>;
 
+export const entryScheduleSlotSchema = z.object({
+  day: z.string().trim().max(60).nullable(),
+  stage: z.string().trim().max(100).nullable(),
+  setTime: z.string().trim().max(20).nullable(),
+});
+export type EntryScheduleSlotInput = z.infer<typeof entryScheduleSlotSchema>;
+
 export const updateEntryScheduleSchema = z.object({
   entryId: z.string().min(1),
   day: z.string().trim().max(60).nullable().optional(),
   stage: z.string().trim().max(100).nullable().optional(),
   setTime: z.string().trim().max(20).nullable().optional(),
+  slots: z.array(entryScheduleSlotSchema).max(20).optional(),
   liveRating: nullableRatingSchema.optional(),
   liveNotes: z.string().max(4_000).optional(),
 });
@@ -733,6 +741,7 @@ export const importRowSchema = z.object({
   day: z.string().trim().max(60).nullable(),
   stage: z.string().trim().max(100).nullable(),
   setTime: z.string().trim().max(20).nullable(),
+  slots: z.array(entryScheduleSlotSchema).max(20).optional(),
   included: z.boolean().default(true),
 });
 export type ImportRowInput = z.infer<typeof importRowSchema>;

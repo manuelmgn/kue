@@ -1,3 +1,4 @@
+import type { EntryScheduleSlot } from "@/domain/entry-slots";
 import type { PendingLineupDiff } from "@/domain/lineup-diff";
 import type {
   ArtistStatus,
@@ -104,6 +105,7 @@ export interface HomeEntryItemDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots?: EntryScheduleSlot[];
   isCollaboration: boolean;
   preRating: number | null;
   status: ArtistStatus;
@@ -137,6 +139,7 @@ export interface LineupEntryDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots?: EntryScheduleSlot[];
   status: ArtistStatus;
   preRating: number | null;
   preNotes: string;
@@ -169,6 +172,7 @@ export interface FestivalAppearanceDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots?: EntryScheduleSlot[];
   preRating: number | null;
   status: ArtistStatus;
   isCollaboration: boolean;
@@ -233,6 +237,7 @@ export interface EntryDetailDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots?: EntryScheduleSlot[];
   status: ArtistStatus;
   preRating: number | null;
   preNotes: string;

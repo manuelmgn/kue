@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { normalizeArtistName } from "@/domain/artist-matching";
+import {
+  areSlotListsEqual,
+  buildEntryIdentityKey,
+  type EntryScheduleSlot,
+  mergeEntrySlots,
+  parseEntrySlots,
+  serializeEntrySlots,
+} from "@/domain/entry-slots";
 import { DomainError } from "@/domain/errors";
 import { type ImportLineupInput, importLineupSchema } from "@/domain/schemas";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
@@ -20,16 +28,9 @@ function chunkArray<T>(items: ReadonlyArray<T>, size: number): T[][] {
   return chunks;
 }
 
-function buildEntrySlotKey(
-  billingName: string,
-  day: string | null | undefined,
-  stage: string | null | undefined,
-): string {
-  return `${normalizeArtistName(billingName)}|${normalizeArtistName(day ?? "")}|${normalizeArtistName(stage ?? "")}`;
-}
-
 export interface ImportLineupResult {
   createdEntriesCount: number;
+  updatedEntriesCount: number;
   linkedArtistsCount: number;
   newArtistsCount: number;
   enqueuedArtistIds: string[];
@@ -61,6 +62,7 @@ export async function importFestivalLineup(
   if (includedRows.length === 0) {
     return {
       createdEntriesCount: 0,
+      updatedEntriesCount: 0,
       linkedArtistsCount: 0,
       newArtistsCount: 0,
       enqueuedArtistIds: [],
@@ -87,7 +89,18 @@ export async function importFestivalLineup(
           }),
           tx.festivalEntry.findMany({
             where: { editionId: input.festivalId },
-            select: { billingName: true, day: true, stage: true },
+            select: {
+              id: true,
+              billingName: true,
+              subtitle: true,
+              day: true,
+              stage: true,
+              setTime: true,
+              slots: true,
+              artists: {
+                select: { artistId: true },
+              },
+            },
           }),
           tx.artist.findMany({
             where: { normalizedName: { in: Array.from(allNormalized) } },
@@ -99,11 +112,31 @@ export async function importFestivalLineup(
           }),
         ]);
 
-        const existingBillings = new Set(
-          existingEntries.map((entry) =>
-            buildEntrySlotKey(entry.billingName, entry.day, entry.stage),
-          ),
-        );
+        interface ExistingEntrySlotRecord {
+          id: string;
+          slots: EntryScheduleSlot[];
+          dirty: boolean;
+        }
+
+        const existingByIdentity = new Map<string, ExistingEntrySlotRecord>();
+        for (const entry of existingEntries) {
+          const identityKey = buildEntryIdentityKey(
+            entry.artists.map((link) => link.artistId),
+            entry.subtitle,
+          );
+          if (!identityKey || existingByIdentity.has(identityKey)) {
+            continue;
+          }
+          existingByIdentity.set(identityKey, {
+            id: entry.id,
+            slots: parseEntrySlots(entry.slots, {
+              day: entry.day,
+              stage: entry.stage,
+              setTime: entry.setTime,
+            }),
+            dirty: false,
+          });
+        }
 
         let nextSortOrder = (existingMax._max.sortOrder ?? -1) + 1;
         const artistCache = new Map<string, string>(
@@ -128,8 +161,10 @@ export async function importFestivalLineup(
           day: string | null;
           stage: string | null;
           setTime: string | null;
+          slots: string;
           sortOrder: number;
         }> = [];
+        const pendingByIdentity = new Map<string, { index: number; slots: EntryScheduleSlot[] }>();
         const entryArtistsToCreate: Array<{
           entryId: string;
           artistId: string;
@@ -137,12 +172,6 @@ export async function importFestivalLineup(
         }> = [];
 
         for (const row of includedRows) {
-          const normalizedBilling = normalizeArtistName(row.billingName);
-          const slotKey = buildEntrySlotKey(row.billingName, row.day, row.stage);
-          if (normalizedBilling && existingBillings.has(slotKey)) {
-            continue;
-          }
-
           const resolvedArtistIds: string[] = [];
           const seenInEntry = new Set<string>();
           const seenArtistIdsInEntry = new Set<string>();
@@ -177,15 +206,56 @@ export async function importFestivalLineup(
             continue;
           }
 
+          const incomingSlots =
+            row.slots && row.slots.length > 0
+              ? parseEntrySlots(row.slots)
+              : parseEntrySlots(undefined, {
+                  day: row.day,
+                  stage: row.stage,
+                  setTime: row.setTime,
+                });
+
+          const identityKey = buildEntryIdentityKey(resolvedArtistIds, row.subtitle);
+
+          // Same-form act already exists in DB: merge schedule slots into the existing entry
+          const existingMatch = identityKey ? existingByIdentity.get(identityKey) : undefined;
+          if (existingMatch) {
+            const merged = mergeEntrySlots(existingMatch.slots, incomingSlots);
+            if (!areSlotListsEqual(existingMatch.slots, merged)) {
+              existingMatch.slots = merged;
+              existingMatch.dirty = true;
+            }
+            continue;
+          }
+
+          // Same-form act already queued in this import batch: merge schedule slots into it
+          const pendingMatch = identityKey ? pendingByIdentity.get(identityKey) : undefined;
+          if (pendingMatch) {
+            const merged = mergeEntrySlots(pendingMatch.slots, incomingSlots);
+            pendingMatch.slots = merged;
+            const serialized = serializeEntrySlots(merged);
+            const target = entriesToCreate[pendingMatch.index];
+            if (target) {
+              target.day = serialized.day;
+              target.stage = serialized.stage;
+              target.setTime = serialized.setTime;
+              target.slots = serialized.slotsJson;
+            }
+            continue;
+          }
+
+          const serialized = serializeEntrySlots(incomingSlots);
           const entryId = randomUUID();
+          const entryIndex = entriesToCreate.length;
           entriesToCreate.push({
             id: entryId,
             editionId: input.festivalId,
             billingName: row.billingName,
             subtitle: row.subtitle,
-            day: row.day,
-            stage: row.stage,
-            setTime: row.setTime,
+            day: serialized.day,
+            stage: serialized.stage,
+            setTime: serialized.setTime,
+            slots: serialized.slotsJson,
             sortOrder: nextSortOrder,
           });
 
@@ -196,8 +266,8 @@ export async function importFestivalLineup(
             }
           }
 
-          if (normalizedBilling) {
-            existingBillings.add(slotKey);
+          if (identityKey) {
+            pendingByIdentity.set(identityKey, { index: entryIndex, slots: serialized.slots });
           }
           nextSortOrder += 1;
         }
@@ -214,8 +284,27 @@ export async function importFestivalLineup(
           await tx.festivalEntryArtist.createMany({ data: batch });
         }
 
+        let updatedEntriesCount = 0;
+        for (const existingRecord of existingByIdentity.values()) {
+          if (!existingRecord.dirty) {
+            continue;
+          }
+          const serialized = serializeEntrySlots(existingRecord.slots);
+          await tx.festivalEntry.update({
+            where: { id: existingRecord.id },
+            data: {
+              day: serialized.day,
+              stage: serialized.stage,
+              setTime: serialized.setTime,
+              slots: serialized.slotsJson,
+            },
+          });
+          updatedEntriesCount += 1;
+        }
+
         return {
           createdEntriesCount: entriesToCreate.length,
+          updatedEntriesCount,
           linkedArtistsCount: entryArtistsToCreate.length,
           newArtistsCount: newArtistsToCreate.length,
           enqueuedArtistIds: newArtistsToCreate.map((artist) => artist.id),
@@ -241,14 +330,17 @@ export async function importFestivalLineup(
     queue.enqueueMany(txResult.enqueuedArtistIds);
   }
 
-  if (txResult.createdEntriesCount > 0) {
+  if (txResult.createdEntriesCount > 0 || txResult.updatedEntriesCount > 0) {
     await invalidateCatalogCache();
   }
 
-  if (!options.suppressNotifications && txResult.createdEntriesCount > 0) {
+  if (
+    !options.suppressNotifications &&
+    (txResult.createdEntriesCount > 0 || txResult.updatedEntriesCount > 0)
+  ) {
     await notifyFestivalLineupUpdated(
       input.festivalId,
-      { addedCount: txResult.createdEntriesCount, updatedCount: 0 },
+      { addedCount: txResult.createdEntriesCount, updatedCount: txResult.updatedEntriesCount },
       { excludeUserId: options.actorUserId ?? null, db },
     );
   }

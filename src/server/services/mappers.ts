@@ -67,6 +67,7 @@ export function toLineupEntryDTO(entry: RawLineupEntry): LineupEntryDTO {
     day: entry.day,
     stage: entry.stage,
     setTime: entry.setTime,
+    slots: entry.slots,
     status: entry.status,
     preRating: entry.preRating,
     preNotes: entry.preNotes,

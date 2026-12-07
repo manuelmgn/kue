@@ -196,6 +196,8 @@ export interface Dictionary {
     indexAria: string;
     artistsBadge: (count: number) => string;
     artistsBadgeShort: (count: number) => string;
+    setsBadge: (count: number) => string;
+    setNumberBadge: (index: number, total: number) => string;
   };
   filters: {
     sectionAria: string;
@@ -259,6 +261,9 @@ export interface Dictionary {
     stageAria: string;
     timePlaceholder: string;
     timeAria: string;
+    scheduleTitle: string;
+    addSlot: string;
+    removeSlotAria: (index: number) => string;
     liveRatingLabel: string;
     liveNotesPlaceholder: string;
     liveNotesAria: string;

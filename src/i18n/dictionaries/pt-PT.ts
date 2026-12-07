@@ -209,6 +209,8 @@ export const ptPT: Dictionary = {
     indexAria: "Cartaz em índice de triagem",
     artistsBadge: (count: number) => `${count} ARTISTAS`,
     artistsBadgeShort: (count: number) => `${count} ART`,
+    setsBadge: (count: number) => `${count} ATUAÇÕES`,
+    setNumberBadge: (index: number, total: number) => `ATUAÇÃO ${index}/${total}`,
   },
   filters: {
     sectionAria: "Filtros do cartaz",
@@ -272,6 +274,9 @@ export const ptPT: Dictionary = {
     stageAria: "Palco",
     timePlaceholder: "Hora (22:30)",
     timeAria: "Hora da atuação",
+    scheduleTitle: "Horários",
+    addSlot: "+ Adicionar atuação",
+    removeSlotAria: (index: number) => `Remover atuação ${index}`,
     liveRatingLabel: "Nota ao vivo",
     liveNotesPlaceholder: "Como foi ao vivo?",
     liveNotesAria: "Comentário ao vivo",

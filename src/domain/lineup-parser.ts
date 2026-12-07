@@ -278,6 +278,7 @@ export function parseRawLineup(rawText: string): ParsedLineupEntry[] {
         normalizeArtistName(parsed.billingName),
         normalizeArtistName(parsed.day ?? ""),
         normalizeArtistName(parsed.stage ?? ""),
+        normalizeArtistName(parsed.setTime ?? ""),
       ].join("|");
 
       if (seenKeys.has(dedupKey)) {

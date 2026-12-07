@@ -1,4 +1,5 @@
 import { normalizeArtistName } from "./artist-matching";
+import type { EntryScheduleSlot } from "./entry-slots";
 import type { ArtistStatus, RatingFilter, StatusFilter } from "./schemas";
 
 /** Global, festival-independent artist data shown as reference inside an entry. */
@@ -17,6 +18,7 @@ export interface FilterableEntry {
   subtitle: string | null;
   day: string | null;
   stage: string | null;
+  slots?: ReadonlyArray<EntryScheduleSlot>;
   preRating: number | null;
   liveRating?: number | null;
   status: ArtistStatus;
@@ -141,6 +143,11 @@ export function matchesEntryFilters(
       entry.subtitle ?? "",
       entry.day ?? "",
       entry.stage ?? "",
+      ...(entry.slots ?? []).flatMap((slot) => [
+        slot.day ?? "",
+        slot.stage ?? "",
+        slot.setTime ?? "",
+      ]),
       entry.preNotes,
       entry.liveNotes ?? "",
       ...entry.artists.flatMap((artist) => [artist.name, artist.notes]),

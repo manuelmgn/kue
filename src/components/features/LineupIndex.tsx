@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { LineupEntryDTO } from "@/components/features/types";
 import { RatingControl } from "@/components/ui/RatingControl";
+import { formatEntryScheduleSummary, parseEntrySlots } from "@/domain/entry-slots";
 import { useI18n } from "@/i18n/context";
 
 interface LineupIndexProps {
@@ -63,6 +64,15 @@ export function LineupIndex({
             : lead.rating !== null
               ? dict.drawer.artistGlobalShort(lead.rating)
               : null;
+        const entrySlots = parseEntrySlots(entry.slots, {
+          day: entry.day,
+          stage: entry.stage,
+          setTime: entry.setTime,
+        });
+        const scheduleSummary = formatEntryScheduleSummary(
+          { day: entry.day, stage: entry.stage, setTime: entry.setTime, slots: entrySlots },
+          dict.common.tba,
+        );
 
         return (
           <div
@@ -104,6 +114,11 @@ export function LineupIndex({
                       {entry.subtitle}
                     </span>
                   ) : null}
+                  {entrySlots.length > 1 ? (
+                    <span className="border border-acid/60 bg-surface px-1.5 py-0.5 font-mono text-[0.62rem] font-semibold uppercase text-ink">
+                      {dict.workspace.setsBadge(entrySlots.length)}
+                    </span>
+                  ) : null}
                   {entry.artists.length > 1 ? (
                     <span className="border border-line px-1.5 py-0.5 font-mono text-[0.65rem] uppercase text-ink-muted">
                       {dict.workspace.artistsBadgeShort(entry.artists.length)}
@@ -127,8 +142,7 @@ export function LineupIndex({
             </button>
 
             <div className="truncate font-mono text-[0.74rem] uppercase text-ink-muted max-md:hidden">
-              {entry.day ?? dict.common.tba}
-              {entry.stage ? ` · ${entry.stage}` : ""}
+              {scheduleSummary}
             </div>
 
             <div className="truncate px-3 font-serif text-[1rem] text-ink-muted max-md:hidden">

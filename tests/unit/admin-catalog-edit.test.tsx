@@ -474,8 +474,9 @@ describe("Unified Admin festival and edition editing", () => {
         day: "Sábado 10",
         stage: "Korzo",
         setTime: "21:30",
+        slots: [{ day: "Sábado 10", stage: "Korzo", setTime: "21:30" }],
       });
     });
-    expect(await screen.findByText(/Sábado 10 · Korzo · 21:30/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Sábado 10 · 21:30 · Korzo/i)).toBeInTheDocument();
   });
 });

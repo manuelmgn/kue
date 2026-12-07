@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { normalizeArtistName } from "@/domain/artist-matching";
+import {
+  areSlotListsEqual,
+  type EntryScheduleSlot,
+  parseEntrySlots,
+  serializeEntrySlots,
+} from "@/domain/entry-slots";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import { isEditionPast } from "@/domain/festival-dates";
 import {
@@ -52,6 +58,7 @@ interface FlatLineupRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  slots: string | null;
   entry_status: PrismaArtistStatus | null;
   pre_rating: number | null;
   pre_notes: string | null;
@@ -81,6 +88,7 @@ export async function listFestivalEntries(
     day: string | null;
     stage: string | null;
     setTime: string | null;
+    slots: EntryScheduleSlot[];
     status: ArtistStatus;
     preRating: number | null;
     preNotes: string;
@@ -101,7 +109,7 @@ export async function listFestivalEntries(
   };
 
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
-  const cacheKey = `user:${userId}:lineup:${editionId}:v2`;
+  const cacheKey = `user:${userId}:lineup:${editionId}:v3`;
   let hydrated: HydratedEntry[] | null = canUseRuntimeCache
     ? await runtimeCacheGet<HydratedEntry[]>(cacheKey)
     : null;
@@ -118,6 +126,7 @@ export async function listFestivalEntries(
         e."day" AS day,
         e."stage" AS stage,
         e."setTime" AS set_time,
+        e."slots" AS slots,
         ues."status" AS entry_status,
         ues."preRating" AS pre_rating,
         ues."preNotes" AS pre_notes,
@@ -152,14 +161,20 @@ export async function listFestivalEntries(
           row.entry_status,
           row.pre_rating !== null ? Number(row.pre_rating) : null,
         );
+        const slots = parseEntrySlots(row.slots, {
+          day: row.day,
+          stage: row.stage,
+          setTime: row.set_time,
+        });
         entry = {
           id: row.entry_id,
           editionId: row.edition_id,
           billingName: row.billing_name,
           subtitle: row.subtitle,
-          day: row.day,
-          stage: row.stage,
-          setTime: row.set_time,
+          day: slots[0]?.day ?? row.day,
+          stage: slots[0]?.stage ?? row.stage,
+          setTime: slots[0]?.setTime ?? row.set_time,
+          slots,
           status: normalizedState.status,
           preRating: normalizedState.preRating,
           preNotes: row.pre_notes ?? "",
@@ -203,6 +218,7 @@ export async function listFestivalEntries(
         subtitle: entry.subtitle,
         day: entry.day,
         stage: entry.stage,
+        slots: entry.slots,
         preRating: entry.preRating,
         status: entry.status,
         preNotes: entry.preNotes,
@@ -353,17 +369,43 @@ export async function updateEntrySchedule(
 
   const existing = await db.festivalEntry.findUnique({
     where: { id: input.entryId },
-    select: { id: true, editionId: true, day: true, stage: true, setTime: true },
+    select: { id: true, editionId: true, day: true, stage: true, setTime: true, slots: true },
   });
   if (!existing) {
     throw new DomainError("Entrada de cartel no encontrada");
   }
 
-  const nextDay = input.day !== undefined ? input.day || null : existing.day;
-  const nextStage = input.stage !== undefined ? input.stage || null : existing.stage;
-  const nextSetTime = input.setTime !== undefined ? input.setTime || null : existing.setTime;
+  const existingSlots = parseEntrySlots(existing.slots, {
+    day: existing.day,
+    stage: existing.stage,
+    setTime: existing.setTime,
+  });
+
+  let nextSerialized: ReturnType<typeof serializeEntrySlots>;
+  if (input.slots !== undefined) {
+    nextSerialized = serializeEntrySlots(input.slots);
+  } else if (input.day !== undefined || input.stage !== undefined || input.setTime !== undefined) {
+    const first = existingSlots[0] ?? {
+      day: existing.day,
+      stage: existing.stage,
+      setTime: existing.setTime,
+    };
+    const updatedPrimary = {
+      day: input.day !== undefined ? input.day || null : first.day,
+      stage: input.stage !== undefined ? input.stage || null : first.stage,
+      setTime: input.setTime !== undefined ? input.setTime || null : first.setTime,
+    };
+    const remaining = existingSlots.slice(1);
+    nextSerialized = serializeEntrySlots([updatedPrimary, ...remaining]);
+  } else {
+    nextSerialized = serializeEntrySlots(existingSlots);
+  }
+
   const modifiesShared =
-    nextDay !== existing.day || nextStage !== existing.stage || nextSetTime !== existing.setTime;
+    nextSerialized.day !== existing.day ||
+    nextSerialized.stage !== existing.stage ||
+    nextSerialized.setTime !== existing.setTime ||
+    !areSlotListsEqual(existingSlots, nextSerialized.slots);
 
   if (modifiesShared && options.allowSharedSchedule === false) {
     throw new ForbiddenError("Solo un administrador puede modificar los horarios del cartel");
@@ -373,18 +415,14 @@ export async function updateEntrySchedule(
     day?: string | null;
     stage?: string | null;
     setTime?: string | null;
+    slots?: string;
   } = {};
 
-  if (options.allowSharedSchedule !== false) {
-    if (input.day !== undefined) {
-      sharedData.day = input.day || null;
-    }
-    if (input.stage !== undefined) {
-      sharedData.stage = input.stage || null;
-    }
-    if (input.setTime !== undefined) {
-      sharedData.setTime = input.setTime || null;
-    }
+  if (options.allowSharedSchedule !== false && modifiesShared) {
+    sharedData.day = nextSerialized.day;
+    sharedData.stage = nextSerialized.stage;
+    sharedData.setTime = nextSerialized.setTime;
+    sharedData.slots = nextSerialized.slotsJson;
   }
 
   const updatedEntry =
@@ -440,6 +478,11 @@ export async function updateEntrySchedule(
     day: updatedEntry.day,
     stage: updatedEntry.stage,
     setTime: updatedEntry.setTime,
+    slots: parseEntrySlots(updatedEntry.slots, {
+      day: updatedEntry.day,
+      stage: updatedEntry.stage,
+      setTime: updatedEntry.setTime,
+    }),
     liveRating: personalState.liveRating,
     liveNotes: personalState.liveNotes,
   };
@@ -612,6 +655,7 @@ interface EntryDetailAppearanceRow {
   day: string | null;
   stage: string | null;
   set_time: string | null;
+  slots: string | null;
   pre_rating: number | null;
   entry_status: PrismaArtistStatus | null;
   live_rating: number | null;
@@ -631,6 +675,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
       day: true,
       stage: true,
       setTime: true,
+      slots: true,
       artists: {
         orderBy: { position: "asc" },
         select: { artistId: true },
@@ -761,6 +806,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
                 day: true,
                 stage: true,
                 setTime: true,
+                slots: true,
                 edition: {
                   select: {
                     id: true,
@@ -818,6 +864,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
       day: linkedEntry.day,
       stage: linkedEntry.stage,
       set_time: linkedEntry.setTime,
+      slots: linkedEntry.slots,
       pre_rating: state?.preRating ?? null,
       entry_status: state?.status ?? null,
       live_rating: state?.liveRating ?? null,
@@ -898,6 +945,12 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
 
   const normalizedEntryState = normalizeLegacyEntryState(entryState?.status, entryState?.preRating);
 
+  const entrySlots = parseEntrySlots(entry.slots, {
+    day: entry.day,
+    stage: entry.stage,
+    setTime: entry.setTime,
+  });
+
   return {
     id: entry.id,
     festivalId: entry.editionId,
@@ -909,9 +962,10 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     isInMyFestivals: Boolean(userEditionMembership),
     billingName: entry.billingName,
     subtitle: entry.subtitle,
-    day: entry.day,
-    stage: entry.stage,
-    setTime: entry.setTime,
+    day: entrySlots[0]?.day ?? entry.day,
+    stage: entrySlots[0]?.stage ?? entry.stage,
+    setTime: entrySlots[0]?.setTime ?? entry.setTime,
+    slots: entrySlots,
     status: normalizedEntryState.status,
     preRating: normalizedEntryState.preRating,
     preNotes: entryState?.preNotes ?? "",
@@ -958,6 +1012,11 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
             day: row.day,
             stage: row.stage,
             setTime: row.set_time,
+            slots: parseEntrySlots(row.slots, {
+              day: row.day,
+              stage: row.stage,
+              setTime: row.set_time,
+            }),
             preRating: normalizedRow.preRating,
             status: normalizedRow.status,
             isCollaboration: row.is_collaboration !== null,

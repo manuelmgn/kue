@@ -15,6 +15,7 @@ import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { FestivalEditDTO, LineupEntryDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { formatSlotLabel, parseEntrySlots, serializeEntrySlots } from "@/domain/entry-slots";
 import {
   adminCatalogPath,
   adminEditionEditPath,
@@ -114,9 +115,9 @@ export function AdminEditionEditorView({
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [entryDayDraft, setEntryDayDraft] = useState("");
-  const [entryStageDraft, setEntryStageDraft] = useState("");
-  const [entrySetTimeDraft, setEntrySetTimeDraft] = useState("");
+  const [entrySlotsDraft, setEntrySlotsDraft] = useState<
+    Array<{ id: string; day: string; stage: string; setTime: string }>
+  >([{ id: "slot-0", day: "", stage: "", setTime: "" }]);
   const [entryBillingNameDraft, setEntryBillingNameDraft] = useState("");
   const [entrySubtitleDraft, setEntrySubtitleDraft] = useState("");
   const [entryArtistsCsvDraft, setEntryArtistsCsvDraft] = useState("");
@@ -247,9 +248,21 @@ export function AdminEditionEditorView({
       return;
     }
     setEditingEntryId(entry.id);
-    setEntryDayDraft(entry.day ?? "");
-    setEntryStageDraft(entry.stage ?? "");
-    setEntrySetTimeDraft(entry.setTime ?? "");
+    const existingSlots = parseEntrySlots(entry.slots, {
+      day: entry.day,
+      stage: entry.stage,
+      setTime: entry.setTime,
+    });
+    setEntrySlotsDraft(
+      existingSlots.length > 0
+        ? existingSlots.map((slot, idx) => ({
+            id: `slot-${idx}`,
+            day: slot.day ?? "",
+            stage: slot.stage ?? "",
+            setTime: slot.setTime ?? "",
+          }))
+        : [{ id: "slot-0", day: "", stage: "", setTime: "" }],
+    );
     setEntryBillingNameDraft(entry.billingName);
     setEntrySubtitleDraft(entry.subtitle ?? "");
     setEntryArtistsCsvDraft(entry.artists.map((artist) => artist.name).join(", "));
@@ -280,11 +293,13 @@ export function AdminEditionEditorView({
     }
     setSavingEntryId(entry.id);
     try {
+      const serialized = serializeEntrySlots(entrySlotsDraft);
       const res = await updateEntryScheduleAction({
         entryId: entry.id,
-        day: entryDayDraft.trim() || null,
-        stage: entryStageDraft.trim() || null,
-        setTime: entrySetTimeDraft.trim() || null,
+        day: serialized.day,
+        stage: serialized.stage,
+        setTime: serialized.setTime,
+        slots: serialized.slots,
       });
       if (!res.ok) {
         setRemoveError(res.error);
@@ -330,6 +345,7 @@ export function AdminEditionEditorView({
             day: res.data.day,
             stage: res.data.stage,
             setTime: res.data.setTime,
+            slots: res.data.slots,
             artists: nextArtists,
           };
         }),
@@ -748,13 +764,24 @@ export function AdminEditionEditorView({
                 const isRemoving = removingId === entry.id;
                 const isEditingSchedule = editingEntryId === entry.id;
                 const isSavingSchedule = savingEntryId === entry.id;
-                const meta = [entry.day, entry.stage, entry.setTime].filter(Boolean).join(" · ");
+                const entrySlots = parseEntrySlots(entry.slots, {
+                  day: entry.day,
+                  stage: entry.stage,
+                  setTime: entry.setTime,
+                });
+                const meta = entrySlots
+                  .map((slot) => formatSlotLabel(slot))
+                  .filter(Boolean)
+                  .join(" / ");
                 return (
                   <li key={entry.id} className="border-b border-line px-5 py-3.5 sm:px-6">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
                           {String(idx + 1).padStart(2, "0")}
+                          {entrySlots.length > 1
+                            ? ` · ${dict.workspace.setsBadge(entrySlots.length)}`
+                            : ""}
                           {meta ? ` · ${meta}` : ""}
                         </div>
                         <div className="mt-0.5 truncate font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em]">
@@ -858,59 +885,138 @@ export function AdminEditionEditorView({
                           </div>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                          <div className="flex flex-col gap-1">
-                            <label
-                              htmlFor={`${formId}-entry-day-${entry.id}`}
-                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
-                            >
-                              {dict.importer.colDay}
-                            </label>
-                            <input
-                              id={`${formId}-entry-day-${entry.id}`}
-                              type="text"
-                              maxLength={60}
-                              value={entryDayDraft}
-                              onChange={(event) => setEntryDayDraft(event.target.value)}
-                              placeholder={dict.drawer.dayPlaceholder}
-                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
-                            />
-                          </div>
+                        <div className="mt-3 flex flex-col gap-2">
+                          {entrySlotsDraft.map((slot, slotIdx) => (
+                            <div key={slot.id} className="flex items-end gap-2">
+                              <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div className="flex flex-col gap-1">
+                                  {slotIdx === 0 ? (
+                                    <label
+                                      htmlFor={`${formId}-entry-day-${entry.id}-${slotIdx}`}
+                                      className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                    >
+                                      {dict.importer.colDay}
+                                    </label>
+                                  ) : null}
+                                  <input
+                                    id={`${formId}-entry-day-${entry.id}-${slotIdx}`}
+                                    type="text"
+                                    maxLength={60}
+                                    value={slot.day}
+                                    onChange={(event) => {
+                                      const val = event.target.value;
+                                      setEntrySlotsDraft((prev) =>
+                                        prev.map((item, i) =>
+                                          i === slotIdx ? { ...item, day: val } : item,
+                                        ),
+                                      );
+                                    }}
+                                    placeholder={dict.drawer.dayPlaceholder}
+                                    aria-label={dict.drawer.dayAria}
+                                    className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                                  />
+                                </div>
 
-                          <div className="flex flex-col gap-1">
-                            <label
-                              htmlFor={`${formId}-entry-stage-${entry.id}`}
-                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
-                            >
-                              {dict.importer.colStage}
-                            </label>
-                            <input
-                              id={`${formId}-entry-stage-${entry.id}`}
-                              type="text"
-                              maxLength={80}
-                              value={entryStageDraft}
-                              onChange={(event) => setEntryStageDraft(event.target.value)}
-                              placeholder={dict.drawer.stagePlaceholder}
-                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
-                            />
-                          </div>
+                                <div className="flex flex-col gap-1">
+                                  {slotIdx === 0 ? (
+                                    <label
+                                      htmlFor={`${formId}-entry-stage-${entry.id}-${slotIdx}`}
+                                      className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                    >
+                                      {dict.importer.colStage}
+                                    </label>
+                                  ) : null}
+                                  <input
+                                    id={`${formId}-entry-stage-${entry.id}-${slotIdx}`}
+                                    type="text"
+                                    maxLength={80}
+                                    value={slot.stage}
+                                    onChange={(event) => {
+                                      const val = event.target.value;
+                                      setEntrySlotsDraft((prev) =>
+                                        prev.map((item, i) =>
+                                          i === slotIdx ? { ...item, stage: val } : item,
+                                        ),
+                                      );
+                                    }}
+                                    placeholder={dict.drawer.stagePlaceholder}
+                                    aria-label={dict.drawer.stageAria}
+                                    className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                                  />
+                                </div>
 
-                          <div className="flex flex-col gap-1">
-                            <label
-                              htmlFor={`${formId}-entry-time-${entry.id}`}
-                              className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                <div className="flex flex-col gap-1">
+                                  {slotIdx === 0 ? (
+                                    <label
+                                      htmlFor={`${formId}-entry-time-${entry.id}-${slotIdx}`}
+                                      className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted"
+                                    >
+                                      {dict.importer.colTime}
+                                    </label>
+                                  ) : null}
+                                  <input
+                                    id={`${formId}-entry-time-${entry.id}-${slotIdx}`}
+                                    type="text"
+                                    maxLength={20}
+                                    value={slot.setTime}
+                                    onChange={(event) => {
+                                      const val = event.target.value;
+                                      setEntrySlotsDraft((prev) =>
+                                        prev.map((item, i) =>
+                                          i === slotIdx ? { ...item, setTime: val } : item,
+                                        ),
+                                      );
+                                    }}
+                                    placeholder={dict.drawer.timePlaceholder}
+                                    aria-label={dict.drawer.timeAria}
+                                    className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                              {entrySlotsDraft.length > 1 ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEntrySlotsDraft((prev) => {
+                                      const remaining = prev.filter((_, i) => i !== slotIdx);
+                                      return remaining.length > 0
+                                        ? remaining
+                                        : [
+                                            {
+                                              id: `slot-${Date.now()}-0`,
+                                              day: "",
+                                              stage: "",
+                                              setTime: "",
+                                            },
+                                          ];
+                                    })
+                                  }
+                                  aria-label={dict.drawer.removeSlotAria(slotIdx + 1)}
+                                  className="shrink-0 cursor-pointer border border-line px-2 py-1.5 font-mono text-xs text-ink-muted hover:border-ink hover:text-ink"
+                                >
+                                  ×
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEntrySlotsDraft((prev) => [
+                                  ...prev,
+                                  {
+                                    id: `slot-${Date.now()}-${prev.length}`,
+                                    day: "",
+                                    stage: "",
+                                    setTime: "",
+                                  },
+                                ])
+                              }
+                              className="cursor-pointer font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted underline underline-offset-4 hover:text-ink"
                             >
-                              {dict.importer.colTime}
-                            </label>
-                            <input
-                              id={`${formId}-entry-time-${entry.id}`}
-                              type="text"
-                              maxLength={32}
-                              value={entrySetTimeDraft}
-                              onChange={(event) => setEntrySetTimeDraft(event.target.value)}
-                              placeholder={dict.drawer.timePlaceholder}
-                              className="border border-line bg-bg px-3 py-1.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-ink focus:outline-none"
-                            />
+                              {dict.drawer.addSlot}
+                            </button>
                           </div>
                         </div>
 

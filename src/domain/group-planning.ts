@@ -1,3 +1,4 @@
+import { type EntryScheduleSlot, parseEntrySlots } from "./entry-slots";
 import type { ArtistStatus, ComparisonSortMode, JointAgendaStrategy } from "./schemas";
 
 export const FESTIVAL_RECOMMENDATION_THRESHOLD = 3.2;
@@ -76,6 +77,7 @@ export interface ComparisonEntryRowDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots: EntryScheduleSlot[];
   sortOrder: number;
   artists: ComparisonEntryArtistDTO[];
   cells: ComparisonCellDTO[];
@@ -145,6 +147,9 @@ export interface JointAgendaItemDTO {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots: EntryScheduleSlot[];
+  slotIndex: number;
+  slotCount: number;
   sortOrder: number;
   artists: ComparisonEntryArtistDTO[];
   cells: ComparisonCellDTO[];
@@ -216,6 +221,7 @@ export interface RawComparisonEntryInput {
   day: string | null;
   stage: string | null;
   setTime: string | null;
+  slots?: EntryScheduleSlot[];
   sortOrder: number;
   artists: ReadonlyArray<ComparisonEntryArtistDTO>;
 }
@@ -522,13 +528,20 @@ export function buildComparisonMatrix(params: {
       threshold,
     });
 
+    const slots = parseEntrySlots(entry.slots, {
+      day: entry.day,
+      stage: entry.stage,
+      setTime: entry.setTime,
+    });
+
     return {
       entryId: entry.id,
       billingName: entry.billingName,
       subtitle: entry.subtitle,
-      day: entry.day,
-      stage: entry.stage,
-      setTime: entry.setTime,
+      day: slots[0]?.day ?? entry.day,
+      stage: slots[0]?.stage ?? entry.stage,
+      setTime: slots[0]?.setTime ?? entry.setTime,
+      slots,
       sortOrder: entry.sortOrder,
       artists: [...entry.artists],
       cells,
@@ -761,14 +774,24 @@ export function organizeJointAgendaEntries(params: {
   // Preserve day order as seen in the edition's lineup (null / TBA always last)
   const dayOrder = new Map<string, number>();
   for (const row of params.comparisonRows) {
-    if (row.day && !dayOrder.has(row.day)) {
-      dayOrder.set(row.day, dayOrder.size);
+    const rowSlots = parseEntrySlots(row.slots, {
+      day: row.day,
+      stage: row.stage,
+      setTime: row.setTime,
+    });
+    for (const slot of rowSlots) {
+      if (slot.day && !dayOrder.has(slot.day)) {
+        dayOrder.set(slot.day, dayOrder.size);
+      }
     }
   }
 
   interface EnrichedEntry {
     row: ComparisonEntryRowDTO;
     stored: RawJointAgendaStoredItemInput;
+    slot: EntryScheduleSlot;
+    slotIndex: number;
+    slotCount: number;
     interval: ParsedSetInterval | null;
   }
 
@@ -776,19 +799,42 @@ export function organizeJointAgendaEntries(params: {
   for (const stored of params.storedItems) {
     const row = rowById.get(stored.entryId);
     if (!row) continue;
-    enriched.push({
-      row,
-      stored,
-      interval: parseSetTimeMinutes(row.setTime),
+    const resolvedSlots = parseEntrySlots(row.slots, {
+      day: row.day,
+      stage: row.stage,
+      setTime: row.setTime,
     });
+    if (resolvedSlots.length === 0) {
+      enriched.push({
+        row,
+        stored,
+        slot: { day: null, stage: null, setTime: null },
+        slotIndex: 0,
+        slotCount: 1,
+        interval: null,
+      });
+    } else {
+      for (let slotIndex = 0; slotIndex < resolvedSlots.length; slotIndex += 1) {
+        const slot = resolvedSlots[slotIndex];
+        if (!slot) continue;
+        enriched.push({
+          row,
+          stored,
+          slot,
+          slotIndex,
+          slotCount: resolvedSlots.length,
+          interval: parseSetTimeMinutes(slot.setTime),
+        });
+      }
+    }
   }
 
   enriched.sort((a, b) => {
-    const aDayRank = a.row.day
-      ? (dayOrder.get(a.row.day) ?? Number.MAX_SAFE_INTEGER - 1)
+    const aDayRank = a.slot.day
+      ? (dayOrder.get(a.slot.day) ?? Number.MAX_SAFE_INTEGER - 1)
       : Number.MAX_SAFE_INTEGER;
-    const bDayRank = b.row.day
-      ? (dayOrder.get(b.row.day) ?? Number.MAX_SAFE_INTEGER - 1)
+    const bDayRank = b.slot.day
+      ? (dayOrder.get(b.slot.day) ?? Number.MAX_SAFE_INTEGER - 1)
       : Number.MAX_SAFE_INTEGER;
     if (aDayRank !== bDayRank) {
       return aDayRank - bDayRank;
@@ -804,80 +850,91 @@ export function organizeJointAgendaEntries(params: {
     }
 
     return (
-      a.row.sortOrder - b.row.sortOrder || a.row.billingName.localeCompare(b.row.billingName, "es")
+      a.row.sortOrder - b.row.sortOrder ||
+      a.row.billingName.localeCompare(b.row.billingName, "es") ||
+      a.slotIndex - b.slotIndex
     );
   });
 
-  // Detect overlapping sets on the same non-null day
-  const clashesByEntryId = new Map<string, Set<string>>();
+  // Detect overlapping sets on the same non-null day (per slot)
+  const clashesBySlotKey = new Map<string, Set<string>>();
   const conflicts: JointAgendaConflictDTO[] = [];
 
   for (let i = 0; i < enriched.length; i += 1) {
     const left = enriched[i];
-    if (!left?.row.day || !left.interval || !left.row.setTime) continue;
+    if (!left?.slot.day || !left.interval || !left.slot.setTime) continue;
 
     for (let j = i + 1; j < enriched.length; j += 1) {
       const right = enriched[j];
-      if (!right || right.row.day !== left.row.day) break;
-      if (!right.interval || !right.row.setTime) continue;
+      if (!right || right.slot.day !== left.slot.day) break;
+      if (!right.interval || !right.slot.setTime) continue;
+      if (left.row.entryId === right.row.entryId) continue;
 
       if (
         left.interval.startMinutes < right.interval.endMinutes &&
         right.interval.startMinutes < left.interval.endMinutes
       ) {
-        let leftSet = clashesByEntryId.get(left.row.entryId);
+        const leftKey = `${left.row.entryId}:${left.slotIndex}`;
+        const rightKey = `${right.row.entryId}:${right.slotIndex}`;
+
+        let leftSet = clashesBySlotKey.get(leftKey);
         if (!leftSet) {
           leftSet = new Set();
-          clashesByEntryId.set(left.row.entryId, leftSet);
+          clashesBySlotKey.set(leftKey, leftSet);
         }
         leftSet.add(right.row.entryId);
 
-        let rightSet = clashesByEntryId.get(right.row.entryId);
+        let rightSet = clashesBySlotKey.get(rightKey);
         if (!rightSet) {
           rightSet = new Set();
-          clashesByEntryId.set(right.row.entryId, rightSet);
+          clashesBySlotKey.set(rightKey, rightSet);
         }
         rightSet.add(left.row.entryId);
 
         conflicts.push({
-          day: left.row.day,
+          day: left.slot.day,
           entryIdA: left.row.entryId,
           billingNameA: left.row.billingName,
-          setTimeA: left.row.setTime,
-          stageA: left.row.stage,
+          setTimeA: left.slot.setTime,
+          stageA: left.slot.stage,
           entryIdB: right.row.entryId,
           billingNameB: right.row.billingName,
-          setTimeB: right.row.setTime,
-          stageB: right.row.stage,
+          setTimeB: right.slot.setTime,
+          stageB: right.slot.stage,
         });
       }
     }
   }
 
-  const items: JointAgendaItemDTO[] = enriched.map(({ row, stored }) => {
-    const clashingIds = Array.from(clashesByEntryId.get(row.entryId) ?? []);
-    return {
-      entryId: row.entryId,
-      billingName: row.billingName,
-      subtitle: row.subtitle,
-      day: row.day,
-      stage: row.stage,
-      setTime: row.setTime,
-      sortOrder: row.sortOrder,
-      artists: row.artists,
-      cells: row.cells,
-      averageRating: row.averageRating,
-      ratedCount: row.ratedCount,
-      mustSeeCount: row.mustSeeCount,
-      discardedByCount: row.discardedByCount,
-      consensusTag: row.consensusTag,
-      note: stored.note,
-      addedById: stored.addedById,
-      addedAt: stored.createdAtIso,
-      hasClash: clashingIds.length > 0,
-      clashingEntryIds: clashingIds,
-    };
-  });
+  const items: JointAgendaItemDTO[] = enriched.map(
+    ({ row, stored, slot, slotIndex, slotCount }) => {
+      const clashingIds = Array.from(clashesBySlotKey.get(`${row.entryId}:${slotIndex}`) ?? []);
+      return {
+        entryId: row.entryId,
+        billingName: row.billingName,
+        subtitle: row.subtitle,
+        day: slot.day,
+        stage: slot.stage,
+        setTime: slot.setTime,
+        slots: row.slots,
+        slotIndex,
+        slotCount,
+        sortOrder: row.sortOrder,
+        artists: row.artists,
+        cells: row.cells,
+        averageRating: row.averageRating,
+        ratedCount: row.ratedCount,
+        mustSeeCount: row.mustSeeCount,
+        discardedByCount: row.discardedByCount,
+        consensusTag: row.consensusTag,
+        note: stored.note,
+        addedById: stored.addedById,
+        addedAt: stored.createdAtIso,
+        hasClash: clashingIds.length > 0,
+        clashingEntryIds: clashingIds,
+      };
+    },
+  );
 
   const groupsMap = new Map<string | null, JointAgendaItemDTO[]>();
   for (const item of items) {

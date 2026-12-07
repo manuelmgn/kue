@@ -30,6 +30,14 @@ import { ScoreBadge } from "@/components/ui/ScoreBadge";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useDebouncedSave } from "@/components/ui/useDebouncedSave";
 import { billingNameIncludesAllArtists } from "@/domain/artist-matching";
+import {
+  areSlotListsEqual,
+  type EntryScheduleSlot,
+  formatEntryScheduleSummary,
+  formatSlotLabel,
+  parseEntrySlots,
+  serializeEntrySlots,
+} from "@/domain/entry-slots";
 import { getAlbumExternalLinks } from "@/domain/external-links";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -63,6 +71,7 @@ interface ArtistDrawerProps {
       day: string | null;
       stage: string | null;
       setTime: string | null;
+      slots: EntryScheduleSlot[];
       liveRating: number | null;
       liveNotes: string;
     },
@@ -116,9 +125,9 @@ export function ArtistDrawer({
   const [disambigArtist, setDisambigArtist] = useState<{ id: string; name: string } | null>(null);
 
   // Inline schedule / live rating state for current festival entry
-  const [dayDraft, setDayDraft] = useState("");
-  const [stageDraft, setStageDraft] = useState("");
-  const [timeDraft, setTimeDraft] = useState("");
+  const [slotsDraft, setSlotsDraft] = useState<
+    Array<{ id: string; day: string; stage: string; setTime: string }>
+  >([{ id: "slot-0", day: "", stage: "", setTime: "" }]);
   const [liveRatingDraft, setLiveRatingDraft] = useState<number | null>(null);
   const [liveNotesDraft, setLiveNotesDraft] = useState("");
   const [liveSaveState, setLiveSaveState] = useState<
@@ -137,15 +146,17 @@ export function ArtistDrawer({
   const liveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveSaveSeqRef = useRef(0);
   const liveSavedRef = useRef<{
-    day: string;
-    stage: string;
-    setTime: string;
+    slots: EntryScheduleSlot[];
     liveRating: number | null;
     liveNotes: string;
   }>({
-    day: entry?.day ?? "",
-    stage: entry?.stage ?? "",
-    setTime: entry?.setTime ?? "",
+    slots: entry
+      ? parseEntrySlots(entry.slots, {
+          day: entry.day,
+          stage: entry.stage,
+          setTime: entry.setTime,
+        })
+      : [],
     liveRating: entry?.liveRating ?? null,
     liveNotes: entry?.liveNotes ?? "",
   });
@@ -225,15 +236,27 @@ export function ArtistDrawer({
       setDetail(null);
       return;
     }
-    setDayDraft(entry?.day ?? "");
-    setStageDraft(entry?.stage ?? "");
-    setTimeDraft(entry?.setTime ?? "");
+    const initialSlots = entry
+      ? parseEntrySlots(entry.slots, {
+          day: entry.day,
+          stage: entry.stage,
+          setTime: entry.setTime,
+        })
+      : [];
+    setSlotsDraft(
+      initialSlots.length > 0
+        ? initialSlots.map((slot, idx) => ({
+            id: `slot-${idx}`,
+            day: slot.day ?? "",
+            stage: slot.stage ?? "",
+            setTime: slot.setTime ?? "",
+          }))
+        : [{ id: "slot-0", day: "", stage: "", setTime: "" }],
+    );
     setLiveRatingDraft(entry?.liveRating ?? null);
     setLiveNotesDraft(entry?.liveNotes ?? "");
     liveSavedRef.current = {
-      day: entry?.day ?? "",
-      stage: entry?.stage ?? "",
-      setTime: entry?.setTime ?? "",
+      slots: initialSlots,
       liveRating: entry?.liveRating ?? null,
       liveNotes: entry?.liveNotes ?? "",
     };
@@ -425,24 +448,16 @@ export function ArtistDrawer({
   };
 
   const flushLiveReview = async (next: {
-    day: string;
-    stage: string;
-    setTime: string;
+    slots: Array<{ day: string; stage: string; setTime: string }>;
     liveRating: number | null;
     liveNotes: string;
   }) => {
     if (!entryId) {
       return;
     }
-    const normalizedDay = next.day.trim();
-    const normalizedStage = next.stage.trim();
-    const normalizedTime = next.setTime.trim();
+    const serialized = serializeEntrySlots(next.slots);
     const saved = liveSavedRef.current;
-    const scheduleChanged =
-      isAdmin &&
-      (normalizedDay !== saved.day ||
-        normalizedStage !== saved.stage ||
-        normalizedTime !== saved.setTime);
+    const scheduleChanged = isAdmin && !areSlotListsEqual(serialized.slots, saved.slots);
     const liveChanged = next.liveRating !== saved.liveRating || next.liveNotes !== saved.liveNotes;
     if (!scheduleChanged && !liveChanged) {
       return;
@@ -458,6 +473,7 @@ export function ArtistDrawer({
         day: string | null;
         stage: string | null;
         setTime: string | null;
+        slots: EntryScheduleSlot[];
         liveRating: number | null;
         liveNotes: string;
       },
@@ -465,9 +481,7 @@ export function ArtistDrawer({
     ) => {
       if (activeEntryIdRef.current === targetEntryId) {
         liveSavedRef.current = {
-          day: patch.day ?? "",
-          stage: patch.stage ?? "",
-          setTime: patch.setTime ?? "",
+          slots: patch.slots,
           liveRating: patch.liveRating,
           liveNotes: patch.liveNotes,
         };
@@ -476,6 +490,7 @@ export function ArtistDrawer({
         day: patch.day,
         stage: patch.stage,
         setTime: patch.setTime,
+        slots: patch.slots,
         liveRating: patch.liveRating,
         liveNotes: patch.liveNotes,
       });
@@ -486,6 +501,7 @@ export function ArtistDrawer({
           day: patch.day,
           stage: patch.stage,
           setTime: patch.setTime,
+          slots: patch.slots,
           liveRating: patch.liveRating,
           liveNotes: patch.liveNotes,
         };
@@ -519,11 +535,13 @@ export function ArtistDrawer({
       }
       // Shared schedule edits require an admin connection; keep the last saved
       // schedule locally and only queue the private live review.
+      const savedPrimary = saved.slots[0] ?? { day: null, stage: null, setTime: null };
       commitLiveReview(
         {
-          day: saved.day || null,
-          stage: saved.stage || null,
-          setTime: saved.setTime || null,
+          day: savedPrimary.day,
+          stage: savedPrimary.stage,
+          setTime: savedPrimary.setTime,
+          slots: saved.slots,
           liveRating: next.liveRating,
           liveNotes: next.liveNotes,
         },
@@ -541,9 +559,10 @@ export function ArtistDrawer({
         entryId: targetEntryId,
         ...(isAdmin
           ? {
-              day: normalizedDay || null,
-              stage: normalizedStage || null,
-              setTime: normalizedTime || null,
+              day: serialized.day,
+              stage: serialized.stage,
+              setTime: serialized.setTime,
+              slots: serialized.slots,
             }
           : {}),
         liveRating: next.liveRating,
@@ -563,9 +582,7 @@ export function ArtistDrawer({
   };
 
   const scheduleLiveAutosave = (next: {
-    day: string;
-    stage: string;
-    setTime: string;
+    slots: Array<{ day: string; stage: string; setTime: string }>;
     liveRating: number | null;
     liveNotes: string;
   }) => {
@@ -586,9 +603,7 @@ export function ArtistDrawer({
       liveDebounceRef.current = null;
     }
     void flushLiveReview({
-      day: dayDraft,
-      stage: stageDraft,
-      setTime: timeDraft,
+      slots: slotsDraft,
       liveRating: liveRatingDraft,
       liveNotes: liveNotesDraft,
     });
@@ -644,10 +659,23 @@ export function ArtistDrawer({
     }
   };
 
+  const resolvedEntrySlots = entry
+    ? parseEntrySlots(detail?.slots ?? entry.slots, {
+        day: entry.day,
+        stage: entry.stage,
+        setTime: entry.setTime,
+      })
+    : [];
+
   const headerLabel = entry
-    ? [entry.day ?? dict.common.tba, entry.stage ?? dict.common.tba, entry.setTime]
-        .filter(Boolean)
-        .join(" · ")
+    ? resolvedEntrySlots.length > 1
+      ? `${dict.workspace.setsBadge(resolvedEntrySlots.length)} · ${formatEntryScheduleSummary(
+          { day: entry.day, stage: entry.stage, setTime: entry.setTime, slots: resolvedEntrySlots },
+          dict.common.tba,
+        )}`
+      : [entry.day ?? dict.common.tba, entry.stage ?? dict.common.tba, entry.setTime]
+          .filter(Boolean)
+          .join(" · ")
     : dict.drawer.defaultHeader;
 
   const isCollaboration = (entry?.artists.length ?? 0) > 1;
@@ -759,67 +787,103 @@ export function ArtistDrawer({
     entry && (entry.preRating !== null || entry.preNotes.trim().length > 0),
   );
 
+  const updateSlotDraftField = (
+    slotIdx: number,
+    field: "day" | "stage" | "setTime",
+    value: string,
+  ) => {
+    const nextSlots = slotsDraft.map((slot, index) =>
+      index === slotIdx ? { ...slot, [field]: value } : slot,
+    );
+    setSlotsDraft(nextSlots);
+    scheduleLiveAutosave({
+      slots: nextSlots,
+      liveRating: liveRatingDraft,
+      liveNotes: liveNotesDraft,
+    });
+  };
+
+  const handleAddSlotDraft = () => {
+    setSlotsDraft((prev) => [
+      ...prev,
+      { id: `slot-${Date.now()}-${prev.length}`, day: "", stage: "", setTime: "" },
+    ]);
+  };
+
+  const handleRemoveSlotDraft = (slotIdx: number) => {
+    const remaining = slotsDraft.filter((_, index) => index !== slotIdx);
+    const nextSlots =
+      remaining.length > 0
+        ? remaining
+        : [{ id: `slot-${Date.now()}-0`, day: "", stage: "", setTime: "" }];
+    setSlotsDraft(nextSlots);
+    if (liveDebounceRef.current) {
+      clearTimeout(liveDebounceRef.current);
+      liveDebounceRef.current = null;
+    }
+    void flushLiveReview({
+      slots: nextSlots,
+      liveRating: liveRatingDraft,
+      liveNotes: liveNotesDraft,
+    });
+  };
+
   const postFestivalBody = (
     <div className="flex flex-col gap-3 border-t border-line bg-surface p-4">
       {isAdmin ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <input
-            type="text"
-            value={dayDraft}
-            onChange={(event) => {
-              const value = event.target.value;
-              setDayDraft(value);
-              scheduleLiveAutosave({
-                day: value,
-                stage: stageDraft,
-                setTime: timeDraft,
-                liveRating: liveRatingDraft,
-                liveNotes: liveNotesDraft,
-              });
-            }}
-            onBlur={flushLiveOnBlur}
-            placeholder={dict.drawer.dayPlaceholder}
-            aria-label={dict.drawer.dayAria}
-            className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
-          />
-          <input
-            type="text"
-            value={stageDraft}
-            onChange={(event) => {
-              const value = event.target.value;
-              setStageDraft(value);
-              scheduleLiveAutosave({
-                day: dayDraft,
-                stage: value,
-                setTime: timeDraft,
-                liveRating: liveRatingDraft,
-                liveNotes: liveNotesDraft,
-              });
-            }}
-            onBlur={flushLiveOnBlur}
-            placeholder={dict.drawer.stagePlaceholder}
-            aria-label={dict.drawer.stageAria}
-            className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
-          />
-          <input
-            type="text"
-            value={timeDraft}
-            onChange={(event) => {
-              const value = event.target.value;
-              setTimeDraft(value);
-              scheduleLiveAutosave({
-                day: dayDraft,
-                stage: stageDraft,
-                setTime: value,
-                liveRating: liveRatingDraft,
-                liveNotes: liveNotesDraft,
-              });
-            }}
-            onBlur={flushLiveOnBlur}
-            placeholder={dict.drawer.timePlaceholder}
-            aria-label={dict.drawer.timeAria}
-            className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
-          />
+        <div className="flex flex-col gap-2">
+          {slotsDraft.map((slot, slotIdx) => (
+            <div key={slot.id} className="flex items-center gap-2">
+              <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={slot.day}
+                  onChange={(event) => updateSlotDraftField(slotIdx, "day", event.target.value)}
+                  onBlur={flushLiveOnBlur}
+                  placeholder={dict.drawer.dayPlaceholder}
+                  aria-label={dict.drawer.dayAria}
+                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
+                />
+                <input
+                  type="text"
+                  value={slot.stage}
+                  onChange={(event) => updateSlotDraftField(slotIdx, "stage", event.target.value)}
+                  onBlur={flushLiveOnBlur}
+                  placeholder={dict.drawer.stagePlaceholder}
+                  aria-label={dict.drawer.stageAria}
+                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
+                />
+                <input
+                  type="text"
+                  value={slot.setTime}
+                  onChange={(event) => updateSlotDraftField(slotIdx, "setTime", event.target.value)}
+                  onBlur={flushLiveOnBlur}
+                  placeholder={dict.drawer.timePlaceholder}
+                  aria-label={dict.drawer.timeAria}
+                  className="w-full min-w-0 border border-line bg-bg px-2.5 py-2 font-mono text-xs text-ink outline-none focus:border-acid"
+                />
+              </div>
+              {slotsDraft.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveSlotDraft(slotIdx)}
+                  aria-label={dict.drawer.removeSlotAria(slotIdx + 1)}
+                  className="shrink-0 cursor-pointer border border-line px-2 py-2 font-mono text-xs text-ink-muted transition-colors hover:border-ink hover:text-ink"
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ))}
+          <div>
+            <button
+              type="button"
+              onClick={handleAddSlotDraft}
+              className="cursor-pointer font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted underline underline-offset-4 hover:text-ink"
+            >
+              {dict.drawer.addSlot}
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -848,9 +912,7 @@ export function ArtistDrawer({
                 liveDebounceRef.current = null;
               }
               void flushLiveReview({
-                day: dayDraft,
-                stage: stageDraft,
-                setTime: timeDraft,
+                slots: slotsDraft,
                 liveRating: value,
                 liveNotes: liveNotesDraft,
               });
@@ -865,9 +927,7 @@ export function ArtistDrawer({
           const value = event.target.value;
           setLiveNotesDraft(value);
           scheduleLiveAutosave({
-            day: dayDraft,
-            stage: stageDraft,
-            setTime: timeDraft,
+            slots: slotsDraft,
             liveRating: liveRatingDraft,
             liveNotes: value,
           });
@@ -908,14 +968,36 @@ export function ArtistDrawer({
           )}
 
           <div className="p-4 sm:p-6">
-            {isCollaboration ? (
-              <div className="mb-2 inline-flex border border-line px-2 py-0.5 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
-                {dict.drawer.jointBadge}
-              </div>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isCollaboration ? (
+                <div className="mb-2 inline-flex border border-line px-2 py-0.5 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
+                  {dict.drawer.jointBadge}
+                </div>
+              ) : null}
+              {resolvedEntrySlots.length > 1 ? (
+                <div className="mb-2 inline-flex border border-acid/60 bg-surface px-2 py-0.5 font-mono text-[0.66rem] font-semibold uppercase tracking-[0.08em] text-ink">
+                  {dict.workspace.setsBadge(resolvedEntrySlots.length)}
+                </div>
+              ) : null}
+            </div>
             <h2 className="font-display text-[clamp(2rem,4vw,3rem)] font-extrabold leading-[0.95] tracking-[-0.03em]">
               {entry.billingName}
             </h2>
+            {resolvedEntrySlots.length > 1 ? (
+              <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={dict.drawer.scheduleTitle}>
+                {resolvedEntrySlots.map((slot, idx) => (
+                  <li
+                    key={`${slot.day ?? ""}|${slot.stage ?? ""}|${slot.setTime ?? ""}`}
+                    className="border border-line bg-surface px-2 py-1 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-ink"
+                  >
+                    <span className="mr-1.5 text-ink-muted">
+                      {dict.workspace.setNumberBadge(idx + 1, resolvedEntrySlots.length)}
+                    </span>
+                    {formatSlotLabel(slot, { tbaLabel: dict.common.tba })}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {(() => {
               const showCollabArtists =
                 isCollaboration &&

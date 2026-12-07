@@ -141,6 +141,7 @@ describe("unit: security hardening", () => {
       day: "Friday",
       stage: "Main",
       setTime: "21:00",
+      slots: [{ day: "Friday", stage: "Main", setTime: "21:00" }],
       liveRating: 4,
       liveNotes: "Great live set",
     });
