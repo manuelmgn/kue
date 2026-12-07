@@ -28,11 +28,9 @@ import {
   adminUpdateArtistSchema,
   type DisambiguateArtistInput,
   disambiguateArtistSchema,
-  type UpdateAlbumCustomUrlInput,
   type UpdateAlbumPinInput,
   type UpdateArtistNotesInput,
   type UpdateArtistRatingInput,
-  updateAlbumCustomUrlSchema,
   updateAlbumPinSchema,
   updateArtistNotesSchema,
   updateArtistRatingSchema,
@@ -69,7 +67,6 @@ interface ArtistDetailAlbumRow {
   release_type: ReleaseType;
   cover_path: string | null;
   is_pinned: boolean | number | null;
-  custom_url: string | null;
 }
 
 interface ArtistDetailEntryRow {
@@ -111,7 +108,6 @@ export interface ArtistDetailResult {
     releaseType: ReleaseType;
     coverPath: string | null;
     isPinned: boolean;
-    customUrl: string | null;
   }>;
   festivals: Array<{
     entryId: string;
@@ -179,8 +175,7 @@ export async function getArtistDetail(
         al."releaseYear" AS release_year,
         al."releaseType" AS release_type,
         al."coverPath" AS cover_path,
-        uas."isPinned" AS is_pinned,
-        uas."customUrl" AS custom_url
+        uas."isPinned" AS is_pinned
       FROM "Album" al
       LEFT JOIN "UserAlbumState" uas
         ON uas."albumId" = al."id" AND uas."userId" = ${userId}
@@ -232,7 +227,6 @@ export async function getArtistDetail(
     releaseType: album.release_type,
     coverPath: album.cover_path,
     isPinned: Boolean(album.is_pinned),
-    customUrl: album.custom_url,
   }));
 
   const entryMetaById = new Map(
@@ -662,51 +656,9 @@ export async function updateAlbumPin(
   return { id: input.albumId, isPinned: input.isPinned };
 }
 
-export async function updateAlbumCustomUrl(
-  userId: string,
-  rawInput: UpdateAlbumCustomUrlInput,
-  db: PrismaClient = getDb(),
-) {
-  const input = updateAlbumCustomUrlSchema.parse(rawInput);
-  const album = await db.album.findUnique({
-    where: { id: input.albumId },
-    select: { id: true, mbid: true },
-  });
-  if (!album) {
-    throw new DomainError("Álbum no encontrado");
-  }
-
-  const cleaned = input.customUrl && input.customUrl.length > 0 ? input.customUrl : null;
-  const targetIds = album.mbid
-    ? (
-        await db.album.findMany({
-          where: { mbid: album.mbid },
-          select: { id: true },
-        })
-      ).map((row) => row.id)
-    : [album.id];
-
-  await db.$transaction(
-    targetIds.map((albumId) =>
-      db.userAlbumState.upsert({
-        where: { userId_albumId: { userId, albumId } },
-        create: {
-          userId,
-          albumId,
-          customUrl: cleaned,
-        },
-        update: { customUrl: cleaned },
-      }),
-    ),
-  );
-
-  await invalidateUserLineupCache(userId);
-  return { id: input.albumId, customUrl: cleaned };
-}
-
 /**
  * Updates MusicBrainz MBID & country while preserving every user's rating, status, notes,
- * and festival links. Clears albums from the wrong artist unless any user pinned or customized them.
+ * and festival links. Clears albums from the wrong artist unless any user pinned them.
  */
 export async function disambiguateArtist(
   rawInput: DisambiguateArtistInput,
@@ -748,7 +700,7 @@ export async function disambiguateArtist(
         artistId: input.artistId,
         userStates: {
           none: {
-            OR: [{ isPinned: true }, { customUrl: { not: null } }],
+            isPinned: true,
           },
         },
       },
@@ -1558,7 +1510,7 @@ export async function adminResyncArtist(
           artistId: existing.id,
           userStates: {
             none: {
-              OR: [{ isPinned: true }, { customUrl: { not: null } }],
+              isPinned: true,
             },
           },
         },

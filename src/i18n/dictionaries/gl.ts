@@ -418,7 +418,6 @@ export const gl: Dictionary = {
     changeStatus: "Non se puido cambiar o estado",
     saveNotes: "Non se puideron gardar as notas",
     togglePin: "Non se puido actualizar o disco fixado",
-    saveAlbumUrl: "Non se puido gardar a ligazón do álbum",
     disambiguateArtist: "Non se puido actualizar o artista",
     createFestival: "Non se puido crear o festival",
     updateFestival: "Non se puido actualizar o festival",

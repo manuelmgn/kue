@@ -398,7 +398,6 @@ export interface Dictionary {
     changeStatus: string;
     saveNotes: string;
     togglePin: string;
-    saveAlbumUrl: string;
     disambiguateArtist: string;
     createFestival: string;
     updateFestival: string;

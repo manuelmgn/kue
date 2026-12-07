@@ -110,7 +110,7 @@ async function syncAlbums(
     include: {
       userStates: {
         where: {
-          OR: [{ isPinned: true }, { customUrl: { not: null } }],
+          isPinned: true,
         },
         select: { userId: true },
         take: 1,

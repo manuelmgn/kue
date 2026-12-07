@@ -716,21 +716,6 @@ export const updateAlbumPinSchema = z.object({
 });
 export type UpdateAlbumPinInput = z.infer<typeof updateAlbumPinSchema>;
 
-export const customUrlSchema = z
-  .string()
-  .trim()
-  .max(500, "La URL no puede superar los 500 caracteres")
-  .refine(
-    (value) => value === "" || (URL.canParse(value) && /^https?:\/\//i.test(value)),
-    "Debe ser una URL válida (http:// o https://)",
-  );
-
-export const updateAlbumCustomUrlSchema = z.object({
-  albumId: z.string().min(1),
-  customUrl: customUrlSchema.nullable(),
-});
-export type UpdateAlbumCustomUrlInput = z.infer<typeof updateAlbumCustomUrlSchema>;
-
 export const updateEntryScheduleSchema = z.object({
   entryId: z.string().min(1),
   day: z.string().trim().max(60).nullable().optional(),

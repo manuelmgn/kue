@@ -28,7 +28,6 @@ vi.mock("@/actions/artist-actions", () => ({
   setArtistRatingAction: vi.fn(),
   saveArtistNotesAction: vi.fn(),
   toggleAlbumPinAction: vi.fn(),
-  saveAlbumCustomUrlAction: vi.fn(),
 }));
 
 vi.mock("@/actions/entry-actions", () => ({

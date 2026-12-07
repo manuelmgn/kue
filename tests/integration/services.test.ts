@@ -10,7 +10,6 @@ import { PrismaClient } from "@/generated/prisma/client";
 import {
   disambiguateArtist,
   getArtistDetail,
-  updateAlbumCustomUrl,
   updateAlbumPin,
   updateArtistNotes,
   updateArtistRating,
@@ -445,17 +444,10 @@ describe("integration: services against real database", () => {
     });
 
     await updateAlbumPin(testUserId, { albumId: olderAlbum.id, isPinned: true }, db);
-    await updateAlbumCustomUrl(
-      testUserId,
-      { albumId: olderAlbum.id, customUrl: "https://helen.bandcamp.com/album/the-original-faces" },
-      db,
-    );
 
     const beforeDisambig = await getArtistDetail(testUserId, helen.id, db);
     expect(beforeDisambig?.albums[0]?.id).toBe(olderAlbum.id);
-    expect(beforeDisambig?.albums[0]?.customUrl).toBe(
-      "https://helen.bandcamp.com/album/the-original-faces",
-    );
+    expect(beforeDisambig?.albums[0]?.isPinned).toBe(true);
 
     const newMbid = "11111111-1111-4111-8111-111111111111";
     const updated = await disambiguateArtist(
@@ -507,7 +499,7 @@ describe("integration: services against real database", () => {
     ).rejects.toBeInstanceOf(DomainError);
   });
 
-  it("merges joint album cover/pin/url across sibling rows and syncs unpin/clear across all siblings", async () => {
+  it("merges joint album cover/pin across sibling rows and syncs unpin across all siblings", async () => {
     const festival = await createFestival(
       { name: "Joint Test Fest", year: 2027, location: "Vigo" },
       testUserId,
@@ -561,13 +553,12 @@ describe("integration: services against real database", () => {
       },
     });
 
-    // Pin and attach customUrl only on the second artist's sibling row
+    // Pin only on the second artist's sibling row
     await db.userAlbumState.create({
       data: {
         userId: testUserId,
         albumId: billAlbum.id,
         isPinned: true,
-        customUrl: "https://example.com/joint-lp",
       },
     });
 
@@ -577,19 +568,16 @@ describe("integration: services against real database", () => {
       id: mabeAlbum.id,
       coverPath: "albums/shared.jpg",
       isPinned: true,
-      customUrl: "https://example.com/joint-lp",
       artistCredit: "Mabe Fratti & Bill Orcutt",
     });
 
-    // Unpinning and clearing customUrl on the canonical joint album ID must clear sibling rows too
+    // Unpinning on the canonical joint album ID must clear sibling rows too
     await updateAlbumPin(testUserId, { albumId: mabeAlbum.id, isPinned: false }, db);
-    await updateAlbumCustomUrl(testUserId, { albumId: mabeAlbum.id, customUrl: null }, db);
 
     const detailAfter = await getEntryDetail(testUserId, entry?.id as string, db);
     expect(detailAfter?.jointAlbums[0]).toMatchObject({
       id: mabeAlbum.id,
       isPinned: false,
-      customUrl: null,
     });
   });
 

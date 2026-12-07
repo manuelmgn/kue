@@ -420,7 +420,6 @@ export const es: Dictionary = {
     changeStatus: "No se pudo cambiar el estado",
     saveNotes: "No se pudieron guardar las notas",
     togglePin: "No se pudo actualizar el disco fijado",
-    saveAlbumUrl: "No se pudo guardar el enlace del álbum",
     disambiguateArtist: "No se pudo actualizar el artista",
     createFestival: "No se pudo crear el festival",
     updateFestival: "No se pudo actualizar el festival",

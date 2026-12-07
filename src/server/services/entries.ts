@@ -570,7 +570,6 @@ interface EntryDetailAlbumRow {
   artist_credit: string | null;
   credited_artist_mbids: string;
   is_pinned: boolean | number | null;
-  custom_url: string | null;
 }
 
 function toEntryAlbumRow(album: {
@@ -583,7 +582,7 @@ function toEntryAlbumRow(album: {
   coverPath: string | null;
   artistCredit: string | null;
   creditedArtistMbids: string;
-  userStates: Array<{ isPinned: boolean; customUrl: string | null }>;
+  userStates: Array<{ isPinned: boolean }>;
 }): EntryDetailAlbumRow {
   const state = album.userStates[0];
   return {
@@ -597,7 +596,6 @@ function toEntryAlbumRow(album: {
     artist_credit: album.artistCredit,
     credited_artist_mbids: album.creditedArtistMbids,
     is_pinned: state?.isPinned ?? false,
-    custom_url: state?.customUrl ?? null,
   };
 }
 
@@ -703,7 +701,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
                 userStates: {
                   where: { userId },
                   take: 1,
-                  select: { isPinned: true, customUrl: true },
+                  select: { isPinned: true },
                 },
               },
               orderBy: [{ releaseYear: "desc" }, { title: "asc" }],
@@ -743,7 +741,6 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
           isPinned: Boolean(row.is_pinned),
           mbid: row.mbid,
           coverPath: row.cover_path,
-          customUrl: row.custom_url,
           artistCredit: row.artist_credit,
           creditedArtistMbids: row.credited_artist_mbids,
         })),
@@ -879,7 +876,6 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     releaseType: "ALBUM" | "EP" | "LIVE" | "OTHER";
     coverPath: string | null;
     isPinned: boolean;
-    customUrl?: string | null;
     artistCredit?: string | null;
   }) => ({
     id: album.id,
@@ -888,7 +884,6 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     releaseType: album.releaseType,
     coverPath: album.coverPath,
     isPinned: album.isPinned,
-    customUrl: album.customUrl ?? null,
     artistCredit: album.artistCredit ?? null,
   });
 

@@ -42,7 +42,6 @@ export interface ShelfAlbum {
 export interface DiscographyAlbum extends ShelfAlbum {
   mbid: string | null;
   coverPath: string | null;
-  customUrl?: string | null;
   creditedArtistMbids?: ReadonlyArray<string> | string | null;
   artistCredit?: string | null;
 }
@@ -197,7 +196,6 @@ function mergeJointAlbum<T extends DiscographyAlbum>(current: T, incoming: T): T
   return {
     ...current,
     coverPath: current.coverPath ?? incoming.coverPath,
-    customUrl: current.customUrl ?? incoming.customUrl,
     isPinned: current.isPinned || incoming.isPinned,
   };
 }

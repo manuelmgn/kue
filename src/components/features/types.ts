@@ -153,7 +153,6 @@ export interface AlbumDTO {
   releaseType: ReleaseType;
   coverPath: string | null;
   isPinned: boolean;
-  customUrl: string | null;
   artistCredit?: string | null;
 }
 

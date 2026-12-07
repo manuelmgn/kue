@@ -3,11 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import {
-  saveAlbumCustomUrlAction,
-  saveArtistNotesAction,
-  toggleAlbumPinAction,
-} from "@/actions/artist-actions";
+import { saveArtistNotesAction, toggleAlbumPinAction } from "@/actions/artist-actions";
 import {
   adminUpdateEntryArtistsAction,
   getEntryDetailAction,
@@ -22,6 +18,8 @@ import { Drawer } from "@/components/ui/Drawer";
 import {
   AppleMusicShortLabel,
   ExternalMusicLinks,
+  QobuzShortLabel,
+  SpotifyShortLabel,
   YouTubeShortLabel,
 } from "@/components/ui/ExternalMusicLinks";
 import { TextArea } from "@/components/ui/FormPrimitives";
@@ -112,9 +110,6 @@ export function ArtistDrawer({
     Record<string, "idle" | "saving" | "saved" | "error">
   >({});
   const [disambigArtist, setDisambigArtist] = useState<{ id: string; name: string } | null>(null);
-  const [editingAlbumUrlId, setEditingAlbumUrlId] = useState<string | null>(null);
-  const [albumUrlDraft, setAlbumUrlDraft] = useState("");
-  const [albumUrlError, setAlbumUrlError] = useState<string | null>(null);
 
   // Inline schedule / live rating state for current festival entry
   const [dayDraft, setDayDraft] = useState("");
@@ -220,8 +215,6 @@ export function ArtistDrawer({
     artistDebounceRef.current.clear();
 
     setDisambigArtist(null);
-    setEditingAlbumUrlId(null);
-    setAlbumUrlError(null);
     setEditingArtists(false);
     setArtistsError(null);
     if (entryId === null) {
@@ -337,24 +330,6 @@ export function ArtistDrawer({
       }
     } catch {
       updateAlbumInDetail(albumId, { isPinned: currentlyPinned });
-    }
-  };
-
-  const handleSaveCustomUrl = async (albumId: string) => {
-    setAlbumUrlError(null);
-    try {
-      const res = await saveAlbumCustomUrlAction({
-        albumId,
-        customUrl: albumUrlDraft.trim() || null,
-      });
-      if (!res.ok) {
-        setAlbumUrlError(res.error);
-        return;
-      }
-      updateAlbumInDetail(albumId, { customUrl: res.data.customUrl });
-      setEditingAlbumUrlId(null);
-    } catch {
-      setAlbumUrlError(dict.common.saveError);
     }
   };
 
@@ -743,6 +718,24 @@ export function ArtistDrawer({
                     <AppleMusicShortLabel />
                   </a>
                   <a
+                    href={albumLinks.spotify}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Spotify"
+                    className="inline-flex items-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+                  >
+                    <SpotifyShortLabel />
+                  </a>
+                  <a
+                    href={albumLinks.qobuz}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Qobuz"
+                    className="inline-flex items-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+                  >
+                    <QobuzShortLabel />
+                  </a>
+                  <a
                     href={albumLinks.youtube}
                     target="_blank"
                     rel="noreferrer"
@@ -751,53 +744,7 @@ export function ArtistDrawer({
                   >
                     <YouTubeShortLabel />
                   </a>
-                  {album.customUrl ? (
-                    <a
-                      href={album.customUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="border border-acid bg-acid px-1.5 py-0.5 font-semibold text-acid-ink"
-                    >
-                      LINK ↗
-                    </a>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingAlbumUrlId(editingAlbumUrlId === album.id ? null : album.id);
-                      setAlbumUrlDraft(album.customUrl ?? "");
-                      setAlbumUrlError(null);
-                    }}
-                    className="cursor-pointer border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
-                  >
-                    URL
-                  </button>
                 </div>
-
-                {editingAlbumUrlId === album.id ? (
-                  <div className="flex flex-col gap-1 border border-line bg-surface p-2">
-                    <input
-                      type="url"
-                      aria-label="URL"
-                      value={albumUrlDraft}
-                      onChange={(event) => setAlbumUrlDraft(event.target.value)}
-                      placeholder="https://..."
-                      className="w-full border border-line bg-bg px-1.5 py-1 font-mono text-[0.68rem] text-ink outline-none"
-                    />
-                    {albumUrlError ? (
-                      <span className="font-mono text-[0.64rem] text-ink-muted">
-                        {albumUrlError}
-                      </span>
-                    ) : null}
-                    <HairlineButton
-                      variant="acid"
-                      onClick={() => void handleSaveCustomUrl(album.id)}
-                      className="w-full py-1 text-[0.66rem]"
-                    >
-                      {dict.common.save}
-                    </HairlineButton>
-                  </div>
-                ) : null}
               </div>
             );
           })}
@@ -1257,7 +1204,7 @@ export function ArtistDrawer({
                       </div>
                     </div>
 
-                    <ExternalMusicLinks query={artist.name} size="sm" />
+                    <ExternalMusicLinks query={artist.name} mbid={artistDetail?.mbid} size="sm" />
 
                     {isAdmin ? (
                       <button

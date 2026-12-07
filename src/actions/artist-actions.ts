@@ -6,7 +6,6 @@ import { DomainError } from "@/domain/errors";
 import type {
   DisambiguateArtistInput,
   SyncStatus,
-  UpdateAlbumCustomUrlInput,
   UpdateAlbumPinInput,
   UpdateArtistNotesInput,
   UpdateArtistRatingInput,
@@ -18,7 +17,6 @@ import {
   forceArtistPhotoSearch,
   getArtistDetail,
   searchCatalogArtists,
-  updateAlbumCustomUrl,
   updateAlbumPin,
   updateArtistNotes,
   updateArtistRating,
@@ -83,17 +81,6 @@ export async function toggleAlbumPinAction(
     const updated = await updateAlbumPin(user.id, input);
     return { id: updated.id, isPinned: updated.isPinned };
   }, dict.errors.togglePin);
-}
-
-export async function saveAlbumCustomUrlAction(
-  input: UpdateAlbumCustomUrlInput,
-): Promise<ActionResult<{ id: string; customUrl: string | null }>> {
-  const { dict } = await getServerDictionary();
-  return runAction(async () => {
-    const user = await requireActionUser();
-    const updated = await updateAlbumCustomUrl(user.id, input);
-    return { id: updated.id, customUrl: updated.customUrl };
-  }, dict.errors.saveAlbumUrl);
 }
 
 export async function disambiguateArtistAction(

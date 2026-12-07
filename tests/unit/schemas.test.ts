@@ -11,7 +11,6 @@ import {
   musicBrainzReleaseGroupSchema,
   nullableRatingSchema,
   ratingSchema,
-  updateAlbumCustomUrlSchema,
   updateEntryArtistsSchema,
   updateEntryLiveReviewSchema,
   updateEntryPreNotesSchema,
@@ -65,39 +64,6 @@ describe("domain/schemas", () => {
         year: 2027,
         startDate: "2027-04-11",
         endDate: "2027-04-08",
-      }).success,
-    ).toBe(false);
-  });
-
-  it("validates album custom URLs and rejects javascript: or invalid schemes", () => {
-    expect(
-      updateAlbumCustomUrlSchema.safeParse({
-        albumId: "alb_1",
-        customUrl: "https://artist.bandcamp.com/album/test",
-      }).success,
-    ).toBe(true);
-    expect(
-      updateAlbumCustomUrlSchema.safeParse({
-        albumId: "alb_1",
-        customUrl: "",
-      }).success,
-    ).toBe(true);
-    expect(
-      updateAlbumCustomUrlSchema.safeParse({
-        albumId: "alb_1",
-        customUrl: null,
-      }).success,
-    ).toBe(true);
-    expect(
-      updateAlbumCustomUrlSchema.safeParse({
-        albumId: "alb_1",
-        customUrl: "javascript:alert(1)",
-      }).success,
-    ).toBe(false);
-    expect(
-      updateAlbumCustomUrlSchema.safeParse({
-        albumId: "alb_1",
-        customUrl: "not-a-url",
       }).success,
     ).toBe(false);
   });

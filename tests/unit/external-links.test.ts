@@ -2,17 +2,30 @@ import { describe, expect, it } from "vitest";
 import {
   buildAppleMusicAlbumUrl,
   buildAppleMusicArtistUrl,
+  buildMusicLinkResolverUrl,
+  buildQobuzAlbumUrl,
+  buildQobuzArtistUrl,
+  buildSpotifyAlbumUrl,
+  buildSpotifyArtistUrl,
   buildYouTubeAlbumUrl,
   buildYouTubeArtistUrl,
   buildYouTubeLiveUrl,
   getAlbumExternalLinks,
   getArtistExternalLinks,
+  isAllowedMusicRedirectUrl,
+  toGeoAppleMusicUrl,
 } from "@/domain/external-links";
 
 describe("domain/external-links", () => {
-  it("builds Apple Music, YouTube, and YouTube Live URLs for standard names", () => {
+  it("builds fallback URLs for Apple Music, Spotify, Qobuz, YouTube, and YouTube Live", () => {
     expect(buildAppleMusicArtistUrl("Tim Hecker")).toBe(
-      "https://music.apple.com/es/search?term=Tim%20Hecker",
+      "https://music.apple.com/search?term=Tim%20Hecker",
+    );
+    expect(buildSpotifyArtistUrl("Tim Hecker")).toBe(
+      "https://open.spotify.com/search/Tim%20Hecker",
+    );
+    expect(buildQobuzArtistUrl("Tim Hecker")).toBe(
+      "https://www.qobuz.com/es-es/search?q=Tim%20Hecker",
     );
     expect(buildYouTubeArtistUrl("Tim Hecker")).toBe(
       "https://www.youtube.com/results?search_query=Tim%20Hecker",
@@ -24,7 +37,13 @@ describe("domain/external-links", () => {
 
   it("properly URL-encodes special characters (&, /, |, quotes, accents)", () => {
     expect(buildAppleMusicArtistUrl("Mabe Fratti & Bill Orcutt")).toBe(
-      "https://music.apple.com/es/search?term=Mabe%20Fratti%20%26%20Bill%20Orcutt",
+      "https://music.apple.com/search?term=Mabe%20Fratti%20%26%20Bill%20Orcutt",
+    );
+    expect(buildSpotifyAlbumUrl("Tim Hecker", "Virgins")).toBe(
+      "https://open.spotify.com/search/Tim%20Hecker%20Virgins",
+    );
+    expect(buildQobuzAlbumUrl("Tim Hecker", "Virgins")).toBe(
+      "https://www.qobuz.com/es-es/search?q=Tim%20Hecker%20Virgins",
     );
     expect(buildYouTubeArtistUrl("BIG|BRAVE")).toBe(
       "https://www.youtube.com/results?search_query=BIG%7CBRAVE",
@@ -33,22 +52,58 @@ describe("domain/external-links", () => {
       "https://www.youtube.com/results?search_query=Diamanda%20Gal%C3%A1s%20%2F%20Live%20live",
     );
     expect(buildAppleMusicAlbumUrl("William Basinski", "'Passing the Cup'")).toBe(
-      "https://music.apple.com/es/search?term=William%20Basinski%20'Passing%20the%20Cup'",
+      "https://music.apple.com/search?term=William%20Basinski%20'Passing%20the%20Cup'",
     );
     expect(buildYouTubeAlbumUrl("Sarah Davachi", "Cantus, Descant")).toBe(
       "https://www.youtube.com/results?search_query=Sarah%20Davachi%20Cantus%2C%20Descant",
     );
   });
 
-  it("returns grouped link objects for artists and albums", () => {
-    const artistLinks = getArtistExternalLinks("  Barker  ");
-    expect(artistLinks.appleMusic).toContain("term=Barker");
+  it("normalizes Apple Music URLs to geo.music.apple.com and validates redirect hosts", () => {
+    expect(toGeoAppleMusicUrl("https://music.apple.com/us/artist/tim-hecker/16058742?uo=4")).toBe(
+      "https://geo.music.apple.com/us/artist/tim-hecker/16058742",
+    );
+    expect(toGeoAppleMusicUrl("https://evil.example/artist/1")).toBeNull();
+
+    expect(
+      isAllowedMusicRedirectUrl("apple", "https://geo.music.apple.com/us/album/virgins/700918466"),
+    ).toBe(true);
+    expect(isAllowedMusicRedirectUrl("spotify", "https://open.spotify.com/album/abc123")).toBe(
+      true,
+    );
+    expect(isAllowedMusicRedirectUrl("qobuz", "https://open.qobuz.com/album/xyz")).toBe(true);
+    expect(isAllowedMusicRedirectUrl("apple", "https://evil.example/phish")).toBe(false);
+    expect(isAllowedMusicRedirectUrl("spotify", "http://open.spotify.com/album/abc")).toBe(false);
+  });
+
+  it("returns resolver URLs for Apple Music, Spotify, and Qobuz plus direct YouTube links", () => {
+    const artistLinks = getArtistExternalLinks("  Barker  ", { mbid: "mbid-1" });
+    expect(artistLinks.appleMusic).toBe(
+      buildMusicLinkResolverUrl({
+        platform: "apple",
+        kind: "artist",
+        artistName: "Barker",
+        mbid: "mbid-1",
+      }),
+    );
+    expect(artistLinks.spotify).toContain(
+      "/api/music-link?platform=spotify&kind=artist&artist=Barker&mbid=mbid-1",
+    );
+    expect(artistLinks.qobuz).toContain(
+      "/api/music-link?platform=qobuz&kind=artist&artist=Barker&mbid=mbid-1",
+    );
     expect(artistLinks.youtube).toContain("search_query=Barker");
     expect(artistLinks.youtubeLive).toContain("search_query=Barker%20live");
 
     const albumLinks = getAlbumExternalLinks("Tim Hecker", "Virgins");
-    expect(albumLinks.appleMusic).toBe(
-      "https://music.apple.com/es/search?term=Tim%20Hecker%20Virgins",
+    expect(albumLinks.appleMusic).toContain(
+      "/api/music-link?platform=apple&kind=album&artist=Tim+Hecker&album=Virgins",
+    );
+    expect(albumLinks.spotify).toContain(
+      "/api/music-link?platform=spotify&kind=album&artist=Tim+Hecker&album=Virgins",
+    );
+    expect(albumLinks.qobuz).toContain(
+      "/api/music-link?platform=qobuz&kind=album&artist=Tim+Hecker&album=Virgins",
     );
     expect(albumLinks.youtube).toBe(
       "https://www.youtube.com/results?search_query=Tim%20Hecker%20Virgins",

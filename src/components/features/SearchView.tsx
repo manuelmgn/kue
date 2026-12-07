@@ -340,7 +340,7 @@ export function SearchView({ initialArtists, initialQuery = "" }: SearchViewProp
               />
             </div>
 
-            <ExternalMusicLinks query={detail.name} size="lg" />
+            <ExternalMusicLinks query={detail.name} mbid={detail.mbid} size="lg" />
 
             {/* All Festivals where this artist plays/played — highlighting user's own festivals */}
             <div>
