@@ -188,7 +188,7 @@ INSERT INTO "JointAgendaItem" (
   "createdAt",
   "updatedAt"
 )
-SELECT
+SELECT DISTINCT ON (jai."agendaId", m.keep_id)
   jai."agendaId",
   m.keep_id,
   jai."addedById",
@@ -198,6 +198,7 @@ SELECT
 FROM "JointAgendaItem" jai
 INNER JOIN "_kue_dup_entry_map" m ON m.entry_id = jai."entryId"
 WHERE m.entry_id <> m.keep_id
+ORDER BY jai."agendaId", m.keep_id, jai."createdAt" ASC
 ON CONFLICT ("agendaId", "entryId") DO NOTHING;
 
 -- 7. Delete merged duplicate entries (triggers automatically maintain FestivalEdition.entriesCount)
