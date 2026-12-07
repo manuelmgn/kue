@@ -57,36 +57,68 @@ describe("server/clients/music-links", () => {
     expect(albumUrl).toBe("https://geo.music.apple.com/es/album/virgins/700918466");
   });
 
-  it("resolves direct open.qobuz.com artist and album deep links from Qobuz search", async () => {
+  it("resolves direct open.qobuz.com artist and album deep links via Qobuz v4 autosuggest JSON", async () => {
     server.use(
-      http.get("https://www.qobuz.com/es-es/search/artists/:query", () =>
-        HttpResponse.text(
-          '<a href="/es-es/interpreter/tim-hacker/31059443">Tim Hacker</a>' +
-            '<a href="/es-es/interpreter/tim-hecker/919093">Tim Hecker</a>',
-        ),
-      ),
-      http.get("https://www.qobuz.com/es-es/search/albums/:query", () =>
-        HttpResponse.text(
-          '<a href="/es-es/album/other-album/11111">Other</a>' +
-            '<a href="/es-es/album/virgins-tim-hecker/0888002933348">Virgins</a>',
-        ),
-      ),
+      http.get("https://www.qobuz.com/v4/es-es/catalog/search/autosuggest", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        if (q === "BIG|BRAVE") {
+          return HttpResponse.json({
+            artists: {
+              "19350309": { id: 19350309, name: "BIG|BRAVE" },
+              "1952806": { id: 1952806, name: "Big Brave" },
+            },
+            albums: [],
+          });
+        }
+        if (q === "Rosalía MOTOMAMI") {
+          return HttpResponse.json({
+            artists: [],
+            albums: {
+              b1slyjv6rlpkc: { id: "b1slyjv6rlpkc", title: "MOTOMAMI +", artist: "ROSALÍA" },
+              ishagnge2a4pb: { id: "ishagnge2a4pb", title: "MOTOMAMI", artist: "ROSALÍA" },
+              geb1fyjcgfmca: {
+                id: "geb1fyjcgfmca",
+                title: "Motomami",
+                artist: "Author & Punisher",
+              },
+            },
+          });
+        }
+        return HttpResponse.json({
+          artists: [],
+          albums: {
+            wrong1: { id: "wrong1", title: "Unrelated Album", artist: "Other Artist" },
+          },
+        });
+      }),
     );
 
     const qobuzArtist = await resolveExternalMusicLink({
       platform: "qobuz",
       kind: "artist",
-      artistName: "Tim Hecker",
+      artistName: "BIG|BRAVE",
     });
-    expect(qobuzArtist).toBe("https://open.qobuz.com/artist/919093");
+    expect(qobuzArtist).toBe("https://open.qobuz.com/artist/19350309");
 
     const qobuzAlbum = await resolveExternalMusicLink({
       platform: "qobuz",
       kind: "album",
-      artistName: "Tim Hecker",
-      albumTitle: "Virgins",
+      artistName: "Rosalía",
+      albumTitle: "MOTOMAMI",
     });
-    expect(qobuzAlbum).toBe("https://open.qobuz.com/album/0888002933348");
+    // Picks exact "MOTOMAMI" by ROSALÍA rather than "MOTOMAMI +" or "Author & Punisher"
+    expect(qobuzAlbum).toBe("https://open.qobuz.com/album/ishagnge2a4pb");
+
+    // Never redirects to an unrelated artist's album when Qobuz has no match
+    const qobuzMiss = await resolveExternalMusicLink({
+      platform: "qobuz",
+      kind: "album",
+      artistName: "BIG|BRAVE",
+      albumTitle: "A Chaos of Flowers",
+    });
+    expect(qobuzMiss).toBe(
+      "https://www.qobuz.com/es-es/search/albums/BIG%7CBRAVE%20A%20Chaos%20of%20Flowers",
+    );
   });
 
   it("resolves Spotify artist via Wikidata P1902 and Spotify album via MusicBrainz release-group", async () => {
@@ -181,8 +213,8 @@ describe("server/clients/music-links", () => {
   it("falls back to clean platform search URLs when upstream lookups miss", async () => {
     server.use(
       http.get("https://www.wikidata.org/w/api.php", () => HttpResponse.json({ search: [] })),
-      http.get("https://www.qobuz.com/es-es/search/artists/:query", () =>
-        HttpResponse.text("<html>no matches</html>"),
+      http.get("https://www.qobuz.com/v4/es-es/catalog/search/autosuggest", () =>
+        HttpResponse.json({ artists: [], albums: [] }),
       ),
     );
 

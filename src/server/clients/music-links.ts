@@ -19,11 +19,30 @@ const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
 const WIKIDATA_API_URL = "https://www.wikidata.org/w/api.php";
 const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
 const SPOTIFY_SEARCH_URL = "https://api.spotify.com/v1/search";
+const QOBUZ_AUTOSUGGEST_URL = "https://www.qobuz.com/v4/es-es/catalog/search/autosuggest";
 const QOBUZ_BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const DEFAULT_TIMEOUT_MS = 4_000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 2_000;
+
+const qobuzArtistItemSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  name: z.string(),
+  url: z.string().optional(),
+});
+
+const qobuzAlbumItemSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  title: z.string(),
+  artist: z.string().optional(),
+  url: z.string().optional(),
+});
+
+const qobuzAutosuggestSchema = z.object({
+  artists: z.union([z.record(z.string(), qobuzArtistItemSchema), z.array(z.unknown())]).optional(),
+  albums: z.union([z.record(z.string(), qobuzAlbumItemSchema), z.array(z.unknown())]).optional(),
+});
 
 const itunesArtistSearchSchema = z.object({
   results: z
@@ -181,14 +200,6 @@ function setCached(key: string, url: string): void {
   resolvedCache.set(key, { url, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
-function slugTokens(value: string): string[] {
-  return normalizeArtistName(value)
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter((token) => token.length > 0);
-}
-
 function readWikidataStringClaim(
   claims:
     | Record<
@@ -225,27 +236,33 @@ async function fetchJson(
   }
 }
 
-async function fetchText(
-  url: string,
+async function fetchQobuzAutosuggest(
+  query: string,
   timeoutMs: number,
-  headers: Record<string, string> = {},
-): Promise<string | null> {
-  try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        "User-Agent": QOBUZ_BROWSER_UA,
-        Accept: "text/html,application/xhtml+xml",
-        ...headers,
-      },
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return await response.text();
-  } catch {
-    return null;
+): Promise<{
+  artists: Array<z.infer<typeof qobuzArtistItemSchema>>;
+  albums: Array<z.infer<typeof qobuzAlbumItemSchema>>;
+}> {
+  const params = new URLSearchParams({ q: query });
+  const json = await fetchJson(`${QOBUZ_AUTOSUGGEST_URL}?${params.toString()}`, timeoutMs, {
+    "User-Agent": QOBUZ_BROWSER_UA,
+    "X-Requested-With": "XMLHttpRequest",
+  });
+  const parsed = qobuzAutosuggestSchema.safeParse(json);
+  if (!parsed.success) {
+    return { artists: [], albums: [] };
   }
+
+  const artists =
+    parsed.data.artists && !Array.isArray(parsed.data.artists)
+      ? Object.values(parsed.data.artists)
+      : [];
+  const albums =
+    parsed.data.albums && !Array.isArray(parsed.data.albums)
+      ? Object.values(parsed.data.albums)
+      : [];
+
+  return { artists, albums };
 }
 
 async function lookupAppleMusicArtistUrl(
@@ -578,21 +595,27 @@ async function lookupSpotifyViaWebApi(
   return match?.external_urls?.spotify ?? null;
 }
 
+function qobuzArtistMatches(candidateName: string, targetNorm: string): boolean {
+  const candNorm = normalizeArtistName(candidateName);
+  if (!candNorm || !targetNorm) return false;
+  if (candNorm === targetNorm) return true;
+  // Compare punctuation-stripped forms (e.g. "BIG|BRAVE" vs "Big Brave")
+  const stripPunct = (s: string) => s.replace(/[^a-z0-9]+/g, "");
+  return stripPunct(candNorm) === stripPunct(targetNorm);
+}
+
 async function lookupQobuzArtistUrl(artistName: string, timeoutMs: number): Promise<string | null> {
-  const html = await fetchText(buildQobuzArtistUrl(artistName), timeoutMs);
-  if (!html) return null;
+  const { artists } = await fetchQobuzAutosuggest(artistName, timeoutMs);
+  if (artists.length === 0) return null;
 
-  const targetSlug = slugTokens(artistName).join("-");
-  const matches = Array.from(
-    html.matchAll(/href="(\/[a-z]{2}-[a-z]{2}\/interpreter\/([^/"?#]+)\/(\d+))"/gi),
-  );
-  if (matches.length === 0) return null;
+  const targetNorm = normalizeArtistName(artistName);
+  const exact =
+    artists.find((a) => normalizeArtistName(a.name) === targetNorm) ??
+    artists.find((a) => qobuzArtistMatches(a.name, targetNorm));
 
-  const exact = matches.find((m) => (m[2] ?? "").toLowerCase() === targetSlug);
-  const startsWith = matches.find((m) => (m[2] ?? "").toLowerCase().startsWith(targetSlug));
-  const best = exact ?? startsWith ?? matches[0];
-  const id = best?.[3];
-  return id ? `https://open.qobuz.com/artist/${id}` : null;
+  if (!exact) return null;
+  const id = String(exact.id).trim();
+  return /^\d+$/.test(id) ? `https://open.qobuz.com/artist/${id}` : null;
 }
 
 async function lookupQobuzAlbumUrl(
@@ -600,31 +623,27 @@ async function lookupQobuzAlbumUrl(
   albumTitle: string,
   timeoutMs: number,
 ): Promise<string | null> {
-  const html = await fetchText(buildQobuzAlbumUrl(artistName, albumTitle), timeoutMs);
-  if (!html) return null;
+  const { albums } = await fetchQobuzAutosuggest(`${artistName} ${albumTitle}`.trim(), timeoutMs);
+  if (albums.length === 0) return null;
 
-  const albumTokens = slugTokens(albumTitle);
-  const artistTokens = slugTokens(artistName);
-  const matches = Array.from(
-    html.matchAll(/href="(\/[a-z]{2}-[a-z]{2}\/album\/([^/"?#]+)\/([a-z0-9]+))"/gi),
+  const targetArtist = normalizeArtistName(artistName);
+  const targetAlbum = normalizeArtistName(albumTitle);
+
+  const byMatchingArtist = albums.filter(
+    (album) => album.artist && qobuzArtistMatches(album.artist, targetArtist),
   );
-  if (matches.length === 0) return null;
+  if (byMatchingArtist.length === 0) {
+    return null;
+  }
 
   const best =
-    matches.find((m) => {
-      const slug = (m[2] ?? "").toLowerCase();
-      return (
-        albumTokens.every((t) => slug.includes(t)) && artistTokens.every((t) => slug.includes(t))
-      );
-    }) ??
-    matches.find((m) => {
-      const slug = (m[2] ?? "").toLowerCase();
-      return albumTokens.every((t) => slug.includes(t));
-    }) ??
-    matches[0];
+    byMatchingArtist.find((album) => normalizeArtistName(album.title) === targetAlbum) ??
+    byMatchingArtist.find((album) => normalizeArtistName(album.title).includes(targetAlbum)) ??
+    byMatchingArtist.find((album) => targetAlbum.includes(normalizeArtistName(album.title)));
 
-  const id = best?.[3];
-  return id ? `https://open.qobuz.com/album/${id}` : null;
+  if (!best) return null;
+  const id = String(best.id).trim();
+  return /^[a-z0-9]+$/i.test(id) ? `https://open.qobuz.com/album/${id}` : null;
 }
 
 export function buildFallbackMusicUrl(options: {
