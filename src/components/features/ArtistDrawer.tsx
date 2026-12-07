@@ -670,7 +670,9 @@ export function ArtistDrawer({
         <div className="flex gap-4 overflow-x-auto pb-2">
           {albums.map((album) => {
             const linkArtistName = album.artistCredit?.trim() || shelfArtistName;
-            const albumLinks = getAlbumExternalLinks(linkArtistName, album.title);
+            const albumLinks = getAlbumExternalLinks(linkArtistName, album.title, {
+              albumMbid: album.mbid,
+            });
             const coverSrc = toMediaApiUrl(album.coverPath);
             return (
               <div key={album.id} className="flex w-[150px] shrink-0 flex-col gap-2">

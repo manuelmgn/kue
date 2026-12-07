@@ -49,6 +49,42 @@ export function toGeoAppleMusicUrl(rawUrl: string): string | null {
   }
 }
 
+/**
+ * Normalizes a Qobuz store/player URL (e.g. `/es-es/interpreter/tim-hecker/919093`
+ * or `/es-es/album/virgins-tim-hecker/0888002933348`) into Qobuz's universal
+ * `https://open.qobuz.com/artist/{id}` or `https://open.qobuz.com/album/{id}` deep link.
+ */
+export function toOpenQobuzUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim(), "https://www.qobuz.com");
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "open.qobuz.com" && host !== "play.qobuz.com" && host !== "www.qobuz.com") {
+      return null;
+    }
+
+    const artistMatch = parsed.pathname.match(
+      /(?:^\/(?:[a-z]{2}-[a-z]{2}\/)?(?:interpreter|artist)\/(?:[^/]+\/)?(\d+))\/?$/i,
+    );
+    if (artistMatch?.[1]) {
+      return `https://open.qobuz.com/artist/${artistMatch[1]}`;
+    }
+
+    const albumMatch = parsed.pathname.match(
+      /(?:^\/(?:[a-z]{2}-[a-z]{2}\/)?album\/(?:[^/]+\/)?([a-z0-9]+))\/?$/i,
+    );
+    if (albumMatch?.[1]) {
+      return `https://open.qobuz.com/album/${albumMatch[1]}`;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function isAllowedMusicRedirectUrl(
   platform: ResolvableMusicPlatform,
   rawUrl: string,
@@ -76,22 +112,22 @@ export function buildAppleMusicAlbumUrl(artistName: string, albumTitle: string):
 
 export function buildSpotifyArtistUrl(artistName: string): string {
   const query = artistName.trim();
-  return `https://open.spotify.com/search/${encodeURIComponent(query)}`;
+  return `https://open.spotify.com/search/${encodeURIComponent(query)}/artists`;
 }
 
 export function buildSpotifyAlbumUrl(artistName: string, albumTitle: string): string {
   const query = `${artistName.trim()} ${albumTitle.trim()}`.trim();
-  return `https://open.spotify.com/search/${encodeURIComponent(query)}`;
+  return `https://open.spotify.com/search/${encodeURIComponent(query)}/albums`;
 }
 
 export function buildQobuzArtistUrl(artistName: string): string {
   const query = artistName.trim();
-  return `https://www.qobuz.com/es-es/search?q=${encodeURIComponent(query)}`;
+  return `https://www.qobuz.com/es-es/search/artists/${encodeURIComponent(query)}`;
 }
 
 export function buildQobuzAlbumUrl(artistName: string, albumTitle: string): string {
   const query = `${artistName.trim()} ${albumTitle.trim()}`.trim();
-  return `https://www.qobuz.com/es-es/search?q=${encodeURIComponent(query)}`;
+  return `https://www.qobuz.com/es-es/search/albums/${encodeURIComponent(query)}`;
 }
 
 export function buildYouTubeArtistUrl(artistName: string): string {
@@ -115,6 +151,7 @@ export function buildMusicLinkResolverUrl(options: {
   artistName: string;
   albumTitle?: string | null | undefined;
   mbid?: string | null | undefined;
+  albumMbid?: string | null | undefined;
 }): string {
   const params = new URLSearchParams({
     platform: options.platform,
@@ -126,6 +163,9 @@ export function buildMusicLinkResolverUrl(options: {
   }
   if (options.mbid?.trim()) {
     params.set("mbid", options.mbid.trim());
+  }
+  if (options.kind === "album" && options.albumMbid?.trim()) {
+    params.set("albumMbid", options.albumMbid.trim());
   }
   return `/api/music-link?${params.toString()}`;
 }
@@ -158,25 +198,32 @@ export function getArtistExternalLinks(
   };
 }
 
-export function getAlbumExternalLinks(artistName: string, albumTitle: string): AlbumExternalLinks {
+export function getAlbumExternalLinks(
+  artistName: string,
+  albumTitle: string,
+  options: { albumMbid?: string | null | undefined } = {},
+): AlbumExternalLinks {
   return {
     appleMusic: buildMusicLinkResolverUrl({
       platform: "apple",
       kind: "album",
       artistName,
       albumTitle,
+      albumMbid: options.albumMbid,
     }),
     spotify: buildMusicLinkResolverUrl({
       platform: "spotify",
       kind: "album",
       artistName,
       albumTitle,
+      albumMbid: options.albumMbid,
     }),
     qobuz: buildMusicLinkResolverUrl({
       platform: "qobuz",
       kind: "album",
       artistName,
       albumTitle,
+      albumMbid: options.albumMbid,
     }),
     youtube: buildYouTubeAlbumUrl(artistName, albumTitle),
   };

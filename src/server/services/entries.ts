@@ -871,6 +871,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
 
   const toPartitionedAlbumDTO = (album: {
     id: string;
+    mbid?: string | null;
     title: string;
     releaseYear: number | null;
     releaseType: "ALBUM" | "EP" | "LIVE" | "OTHER";
@@ -879,6 +880,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     artistCredit?: string | null;
   }) => ({
     id: album.id,
+    mbid: album.mbid ?? null,
     title: album.title,
     releaseYear: album.releaseYear,
     releaseType: album.releaseType,

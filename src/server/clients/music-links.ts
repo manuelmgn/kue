@@ -10,13 +10,18 @@ import {
   isAllowedMusicRedirectUrl,
   type ResolvableMusicPlatform,
   toGeoAppleMusicUrl,
+  toOpenQobuzUrl,
 } from "@/domain/external-links";
 import { MUSICBRAINZ_USER_AGENT } from "@/server/clients/musicbrainz";
 
 const ITUNES_SEARCH_URL = "https://itunes.apple.com/search";
-const ODESLI_LINKS_URL = "https://api.song.link/v1-alpha.1/links";
-const MUSICBRAINZ_ARTIST_URL = "https://musicbrainz.org/ws/2/artist";
-const DEFAULT_TIMEOUT_MS = 3_500;
+const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
+const WIKIDATA_API_URL = "https://www.wikidata.org/w/api.php";
+const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
+const SPOTIFY_SEARCH_URL = "https://api.spotify.com/v1/search";
+const QOBUZ_BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const DEFAULT_TIMEOUT_MS = 4_000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 2_000;
 
@@ -43,25 +48,104 @@ const itunesAlbumLookupSchema = z.object({
     .default([]),
 });
 
-const odesliResponseSchema = z.object({
-  linksByPlatform: z
-    .record(
-      z.string(),
-      z.object({
-        url: z.string().optional(),
-      }),
-    )
-    .optional(),
-});
-
 const mbUrlRelationsSchema = z.object({
   relations: z
     .array(
       z.object({
+        type: z.string().optional(),
         url: z.object({ resource: z.string() }).optional(),
       }),
     )
     .default([]),
+});
+
+const mbReleaseListSchema = z.object({
+  releases: z
+    .array(
+      z.object({
+        relations: z
+          .array(
+            z.object({
+              url: z.object({ resource: z.string() }).optional(),
+            }),
+          )
+          .default([]),
+      }),
+    )
+    .default([]),
+});
+
+const wikidataSearchSchema = z.object({
+  search: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string().optional(),
+      }),
+    )
+    .default([]),
+});
+
+const wikidataEntitiesSchema = z.object({
+  entities: z
+    .record(
+      z.string(),
+      z.object({
+        labels: z.record(z.string(), z.object({ value: z.string() })).optional(),
+        claims: z
+          .record(
+            z.string(),
+            z.array(
+              z.object({
+                mainsnak: z
+                  .object({
+                    datavalue: z
+                      .object({
+                        value: z.unknown(),
+                      })
+                      .optional(),
+                  })
+                  .optional(),
+              }),
+            ),
+          )
+          .optional(),
+      }),
+    )
+    .default({}),
+});
+
+const spotifyTokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().positive(),
+});
+
+const spotifySearchSchema = z.object({
+  artists: z
+    .object({
+      items: z
+        .array(
+          z.object({
+            name: z.string(),
+            external_urls: z.object({ spotify: z.string().optional() }).optional(),
+          }),
+        )
+        .default([]),
+    })
+    .optional(),
+  albums: z
+    .object({
+      items: z
+        .array(
+          z.object({
+            name: z.string(),
+            artists: z.array(z.object({ name: z.string() })).default([]),
+            external_urls: z.object({ spotify: z.string().optional() }).optional(),
+          }),
+        )
+        .default([]),
+    })
+    .optional(),
 });
 
 interface CacheEntry {
@@ -70,9 +154,11 @@ interface CacheEntry {
 }
 
 const resolvedCache = new Map<string, CacheEntry>();
+let cachedSpotifyToken: { token: string; expiresAt: number } | null = null;
 
 export function clearMusicLinkCache(): void {
   resolvedCache.clear();
+  cachedSpotifyToken = null;
 }
 
 function getCached(key: string): string | null {
@@ -95,19 +181,68 @@ function setCached(key: string, url: string): void {
   resolvedCache.set(key, { url, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
-async function fetchJson(url: string, timeoutMs: number): Promise<unknown> {
+function slugTokens(value: string): string[] {
+  return normalizeArtistName(value)
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token.length > 0);
+}
+
+function readWikidataStringClaim(
+  claims:
+    | Record<
+        string,
+        Array<{ mainsnak?: { datavalue?: { value?: unknown } | undefined } | undefined }>
+      >
+    | undefined,
+  prop: string,
+): string | null {
+  const val = claims?.[prop]?.[0]?.mainsnak?.datavalue?.value;
+  return typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+}
+
+async function fetchJson(
+  url: string,
+  timeoutMs: number,
+  headers: Record<string, string> = {},
+): Promise<unknown> {
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
         "User-Agent": MUSICBRAINZ_USER_AGENT,
         Accept: "application/json",
+        ...headers,
       },
     });
     if (!response.ok) {
       return null;
     }
     return (await response.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchText(
+  url: string,
+  timeoutMs: number,
+  headers: Record<string, string> = {},
+): Promise<string | null> {
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        "User-Agent": QOBUZ_BROWSER_UA,
+        Accept: "text/html,application/xhtml+xml",
+        ...headers,
+      },
+    });
+    if (!response.ok) {
+      return null;
+    }
+    return await response.text();
   } catch {
     return null;
   }
@@ -188,54 +323,308 @@ async function lookupAppleMusicAlbumUrl(
   return exact?.collectionViewUrl ? toGeoAppleMusicUrl(exact.collectionViewUrl) : null;
 }
 
-async function lookupMusicBrainzStreamingUrl(
+function normalizePlatformUrl(platform: ResolvableMusicPlatform, resource: string): string | null {
+  if (platform === "apple") {
+    return toGeoAppleMusicUrl(resource);
+  }
+  if (platform === "qobuz") {
+    return (
+      toOpenQobuzUrl(resource) ?? (isAllowedMusicRedirectUrl("qobuz", resource) ? resource : null)
+    );
+  }
+  return isAllowedMusicRedirectUrl(platform, resource) ? resource : null;
+}
+
+async function lookupMusicBrainzArtistStreamingUrl(
   mbid: string,
   platform: ResolvableMusicPlatform,
   timeoutMs: number,
-): Promise<string | null> {
+): Promise<{ url: string | null; wikidataId: string | null }> {
   const cleanMbid = mbid.trim();
-  if (!cleanMbid) return null;
+  if (!cleanMbid) return { url: null, wikidataId: null };
 
   const params = new URLSearchParams({ inc: "url-rels", fmt: "json" });
   const json = await fetchJson(
-    `${MUSICBRAINZ_ARTIST_URL}/${encodeURIComponent(cleanMbid)}?${params.toString()}`,
+    `${MUSICBRAINZ_BASE_URL}/artist/${encodeURIComponent(cleanMbid)}?${params.toString()}`,
     timeoutMs,
   );
   const parsed = mbUrlRelationsSchema.safeParse(json);
-  if (!parsed.success) return null;
+  if (!parsed.success) return { url: null, wikidataId: null };
 
+  let wikidataId: string | null = null;
   for (const rel of parsed.data.relations) {
     const resource = rel.url?.resource?.trim();
     if (!resource) continue;
 
-    if (platform === "apple") {
-      const geo = toGeoAppleMusicUrl(resource);
-      if (geo) return geo;
-    } else if (isAllowedMusicRedirectUrl(platform, resource)) {
-      return resource;
+    if (!wikidataId) {
+      const wdMatch = resource.match(/wikidata\.org\/(?:wiki|entity)\/(Q\d+)/i);
+      if (wdMatch?.[1]) {
+        wikidataId = wdMatch[1];
+      }
+    }
+
+    const normalized = normalizePlatformUrl(platform, resource);
+    if (normalized) {
+      return { url: normalized, wikidataId };
+    }
+  }
+  return { url: null, wikidataId };
+}
+
+async function lookupMusicBrainzReleaseGroupStreamingUrl(
+  albumMbid: string,
+  platform: ResolvableMusicPlatform,
+  timeoutMs: number,
+): Promise<string | null> {
+  const cleanMbid = albumMbid.trim();
+  if (!cleanMbid) return null;
+
+  const params = new URLSearchParams({
+    "release-group": cleanMbid,
+    inc: "url-rels",
+    limit: "10",
+    fmt: "json",
+  });
+  const json = await fetchJson(`${MUSICBRAINZ_BASE_URL}/release?${params.toString()}`, timeoutMs);
+  const parsed = mbReleaseListSchema.safeParse(json);
+  if (!parsed.success) return null;
+
+  for (const release of parsed.data.releases) {
+    for (const rel of release.relations) {
+      const resource = rel.url?.resource?.trim();
+      if (!resource) continue;
+      const normalized = normalizePlatformUrl(platform, resource);
+      if (normalized) {
+        return normalized;
+      }
     }
   }
   return null;
 }
 
-async function lookupOdesliPlatformUrl(
-  seedUrl: string,
-  platform: "spotify" | "qobuz",
+async function lookupWikidataSpotifyArtistByQid(
+  qid: string,
   timeoutMs: number,
 ): Promise<string | null> {
   const params = new URLSearchParams({
-    url: seedUrl,
-    userCountry: "ES",
+    action: "wbgetentities",
+    ids: qid,
+    props: "claims",
+    format: "json",
   });
-  const json = await fetchJson(`${ODESLI_LINKS_URL}?${params.toString()}`, timeoutMs);
-  const parsed = odesliResponseSchema.safeParse(json);
+  const json = await fetchJson(`${WIKIDATA_API_URL}?${params.toString()}`, timeoutMs);
+  const parsed = wikidataEntitiesSchema.safeParse(json);
   if (!parsed.success) return null;
 
-  const candidate = parsed.data.linksByPlatform?.[platform]?.url?.trim();
-  if (!candidate || !isAllowedMusicRedirectUrl(platform, candidate)) {
+  const entity = parsed.data.entities[qid] ?? Object.values(parsed.data.entities)[0];
+  const spotifyId = readWikidataStringClaim(entity?.claims, "P1902");
+  if (!spotifyId || !/^[A-Za-z0-9]{10,40}$/.test(spotifyId)) {
     return null;
   }
-  return candidate;
+  return `https://open.spotify.com/artist/${spotifyId}`;
+}
+
+async function lookupWikidataSpotifyArtistByName(
+  artistName: string,
+  mbid: string | null,
+  timeoutMs: number,
+): Promise<string | null> {
+  const searchParams = new URLSearchParams({
+    action: "wbsearchentities",
+    search: artistName,
+    language: "en",
+    limit: "5",
+    format: "json",
+  });
+  const searchJson = await fetchJson(`${WIKIDATA_API_URL}?${searchParams.toString()}`, timeoutMs);
+  const searchParsed = wikidataSearchSchema.safeParse(searchJson);
+  if (!searchParsed.success || searchParsed.data.search.length === 0) {
+    return null;
+  }
+
+  const ids = searchParsed.data.search.map((item) => item.id).join("|");
+  const entParams = new URLSearchParams({
+    action: "wbgetentities",
+    ids,
+    props: "claims|labels",
+    format: "json",
+  });
+  const entJson = await fetchJson(`${WIKIDATA_API_URL}?${entParams.toString()}`, timeoutMs);
+  const entParsed = wikidataEntitiesSchema.safeParse(entJson);
+  if (!entParsed.success) return null;
+
+  const targetNorm = normalizeArtistName(artistName);
+  let nameMatchSpotifyId: string | null = null;
+
+  for (const entity of Object.values(entParsed.data.entities)) {
+    const spotifyId = readWikidataStringClaim(entity.claims, "P1902");
+    if (!spotifyId || !/^[A-Za-z0-9]{10,40}$/.test(spotifyId)) {
+      continue;
+    }
+
+    const entityMbid = readWikidataStringClaim(entity.claims, "P434");
+    if (mbid && entityMbid && entityMbid.toLowerCase() === mbid.toLowerCase()) {
+      return `https://open.spotify.com/artist/${spotifyId}`;
+    }
+
+    const labelEn = entity.labels?.en?.value ?? "";
+    const labelEs = entity.labels?.es?.value ?? "";
+    if (
+      !nameMatchSpotifyId &&
+      (normalizeArtistName(labelEn) === targetNorm || normalizeArtistName(labelEs) === targetNorm)
+    ) {
+      nameMatchSpotifyId = spotifyId;
+    }
+  }
+
+  return nameMatchSpotifyId ? `https://open.spotify.com/artist/${nameMatchSpotifyId}` : null;
+}
+
+async function getSpotifyAppAccessToken(timeoutMs: number): Promise<string | null> {
+  const clientId = process.env.SPOTIFY_CLIENT_ID?.trim();
+  const clientSecret = process.env.SPOTIFY_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) {
+    return null;
+  }
+
+  if (cachedSpotifyToken && cachedSpotifyToken.expiresAt > Date.now() + 30_000) {
+    return cachedSpotifyToken.token;
+  }
+
+  try {
+    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+    const response = await fetch(SPOTIFY_TOKEN_URL, {
+      method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "grant_type=client_credentials",
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const parsed = spotifyTokenSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      return null;
+    }
+    cachedSpotifyToken = {
+      token: parsed.data.access_token,
+      expiresAt: Date.now() + parsed.data.expires_in * 1000,
+    };
+    return parsed.data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+async function lookupSpotifyViaWebApi(
+  kind: "artist" | "album",
+  artistName: string,
+  albumTitle: string,
+  timeoutMs: number,
+): Promise<string | null> {
+  const token = await getSpotifyAppAccessToken(timeoutMs);
+  if (!token) {
+    return null;
+  }
+
+  const query =
+    kind === "album" && albumTitle
+      ? `album:${albumTitle} artist:${artistName}`
+      : `artist:${artistName}`;
+  const params = new URLSearchParams({
+    q: query,
+    type: kind,
+    market: "ES",
+    limit: "5",
+  });
+  const json = await fetchJson(`${SPOTIFY_SEARCH_URL}?${params.toString()}`, timeoutMs, {
+    Authorization: `Bearer ${token}`,
+  });
+  const parsed = spotifySearchSchema.safeParse(json);
+  if (!parsed.success) {
+    return null;
+  }
+
+  const targetArtist = normalizeArtistName(artistName);
+  if (kind === "artist") {
+    const items = parsed.data.artists?.items ?? [];
+    const match =
+      items.find(
+        (item) => normalizeArtistName(item.name) === targetArtist && item.external_urls?.spotify,
+      ) ?? items.find((item) => Boolean(item.external_urls?.spotify));
+    return match?.external_urls?.spotify ?? null;
+  }
+
+  const targetAlbum = normalizeArtistName(albumTitle);
+  const items = parsed.data.albums?.items ?? [];
+  const match =
+    items.find(
+      (item) =>
+        item.external_urls?.spotify &&
+        normalizeArtistName(item.name) === targetAlbum &&
+        item.artists.some((a) => normalizeArtistName(a.name) === targetArtist),
+    ) ??
+    items.find(
+      (item) =>
+        item.external_urls?.spotify &&
+        normalizeArtistName(item.name).includes(targetAlbum) &&
+        item.artists.some((a) => normalizeArtistName(a.name) === targetArtist),
+    ) ??
+    items.find((item) => Boolean(item.external_urls?.spotify));
+
+  return match?.external_urls?.spotify ?? null;
+}
+
+async function lookupQobuzArtistUrl(artistName: string, timeoutMs: number): Promise<string | null> {
+  const html = await fetchText(buildQobuzArtistUrl(artistName), timeoutMs);
+  if (!html) return null;
+
+  const targetSlug = slugTokens(artistName).join("-");
+  const matches = Array.from(
+    html.matchAll(/href="(\/[a-z]{2}-[a-z]{2}\/interpreter\/([^/"?#]+)\/(\d+))"/gi),
+  );
+  if (matches.length === 0) return null;
+
+  const exact = matches.find((m) => (m[2] ?? "").toLowerCase() === targetSlug);
+  const startsWith = matches.find((m) => (m[2] ?? "").toLowerCase().startsWith(targetSlug));
+  const best = exact ?? startsWith ?? matches[0];
+  const id = best?.[3];
+  return id ? `https://open.qobuz.com/artist/${id}` : null;
+}
+
+async function lookupQobuzAlbumUrl(
+  artistName: string,
+  albumTitle: string,
+  timeoutMs: number,
+): Promise<string | null> {
+  const html = await fetchText(buildQobuzAlbumUrl(artistName, albumTitle), timeoutMs);
+  if (!html) return null;
+
+  const albumTokens = slugTokens(albumTitle);
+  const artistTokens = slugTokens(artistName);
+  const matches = Array.from(
+    html.matchAll(/href="(\/[a-z]{2}-[a-z]{2}\/album\/([^/"?#]+)\/([a-z0-9]+))"/gi),
+  );
+  if (matches.length === 0) return null;
+
+  const best =
+    matches.find((m) => {
+      const slug = (m[2] ?? "").toLowerCase();
+      return (
+        albumTokens.every((t) => slug.includes(t)) && artistTokens.every((t) => slug.includes(t))
+      );
+    }) ??
+    matches.find((m) => {
+      const slug = (m[2] ?? "").toLowerCase();
+      return albumTokens.every((t) => slug.includes(t));
+    }) ??
+    matches[0];
+
+  const id = best?.[3];
+  return id ? `https://open.qobuz.com/album/${id}` : null;
 }
 
 export function buildFallbackMusicUrl(options: {
@@ -271,11 +660,13 @@ export async function resolveExternalMusicLink(options: {
   artistName: string;
   albumTitle?: string | null | undefined;
   mbid?: string | null | undefined;
+  albumMbid?: string | null | undefined;
   timeoutMs?: number;
 }): Promise<string> {
   const artistName = options.artistName.trim();
   const albumTitle = options.albumTitle?.trim() || "";
   const mbid = options.mbid?.trim() || "";
+  const albumMbid = options.albumMbid?.trim() || "";
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fallback = buildFallbackMusicUrl({
     platform: options.platform,
@@ -288,7 +679,7 @@ export async function resolveExternalMusicLink(options: {
     return fallback;
   }
 
-  const cacheKey = `${options.platform}|${options.kind}|${normalizeArtistName(artistName)}|${normalizeArtistName(albumTitle)}|${mbid}`;
+  const cacheKey = `${options.platform}|${options.kind}|${normalizeArtistName(artistName)}|${normalizeArtistName(albumTitle)}|${mbid}|${albumMbid}`;
   const cached = getCached(cacheKey);
   if (cached) {
     return cached;
@@ -298,20 +689,50 @@ export async function resolveExternalMusicLink(options: {
 
   if (options.platform === "apple") {
     if (options.kind === "album" && albumTitle) {
-      resolved = await lookupAppleMusicAlbumUrl(artistName, albumTitle, timeoutMs);
-    } else {
       resolved =
-        (mbid ? await lookupMusicBrainzStreamingUrl(mbid, "apple", timeoutMs) : null) ??
-        (await lookupAppleMusicArtistUrl(artistName, timeoutMs));
+        (await lookupAppleMusicAlbumUrl(artistName, albumTitle, timeoutMs)) ??
+        (albumMbid
+          ? await lookupMusicBrainzReleaseGroupStreamingUrl(albumMbid, "apple", timeoutMs)
+          : null);
+    } else {
+      const mbResult = mbid
+        ? await lookupMusicBrainzArtistStreamingUrl(mbid, "apple", timeoutMs)
+        : { url: null, wikidataId: null };
+      resolved = mbResult.url ?? (await lookupAppleMusicArtistUrl(artistName, timeoutMs));
     }
-  } else if (options.kind === "artist") {
-    if (mbid) {
-      resolved = await lookupMusicBrainzStreamingUrl(mbid, options.platform, timeoutMs);
+  } else if (options.platform === "qobuz") {
+    if (options.kind === "album" && albumTitle) {
+      resolved =
+        (await lookupQobuzAlbumUrl(artistName, albumTitle, timeoutMs)) ??
+        (albumMbid
+          ? await lookupMusicBrainzReleaseGroupStreamingUrl(albumMbid, "qobuz", timeoutMs)
+          : null);
+    } else {
+      const mbResult = mbid
+        ? await lookupMusicBrainzArtistStreamingUrl(mbid, "qobuz", timeoutMs)
+        : { url: null, wikidataId: null };
+      resolved = mbResult.url ?? (await lookupQobuzArtistUrl(artistName, timeoutMs));
     }
-  } else if (options.kind === "album" && albumTitle) {
-    const appleSeed = await lookupAppleMusicAlbumUrl(artistName, albumTitle, timeoutMs);
-    if (appleSeed) {
-      resolved = await lookupOdesliPlatformUrl(appleSeed, options.platform, timeoutMs);
+  } else if (options.platform === "spotify") {
+    if (options.kind === "album" && albumTitle) {
+      resolved =
+        (await lookupSpotifyViaWebApi("album", artistName, albumTitle, timeoutMs)) ??
+        (albumMbid
+          ? await lookupMusicBrainzReleaseGroupStreamingUrl(albumMbid, "spotify", timeoutMs)
+          : null);
+    } else {
+      resolved = await lookupSpotifyViaWebApi("artist", artistName, "", timeoutMs);
+      if (!resolved) {
+        const mbResult = mbid
+          ? await lookupMusicBrainzArtistStreamingUrl(mbid, "spotify", timeoutMs)
+          : { url: null, wikidataId: null };
+        resolved =
+          mbResult.url ??
+          (mbResult.wikidataId
+            ? await lookupWikidataSpotifyArtistByQid(mbResult.wikidataId, timeoutMs)
+            : null) ??
+          (await lookupWikidataSpotifyArtistByName(artistName, mbid || null, timeoutMs));
+      }
     }
   }
 

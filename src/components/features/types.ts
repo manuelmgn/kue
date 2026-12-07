@@ -148,6 +148,7 @@ export interface LineupEntryDTO {
 
 export interface AlbumDTO {
   id: string;
+  mbid?: string | null;
   title: string;
   releaseYear: number | null;
   releaseType: ReleaseType;

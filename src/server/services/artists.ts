@@ -62,6 +62,7 @@ const ARTIST_DETAIL_CACHE_TTL_S = 60;
 
 interface ArtistDetailAlbumRow {
   id: string;
+  mbid: string | null;
   title: string;
   release_year: number | null;
   release_type: ReleaseType;
@@ -103,6 +104,7 @@ export interface ArtistDetailResult {
   syncError: string | null;
   albums: Array<{
     id: string;
+    mbid: string | null;
     title: string;
     releaseYear: number | null;
     releaseType: ReleaseType;
@@ -171,6 +173,7 @@ export async function getArtistDetail(
     db.$queryRaw<ArtistDetailAlbumRow[]>`
       SELECT
         al."id" AS id,
+        al."mbid" AS mbid,
         al."title" AS title,
         al."releaseYear" AS release_year,
         al."releaseType" AS release_type,
@@ -222,6 +225,7 @@ export async function getArtistDetail(
 
   const hydratedAlbums = albumRows.map((album) => ({
     id: album.id,
+    mbid: album.mbid,
     title: album.title,
     releaseYear: album.release_year !== null ? Number(album.release_year) : null,
     releaseType: album.release_type,
