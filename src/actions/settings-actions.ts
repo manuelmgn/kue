@@ -35,8 +35,6 @@ export async function updateMusicServicesAction(
   return runAction(async () => {
     const user = await requireActionUser();
     const services = await updateUserMusicServices(user.id, input);
-    revalidatePath("/", "layout");
-    revalidatePath("/settings");
     return { services };
   }, dict.common.unexpectedError);
 }

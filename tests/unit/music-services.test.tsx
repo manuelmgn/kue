@@ -102,8 +102,22 @@ describe("MusicServicesSettings & ExternalMusicLinks adaptive layouts", () => {
     // Remaining 2 active services are disabled to enforce min 2
     expect(screen.getByRole("button", { name: /Spotify/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Qobuz/i })).toBeDisabled();
-    // Inactive services can still be enabled
-    expect(screen.getByRole("button", { name: /Apple Music/i })).not.toBeDisabled();
+    // Inactive services can still be enabled consecutively without reloading
+    const appleBtn = screen.getByRole("button", { name: /Apple Music/i });
+    expect(appleBtn).not.toBeDisabled();
+
+    mockUpdateMusicServicesAction.mockResolvedValue({
+      ok: true,
+      data: { services: ["appleMusic", "spotify", "qobuz"] },
+    });
+    fireEvent.click(appleBtn);
+
+    await waitFor(() => {
+      expect(mockUpdateMusicServicesAction).toHaveBeenLastCalledWith({
+        services: ["appleMusic", "spotify", "qobuz"],
+      });
+    });
+    expect(await screen.findByText("3/5 ACTIVOS")).toBeInTheDocument();
   });
 
   it("renders balanced adaptive grids for 2, 3, 4, and 5 active services", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { updateMusicServicesAction } from "@/actions/settings-actions";
 import { useMusicServices } from "@/components/features/MusicServicesContext";
 import { StatusBanner } from "@/components/ui/StatusBanner";
@@ -16,9 +16,10 @@ import { useI18n } from "@/i18n/context";
 export function MusicServicesSettings() {
   const { dict } = useI18n();
   const { services, setServices } = useMusicServices();
-  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const committedServicesRef = useRef<MusicServiceId[]>(services);
 
   const handleToggle = async (serviceId: MusicServiceId) => {
     setError(null);
@@ -38,24 +39,28 @@ export function MusicServicesSettings() {
       return;
     }
 
-    const previous = services;
+    const seq = ++requestSeqRef.current;
     setServices(nextServices);
-    setSaving(true);
 
     try {
       const res = await updateMusicServicesAction({ services: nextServices });
+      if (seq !== requestSeqRef.current) {
+        return;
+      }
       if (!res.ok) {
-        setServices(previous);
+        setServices(committedServicesRef.current);
         setError(res.error);
         return;
       }
+      committedServicesRef.current = res.data.services;
       setServices(res.data.services);
       setNotice(dict.settings.musicServicesSaved);
     } catch {
-      setServices(previous);
+      if (seq !== requestSeqRef.current) {
+        return;
+      }
+      setServices(committedServicesRef.current);
       setError(dict.common.unexpectedError);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -87,13 +92,13 @@ export function MusicServicesSettings() {
               key={serviceId}
               type="button"
               aria-pressed={isActive}
-              disabled={saving || lockedMin}
+              disabled={lockedMin}
               onClick={() => void handleToggle(serviceId)}
               className={`flex items-center justify-between gap-3 border p-4 text-left transition-colors ${
                 isActive
                   ? "border-acid bg-acid text-acid-ink"
                   : "border-line bg-surface text-ink hover:border-ink"
-              } ${lockedMin ? "cursor-not-allowed opacity-85" : "cursor-pointer"} disabled:opacity-75`}
+              } ${lockedMin ? "cursor-not-allowed opacity-85" : "cursor-pointer"}`}
             >
               <div>
                 <div className="font-display text-lg font-extrabold leading-tight">

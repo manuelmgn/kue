@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { DEFAULT_MUSIC_SERVICES, type MusicServiceId } from "@/domain/music-services";
 
 interface MusicServicesContextValue {
@@ -17,6 +17,13 @@ interface MusicServicesProviderProps {
 
 export function MusicServicesProvider({ initialServices, children }: MusicServicesProviderProps) {
   const [services, setServices] = useState<MusicServiceId[]>(initialServices);
+  const initialKey = initialServices.join(",");
+
+  useEffect(() => {
+    if (initialKey) {
+      setServices(initialKey.split(",") as MusicServiceId[]);
+    }
+  }, [initialKey]);
 
   return (
     <MusicServicesContext.Provider value={{ services, setServices }}>
