@@ -162,10 +162,11 @@ describe("Web Push domain helpers (Android & iOS)", () => {
     });
 
     expect(reminderPayload.title).toBe("KUE · Caribou");
+    expect(reminderPayload.url).toBe("/festivals/sonar/2026/agenda");
     expect(reminderPayload.body).toContain("23:15");
     expect(reminderPayload.body).toContain("SonarLab");
     expect(reminderPayload.tag).toBe("kue-reminder-entry-9");
-    expect(reminderPayload.actions[0]?.title).toBe("Ver cartaz");
+    expect(reminderPayload.actions[0]?.title).toBe("Ver agenda");
 
     expect(isGroupNotificationType("JOINT_AGENDA_UPDATED")).toBe(true);
     expect(isGroupNotificationType("SET_REMINDER")).toBe(false);

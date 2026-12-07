@@ -1,4 +1,8 @@
-import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
+import {
+  festivalAgendaPath,
+  festivalCartelPath,
+  festivalComparisonPath,
+} from "@/domain/festival-routes";
 import type { NotificationPayload, NotificationType } from "@/domain/schemas";
 import type { Dictionary } from "@/i18n/dictionaries";
 
@@ -65,6 +69,12 @@ export function resolveNotificationTargetUrl(
       { tab: "agenda", agenda: payload.agendaId },
     );
   }
+  if (type === "SET_REMINDER" && payload.festivalBrandSlug && payload.festivalYear) {
+    return festivalAgendaPath({
+      brandSlug: payload.festivalBrandSlug,
+      year: payload.festivalYear,
+    });
+  }
   if (payload.festivalBrandSlug && payload.festivalYear) {
     return festivalCartelPath({
       brandSlug: payload.festivalBrandSlug,
@@ -103,7 +113,7 @@ function buildNotificationActions(
     openTitle = dict.push.actionOpenProfile;
   } else if (type === "FESTIVAL_COMPARISON_UPDATED") {
     openTitle = dict.push.actionOpenComparison;
-  } else if (type === "JOINT_AGENDA_UPDATED") {
+  } else if (type === "JOINT_AGENDA_UPDATED" || type === "SET_REMINDER") {
     openTitle = dict.push.actionOpenAgenda;
   }
   return [

@@ -789,7 +789,7 @@ export async function createFestivalComparison(
     },
   });
 
-  void notifyGroupMembers({
+  await notifyGroupMembers({
     db,
     type: "FESTIVAL_COMPARISON_UPDATED",
     editionId: edition.id,
@@ -1016,7 +1016,7 @@ export async function updateFestivalComparison(
   if (nextFriends !== null) {
     const previousIds = new Set(existing.members.map((member) => member.userId));
     const addedIds = nextFriends.map((friend) => friend.id).filter((id) => !previousIds.has(id));
-    void notifyGroupMembers({
+    await notifyGroupMembers({
       db,
       type: "FESTIVAL_COMPARISON_UPDATED",
       editionId: existing.editionId,
@@ -1026,7 +1026,7 @@ export async function updateFestivalComparison(
       payload: {
         ...groupEditionPayload(existing.edition),
         comparisonId: existing.id,
-        comparisonName: existing.name,
+        comparisonName: input.name?.trim() || existing.name,
       },
     }).catch((error) => {
       console.error("[KUE] Comparison notification failed:", error);
@@ -1187,7 +1187,7 @@ export async function createJointAgenda(
     select: { id: true },
   });
 
-  void notifyGroupMembers({
+  await notifyGroupMembers({
     db,
     type: "JOINT_AGENDA_UPDATED",
     editionId: edition.id,
@@ -1431,7 +1431,7 @@ export async function updateJointAgenda(
   if (nextFriends !== null) {
     const previousIds = new Set(existing.members.map((member) => member.userId));
     const addedIds = nextFriends.map((friend) => friend.id).filter((id) => !previousIds.has(id));
-    void notifyGroupMembers({
+    await notifyGroupMembers({
       db,
       type: "JOINT_AGENDA_UPDATED",
       editionId: existing.editionId,
@@ -1441,7 +1441,7 @@ export async function updateJointAgenda(
       payload: {
         ...groupEditionPayload(existing.edition),
         agendaId: existing.id,
-        agendaName: existing.name,
+        agendaName: input.name?.trim() || existing.name,
       },
     }).catch((error) => {
       console.error("[KUE] Joint agenda notification failed:", error);
@@ -1543,7 +1543,7 @@ export async function setJointAgendaEntry(
     });
   });
 
-  void notifyGroupMembers({
+  await notifyGroupMembers({
     db,
     type: "JOINT_AGENDA_UPDATED",
     editionId: agenda.editionId,
@@ -1659,7 +1659,7 @@ export async function regenerateJointAgenda(
     });
   });
 
-  void notifyGroupMembers({
+  await notifyGroupMembers({
     db,
     type: "JOINT_AGENDA_UPDATED",
     editionId: row.editionId,

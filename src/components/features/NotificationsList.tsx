@@ -14,7 +14,11 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatShortDateTime } from "@/domain/date-format";
-import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
+import {
+  festivalAgendaPath,
+  festivalCartelPath,
+  festivalComparisonPath,
+} from "@/domain/festival-routes";
 import {
   isIosDevice,
   isStandalonePwa,
@@ -267,6 +271,12 @@ export function NotificationsList({
           { brandSlug: p.festivalBrandSlug, year: p.festivalYear },
           { tab: "agenda", agenda: p.agendaId },
         ),
+        label: dict.notifications.openAgendaAction,
+      };
+    }
+    if (item.type === "SET_REMINDER" && p.festivalBrandSlug && p.festivalYear) {
+      return {
+        href: festivalAgendaPath({ brandSlug: p.festivalBrandSlug, year: p.festivalYear }),
         label: dict.notifications.openAgendaAction,
       };
     }

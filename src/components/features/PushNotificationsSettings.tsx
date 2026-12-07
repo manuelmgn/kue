@@ -97,14 +97,18 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
           const keyMatches =
             !expectedKey || keysEqual(existingSub.options?.applicationServerKey, expectedKey);
 
-          if (!keyMatches || initialStatus.devices.length === 0) {
+          const deviceHash = await hashPushEndpoint(existingSub.endpoint);
+          if (cancelled) return;
+          const isRegisteredOnServer = initialStatus.devices.some(
+            (device) => device.endpointHash === deviceHash,
+          );
+
+          if (!keyMatches || !isRegisteredOnServer) {
             // Browser has a stale subscription or server no longer has it (e.g. deleted remotely)
             setCurrentEndpoint(null);
             setCurrentDeviceHash(null);
             setUiState("inactive");
           } else {
-            const deviceHash = await hashPushEndpoint(existingSub.endpoint);
-            if (cancelled) return;
             setCurrentEndpoint(existingSub.endpoint);
             setCurrentDeviceHash(deviceHash);
             setUiState("active");
@@ -125,7 +129,7 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
     return () => {
       cancelled = true;
     };
-  }, [initialStatus.devices.length, initialStatus.vapidPublicKey]);
+  }, [initialStatus.devices, initialStatus.vapidPublicKey]);
 
   const refreshServerStatus = async () => {
     try {

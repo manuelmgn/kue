@@ -35,6 +35,15 @@ describe("Concert set reminders", () => {
 
     expect(entryDayMatchesContext("Viernes", context)).toBe(false);
     expect(entryDayMatchesContext("Domingo 12", context)).toBe(false);
+    expect(entryDayMatchesContext("11 junio", context)).toBe(false);
+    expect(entryDayMatchesContext("11/06", context)).toBe(false);
+    expect(entryDayMatchesContext("11/07", context)).toBe(true);
+    expect(entryDayMatchesContext("Día 2", context, new Date("2026-07-10T00:00:00.000Z"))).toBe(
+      true,
+    );
+    expect(entryDayMatchesContext("Día 1", context, new Date("2026-07-10T00:00:00.000Z"))).toBe(
+      false,
+    );
     expect(entryDayMatchesContext(null, context)).toBe(false);
     expect(entryDayMatchesContext("", context)).toBe(false);
   });
@@ -54,6 +63,10 @@ describe("Concert set reminders", () => {
     expect(minutesUntilSetTime("22:54", context.minutes)).toBe(14);
     expect(minutesUntilSetTime("23:11", context.minutes)).toBe(31);
     expect(minutesUntilSetTime("22:30", context.minutes)).toBeNull();
+    // Midnight rollover: 23:45 local -> 00:05 set is 20 minutes away
+    expect(minutesUntilSetTime("00:05", 23 * 60 + 45)).toBe(20);
+    expect(minutesUntilSetTime("00:15", 23 * 60 + 45)).toBe(30);
+    expect(minutesUntilSetTime("00:30", 23 * 60 + 45)).toBeNull();
     expect(minutesUntilSetTime(null, context.minutes)).toBeNull();
   });
 });

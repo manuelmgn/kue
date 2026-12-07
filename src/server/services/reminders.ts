@@ -9,6 +9,7 @@ const REMINDER_MAX_LEAD_MINUTES = 30;
 export interface LocalDateContext {
   isoDate: string;
   year: number;
+  month: number;
   dayOfMonth: number;
   minutes: number;
   weekdayNames: string[];
@@ -86,12 +87,31 @@ export function getLocalDateContext(
       dayOfMonth,
     ).padStart(2, "0")}`,
     year,
+    month,
     dayOfMonth,
     minutes: hour * 60 + minute,
     weekdayNames: collectLocaleNames(now, timeZone, WEEKDAY_LOCALES, "weekday"),
     monthNames: collectLocaleNames(now, timeZone, MONTH_LOCALES, "month"),
   };
 }
+
+const ALL_KNOWN_MONTH_NAMES = (() => {
+  const names = new Set<string>();
+  for (let m = 0; m < 12; m += 1) {
+    const sample = new Date(Date.UTC(2026, m, 15, 12, 0, 0));
+    for (const locale of MONTH_LOCALES) {
+      for (const variant of ["long", "short"] as const) {
+        const name = normalizeDayLabel(
+          new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: variant }).format(sample),
+        );
+        if (name.length >= 3) {
+          names.add(name);
+        }
+      }
+    }
+  }
+  return Array.from(names);
+})();
 
 export function parseSetTimeMinutes(setTime: string | null | undefined): number | null {
   if (!setTime) {
@@ -118,12 +138,21 @@ export function minutesUntilSetTime(
     return null;
   }
   const diff = target - nowMinutes;
-  return diff > 0 ? diff : null;
+  if (diff > 0) {
+    return diff;
+  }
+  // Support late-night festival sets crossing midnight (e.g. 23:45 -> 00:05).
+  const midnightDiff = target + 1440 - nowMinutes;
+  if (midnightDiff > 0 && midnightDiff <= REMINDER_MAX_LEAD_MINUTES) {
+    return midnightDiff;
+  }
+  return null;
 }
 
 export function entryDayMatchesContext(
   day: string | null | undefined,
   context: LocalDateContext,
+  editionStartDate?: Date | null,
 ): boolean {
   if (!day) {
     return false;
@@ -133,18 +162,53 @@ export function entryDayMatchesContext(
     return false;
   }
 
+  // Handle "Día N" / "Day N" / "Xornada N" relative to festival startDate so "Día 2"
+  // is not mistakenly matched against the 2nd day of the calendar month.
+  const festivalDayIndexMatch = normalized.match(/^(?:dia|day|xornada)\s+(\d{1,2})$/);
+  if (festivalDayIndexMatch) {
+    if (!editionStartDate) {
+      return false;
+    }
+    const startIso = editionStartDate.toISOString().slice(0, 10);
+    const startMs = Date.parse(`${startIso}T00:00:00.000Z`);
+    const todayMs = Date.parse(`${context.isoDate}T00:00:00.000Z`);
+    const dayOffset = Math.round((todayMs - startMs) / 86_400_000) + 1;
+    return Number(festivalDayIndexMatch[1]) === dayOffset;
+  }
+
+  // Handle explicit numeric dates like "12/06" or "12-6" (DMY).
+  const slashDateMatch = day.trim().match(/\b(\d{1,2})\s*[/-]\s*(\d{1,2})\b/);
+  if (slashDateMatch) {
+    return (
+      Number(slashDateMatch[1]) === context.dayOfMonth &&
+      Number(slashDateMatch[2]) === context.month
+    );
+  }
+
   if (context.weekdayNames.some((name) => normalized.includes(name))) {
     return true;
   }
 
   const numbers = normalized.match(/\b\d{1,2}\b/g);
   const matchesDayNumber = numbers?.some((value) => Number(value) === context.dayOfMonth) ?? false;
-  const mentionsMonth = context.monthNames.some((name) => normalized.includes(name));
-
-  if (mentionsMonth) {
-    return matchesDayNumber;
+  if (!matchesDayNumber) {
+    return false;
   }
-  return matchesDayNumber;
+
+  const mentionsCurrentMonth = context.monthNames.some((name) => normalized.includes(name));
+  if (mentionsCurrentMonth) {
+    return true;
+  }
+
+  // Reject labels that explicitly name a different month (e.g. "12 julio" during June).
+  const mentionsOtherMonth = ALL_KNOWN_MONTH_NAMES.some(
+    (name) => !context.monthNames.includes(name) && normalized.includes(name),
+  );
+  if (mentionsOtherMonth) {
+    return false;
+  }
+
+  return true;
 }
 
 interface ReminderEntryCandidate {
@@ -185,7 +249,12 @@ export async function runSetReminders(
       id: true,
       year: true,
       slug: true,
+      startDate: true,
       festival: { select: { name: true, slug: true } },
+      followers: {
+        where: { user: { isActive: true, pushSetReminders: true } },
+        select: { userId: true },
+      },
       entries: {
         where: { setTime: { not: null } },
         select: { id: true, billingName: true, day: true, setTime: true, stage: true },
@@ -193,10 +262,12 @@ export async function runSetReminders(
     },
   });
 
+  const followerSetByEdition = new Map<string, Set<string>>();
   const candidates: ReminderEntryCandidate[] = [];
   for (const edition of editions) {
+    followerSetByEdition.set(edition.id, new Set(edition.followers.map((f) => f.userId)));
     for (const entry of edition.entries) {
-      if (!entry.setTime || !entryDayMatchesContext(entry.day, context)) {
+      if (!entry.setTime || !entryDayMatchesContext(entry.day, context, edition.startDate)) {
         continue;
       }
       const minutes = minutesUntilSetTime(entry.setTime, context.minutes);
@@ -273,9 +344,14 @@ export async function runSetReminders(
 
   for (const state of mustSeeStates) {
     const entry = entryById.get(state.entryId);
-    if (entry) {
-      pending.set(`${state.userId}:${entry.id}`, { userId: state.userId, entry });
+    if (!entry) {
+      continue;
     }
+    const followers = followerSetByEdition.get(entry.editionId);
+    if (!followers?.has(state.userId)) {
+      continue;
+    }
+    pending.set(`${state.userId}:${entry.id}`, { userId: state.userId, entry });
   }
   for (const item of agendaItems) {
     const entry = entryById.get(item.entryId);
@@ -316,7 +392,6 @@ export async function runSetReminders(
     }
   }
 
-  let notified = 0;
   let skipped = 0;
   const tasks: Promise<void>[] = [];
   for (const [key, reminder] of pending) {
@@ -347,10 +422,10 @@ export async function runSetReminders(
         db,
       ),
     );
-    notified += 1;
   }
 
-  await Promise.allSettled(tasks);
+  const settled = await Promise.allSettled(tasks);
+  const notified = settled.filter((result) => result.status === "fulfilled").length;
 
   return {
     checkedEditions: editions.length,
