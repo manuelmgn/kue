@@ -360,6 +360,8 @@ export const ptPT: Dictionary = {
     timeRowAria: (row: number) => `Hora linha ${row}`,
     importing: "A importar...",
     importEntries: (count: number) => `Importar ${count} entradas`,
+    sharedPrefillNotice:
+      "Conteúdo recebido de outra app. Revê o texto e prime «Analisar texto» para o importar.",
   },
   places: {
     placeholder: "Pesquisar cidade (ex. Haia)",
@@ -1057,5 +1059,14 @@ export const ptPT: Dictionary = {
     refreshingAction: "A atualizar…",
     pullToRefreshHint: "Desliza para atualizar",
     pullToRefreshRelease: "Solta para atualizar",
+  },
+  share: {
+    action: "Partilhar",
+    copied: "Ligação copiada",
+    error: "Não foi possível partilhar",
+    profileText: (username: string) => `Vê o perfil de @${username} na KUE.`,
+    festivalText: (name: string, year: number) => `Vê o cartaz de ${name} ${year} na KUE.`,
+    agendaText: (name: string, year: number) => `Vê a agenda de ${name} ${year} na KUE.`,
+    invitationText: "Junta-te à KUE com este convite.",
   },
 };

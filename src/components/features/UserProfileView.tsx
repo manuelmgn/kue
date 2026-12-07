@@ -14,6 +14,7 @@ import type { FriendListItemDTO, UserProfileViewDTO } from "@/components/feature
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { prepareAvatarUploadFile } from "@/domain/avatar-client";
 import { festivalHomePath } from "@/domain/festival-routes";
@@ -306,6 +307,11 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
 
           {/* Action Bar */}
           <div className="flex flex-wrap items-center gap-2">
+            <ShareButton
+              url={`/u/${encodeURIComponent(profile.user.username)}`}
+              title={`@${profile.user.username} · KUE`}
+              text={dict.share.profileText(profile.user.username)}
+            />
             {isSelf ? (
               <>
                 <HairlineButton

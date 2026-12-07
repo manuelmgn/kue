@@ -13,6 +13,7 @@ import type { FestivalSummary, LineupEntryDTO } from "@/components/features/type
 import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { adminEditionEditPath, festivalCartelPath } from "@/domain/festival-routes";
 import { matchesEntryFilters } from "@/domain/rating";
@@ -330,16 +331,23 @@ export function LineupWorkspace({
         location={festival.location}
         activeTab="cartel"
         rightSlot={
-          !inMyFestivals ? (
-            <HairlineButton
-              variant="acid"
-              size="sm"
-              disabled={addingToMine}
-              onClick={() => void handleAddCurrentEdition()}
-            >
-              {dict.catalog.addEditionAction}
-            </HairlineButton>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            <ShareButton
+              url={festivalCartelPath(festival)}
+              title={`${festival.name} ${festival.year} · KUE`}
+              text={dict.share.festivalText(festival.name, festival.year)}
+            />
+            {!inMyFestivals ? (
+              <HairlineButton
+                variant="acid"
+                size="sm"
+                disabled={addingToMine}
+                onClick={() => void handleAddCurrentEdition()}
+              >
+                {dict.catalog.addEditionAction}
+              </HairlineButton>
+            ) : null}
+          </div>
         }
       />
 

@@ -340,6 +340,7 @@ export interface Dictionary {
     timeRowAria: (row: number) => string;
     importing: string;
     importEntries: (count: number) => string;
+    sharedPrefillNotice: string;
   };
   places: {
     placeholder: string;
@@ -966,6 +967,15 @@ export interface Dictionary {
     refreshingAction: string;
     pullToRefreshHint: string;
     pullToRefreshRelease: string;
+  };
+  share: {
+    action: string;
+    copied: string;
+    error: string;
+    profileText: (username: string) => string;
+    festivalText: (name: string, year: number) => string;
+    agendaText: (name: string, year: number) => string;
+    invitationText: string;
   };
 }
 

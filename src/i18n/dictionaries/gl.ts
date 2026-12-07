@@ -358,6 +358,8 @@ export const gl: Dictionary = {
     timeRowAria: (row: number) => `Hora fila ${row}`,
     importing: "Importando...",
     importEntries: (count: number) => `Importar ${count} entradas`,
+    sharedPrefillNotice:
+      "Contido recibido desde outra app. Revisa o texto e preme «Analizar texto» para importalo.",
   },
   places: {
     placeholder: "Buscar cidade (ex. A Haia)",
@@ -1056,5 +1058,14 @@ export const gl: Dictionary = {
     refreshingAction: "Actualizando…",
     pullToRefreshHint: "Desliza para actualizar",
     pullToRefreshRelease: "Solta para actualizar",
+  },
+  share: {
+    action: "Compartir",
+    copied: "Ligazón copiada",
+    error: "Non se puido compartir",
+    profileText: (username: string) => `Mira o perfil de @${username} en KUE.`,
+    festivalText: (name: string, year: number) => `Mira o cartaz de ${name} ${year} en KUE.`,
+    agendaText: (name: string, year: number) => `Mira a axenda de ${name} ${year} en KUE.`,
+    invitationText: "Únete a KUE con este convite.",
   },
 };

@@ -29,6 +29,7 @@ import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type { AdminArtistListDTO, CatalogFestivalDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { formatDateRange, formatDateTime } from "@/domain/date-format";
 import { adminEditionEditPath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -129,7 +130,6 @@ export function AdminDashboardView({
     INVITATION_DEFAULT_DURATION,
   );
   const [latestCreatedInvite, setLatestCreatedInvite] = useState<InvitationLinkDTO | null>(null);
-  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
   // Reset password inline row
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
@@ -211,25 +211,6 @@ export function AdminDashboardView({
       case "REVOKED":
         return dict.admin.invitationStatusRevoked;
     }
-  };
-
-  const handleCopyInvite = async (invite: InvitationLinkDTO) => {
-    const path = `/register?invite=${encodeURIComponent(invite.token)}`;
-    const fullUrl =
-      typeof window !== "undefined"
-        ? `${window.location.origin}${path}`
-        : buildInviteUrl(invite.token);
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(fullUrl);
-      } catch {
-        // Ignore clipboard errors in restricted environments
-      }
-    }
-    setCopiedInviteId(invite.id);
-    window.setTimeout(() => {
-      setCopiedInviteId((prev) => (prev === invite.id ? null : prev));
-    }, 2000);
   };
 
   const handleCreateInvitation = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1299,15 +1280,13 @@ export function AdminDashboardView({
                   onClick={(event) => event.currentTarget.select()}
                   className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink focus:outline-none"
                 />
-                <HairlineButton
+                <ShareButton
                   size="sm"
                   variant="acid"
-                  onClick={() => void handleCopyInvite(latestCreatedInvite)}
-                >
-                  {copiedInviteId === latestCreatedInvite.id
-                    ? dict.admin.copiedInviteLink
-                    : dict.admin.copyInviteLink}
-                </HairlineButton>
+                  url={buildInviteUrl(latestCreatedInvite.token)}
+                  title={dict.admin.invitationsTitle}
+                  text={dict.share.invitationText}
+                />
               </div>
             ) : null}
           </form>
@@ -1368,11 +1347,12 @@ export function AdminDashboardView({
 
                     {invite.status === "ACTIVE" ? (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <HairlineButton size="sm" onClick={() => void handleCopyInvite(invite)}>
-                          {copiedInviteId === invite.id
-                            ? dict.admin.copiedInviteLink
-                            : dict.admin.copyInviteLink}
-                        </HairlineButton>
+                        <ShareButton
+                          size="sm"
+                          url={buildInviteUrl(invite.token)}
+                          title={dict.admin.invitationsTitle}
+                          text={dict.share.invitationText}
+                        />
                         <HairlineButton
                           size="sm"
                           disabled={busyKey === `revoke-invite-${invite.id}`}

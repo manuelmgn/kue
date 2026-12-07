@@ -360,6 +360,8 @@ export const es: Dictionary = {
     timeRowAria: (row: number) => `Hora fila ${row}`,
     importing: "Importando...",
     importEntries: (count: number) => `Importar ${count} entradas`,
+    sharedPrefillNotice:
+      "Contenido recibido desde otra app. Revisa el texto y pulsa «Analizar texto» para importarlo.",
   },
   places: {
     placeholder: "Buscar ciudad (ej. La Haya)",
@@ -1057,5 +1059,14 @@ export const es: Dictionary = {
     refreshingAction: "Actualizando…",
     pullToRefreshHint: "Desliza para actualizar",
     pullToRefreshRelease: "Suelta para actualizar",
+  },
+  share: {
+    action: "Compartir",
+    copied: "Enlace copiado",
+    error: "No se pudo compartir",
+    profileText: (username: string) => `Mira el perfil de @${username} en KUE.`,
+    festivalText: (name: string, year: number) => `Mira el cartel de ${name} ${year} en KUE.`,
+    agendaText: (name: string, year: number) => `Mira la agenda de ${name} ${year} en KUE.`,
+    invitationText: "Únete a KUE con esta invitación.",
   },
 };

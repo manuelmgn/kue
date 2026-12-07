@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { adminCatalogPath, adminEditionEditPath } from "@/domain/festival-routes";
+import { resolveSharedImport } from "@/domain/shared-import";
 import { requirePageUser } from "@/server/auth/dal";
 import { getEditionBySlug, listUserEditions } from "@/server/services/festivals";
 import { resolveActiveFestival } from "@/server/services/mappers";
@@ -7,7 +8,12 @@ import { resolveActiveFestival } from "@/server/services/mappers";
 export const dynamic = "force-dynamic";
 
 interface LegacyImportPageProps {
-  searchParams: Promise<{ festival?: string }>;
+  searchParams: Promise<{
+    festival?: string;
+    title?: string;
+    text?: string;
+    url?: string;
+  }>;
 }
 
 export default async function LegacyImportRedirectPage({ searchParams }: LegacyImportPageProps) {
@@ -27,5 +33,19 @@ export default async function LegacyImportRedirectPage({ searchParams }: LegacyI
     redirect(adminCatalogPath());
   }
 
-  redirect(adminEditionEditPath({ brandSlug: target.festival.slug, year: target.year }));
+  const editPath = adminEditionEditPath({ brandSlug: target.festival.slug, year: target.year });
+  const shared = resolveSharedImport(params);
+  if (!shared) {
+    redirect(editPath);
+  }
+
+  const query = new URLSearchParams();
+  if (shared.url) {
+    query.set("sharedUrl", shared.url);
+  }
+  if (shared.text) {
+    query.set("sharedText", shared.text);
+  }
+  const qs = query.toString();
+  redirect(qs ? `${editPath}?${qs}` : editPath);
 }

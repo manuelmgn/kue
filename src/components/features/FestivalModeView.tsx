@@ -10,13 +10,18 @@ import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { RatingControl } from "@/components/ui/RatingControl";
+import { ShareButton } from "@/components/ui/ShareButton";
 import {
   isWakeLockSupported,
   readWakeLockPreference,
   useWakeLock,
   writeWakeLockPreference,
 } from "@/components/ui/useWakeLock";
-import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
+import {
+  festivalAgendaPath,
+  festivalCartelPath,
+  festivalComparisonPath,
+} from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
 
 const ArtistDrawer = dynamic(() =>
@@ -274,6 +279,11 @@ export function FestivalModeView({
         activeTab="agenda"
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
+            <ShareButton
+              url={festivalAgendaPath(festival)}
+              title={`${festival.name} ${festival.year} · KUE`}
+              text={dict.share.agendaText(festival.name, festival.year)}
+            />
             {wakeLockSupported ? (
               <button
                 type="button"

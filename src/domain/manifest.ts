@@ -24,6 +24,16 @@ export function buildManifest(): MetadataRoute.Manifest {
     dir: "ltr",
     categories: ["music", "entertainment"],
     prefer_related_applications: false,
+    share_target: {
+      action: "/import",
+      method: "GET",
+      enctype: "application/x-www-form-urlencoded",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+      },
+    },
     icons: [
       {
         src: `/icons/icon-192.png?v=${v}`,
@@ -55,19 +65,25 @@ export function buildManifest(): MetadataRoute.Manifest {
         name: dict.nav.lineup,
         short_name: dict.nav.lineup,
         url: "/lineup",
-        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
+        icons: [
+          { src: `/icons/shortcut-lineup-192.png?v=${v}`, sizes: "192x192", type: "image/png" },
+        ],
       },
       {
         name: dict.nav.festivalMode,
         short_name: dict.nav.festivalMode,
         url: "/festival-mode",
-        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
+        icons: [
+          { src: `/icons/shortcut-agenda-192.png?v=${v}`, sizes: "192x192", type: "image/png" },
+        ],
       },
       {
         name: dict.nav.festivals,
         short_name: dict.nav.festivals,
         url: "/festivals",
-        icons: [{ src: `/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png" }],
+        icons: [
+          { src: `/icons/shortcut-festivals-192.png?v=${v}`, sizes: "192x192", type: "image/png" },
+        ],
       },
     ],
   };

@@ -16,11 +16,13 @@ import { Artwork } from "@/components/ui/Artwork";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { ShareButton } from "@/components/ui/ShareButton";
 import { formatDateRange } from "@/domain/date-format";
 import {
   deriveFestivalExternalLinks,
   festivalAgendaPath,
   festivalCartelPath,
+  festivalHomePath,
 } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
@@ -127,6 +129,11 @@ export function FestivalHomeView({
                 {dict.catalog.addEditionAction}
               </HairlineButton>
             ) : null}
+            <ShareButton
+              url={festivalHomePath(festival)}
+              title={`${festival.name} ${festival.year} · KUE`}
+              text={dict.share.festivalText(festival.name, festival.year)}
+            />
           </div>
         </div>
 

@@ -19,6 +19,9 @@ const STATIC_SHELL_URLS = [
   "/icons/icon-maskable-192.png?v=2",
   "/icons/icon-maskable-512.png?v=2",
   "/icons/badge-96.png?v=2",
+  "/icons/shortcut-lineup-192.png?v=2",
+  "/icons/shortcut-agenda-192.png?v=2",
+  "/icons/shortcut-festivals-192.png?v=2",
 ];
 
 async function trimCache(cache, maxEntries) {
@@ -231,6 +234,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname === "/login" ||
     url.pathname === "/register" ||
+    url.pathname === "/import" ||
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/settings") ||
     url.pathname.startsWith("/social") ||

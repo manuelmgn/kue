@@ -23,12 +23,14 @@ import {
 } from "@/domain/festival-routes";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import type { PlaceCandidate } from "@/domain/schemas";
+import type { SharedImportContent } from "@/domain/shared-import";
 import { useI18n } from "@/i18n/context";
 
 interface AdminEditionEditorViewProps {
   edition: FestivalEditDTO;
   initialEntries: LineupEntryDTO[];
   hasGeminiApiKey: boolean;
+  sharedImport?: SharedImportContent | null;
 }
 
 type EditionTab = "details" | "artists" | "import" | "autosync";
@@ -64,13 +66,22 @@ export function AdminEditionEditorView({
   edition,
   initialEntries,
   hasGeminiApiKey,
+  sharedImport = null,
 }: AdminEditionEditorViewProps) {
   const { dict } = useI18n();
   const router = useRouter();
   const formId = useId();
   const savedNoticeKey = `kue:edition-saved:${edition.id}`;
 
-  const [activeTab, setActiveTab] = useState<EditionTab>("details");
+  const [activeTab, setActiveTab] = useState<EditionTab>(() => {
+    if (sharedImport?.text) {
+      return "import";
+    }
+    if (sharedImport?.url) {
+      return "autosync";
+    }
+    return "details";
+  });
 
   // 1. Edition-specific metadata state (strictly separated from general festival brand data)
   const [year, setYear] = useState(String(edition.year));
@@ -121,7 +132,7 @@ export function AdminEditionEditorView({
   }, [edition.lineupSourceUrl]);
 
   // 3. Import new artists state
-  const [rawText, setRawText] = useState("");
+  const [rawText, setRawText] = useState(sharedImport?.text ?? "");
   const [rows, setRows] = useState<EditableImportRow[]>([]);
   const [showScheduleColumns, setShowScheduleColumns] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -941,6 +952,15 @@ export function AdminEditionEditorView({
               {dict.manage.importDescription}
             </p>
           </div>
+
+          {sharedImport?.text ? (
+            <p
+              role="status"
+              className="border border-acid bg-surface px-3.5 py-2.5 font-mono text-xs text-ink"
+            >
+              {dict.importer.sharedPrefillNotice}
+            </p>
+          ) : null}
 
           <div
             className={

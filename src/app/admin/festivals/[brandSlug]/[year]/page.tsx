@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AdminEditionEditorView } from "@/components/features/AdminEditionEditorView";
 import type { FestivalEditDTO } from "@/components/features/types";
+import { resolveSharedImport } from "@/domain/shared-import";
 import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageAdmin } from "@/server/auth/dal";
@@ -16,19 +17,24 @@ export const maxDuration = 300;
 
 interface AdminEditionEditPageProps {
   params: Promise<{ brandSlug: string; year: string }>;
+  searchParams: Promise<{ sharedText?: string; sharedUrl?: string }>;
 }
 
-export default async function AdminEditionEditPage({ params }: AdminEditionEditPageProps) {
+export default async function AdminEditionEditPage({
+  params,
+  searchParams,
+}: AdminEditionEditPageProps) {
   const { brandSlug, year: yearParam } = await params;
   const year = Number(yearParam);
   if (!Number.isInteger(year) || year < 1950 || year > 2100) {
     notFound();
   }
 
-  const [admin, { locale }, edition] = await Promise.all([
+  const [admin, { locale }, edition, sharedParams] = await Promise.all([
     requirePageAdmin(),
     getServerDictionary(),
     getCachedEditionForEditByBrandAndYear(brandSlug, year),
+    searchParams,
   ]);
 
   if (!edition) {
@@ -70,6 +76,14 @@ export default async function AdminEditionEditPage({ params }: AdminEditionEditP
     existingYears,
   };
 
+  const sharedImport = resolveSharedImport({
+    ...(sharedParams.sharedText ? { text: sharedParams.sharedText } : {}),
+    ...(sharedParams.sharedUrl ? { url: sharedParams.sharedUrl } : {}),
+  });
+  if (sharedImport?.url) {
+    activeEdit.lineupSourceUrl = sharedImport.url;
+  }
+
   const hasGeminiApiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
 
   return (
@@ -78,6 +92,7 @@ export default async function AdminEditionEditPage({ params }: AdminEditionEditP
       edition={activeEdit}
       initialEntries={rawEntries.map(toLineupEntryDTO)}
       hasGeminiApiKey={hasGeminiApiKey}
+      sharedImport={sharedImport}
     />
   );
 }

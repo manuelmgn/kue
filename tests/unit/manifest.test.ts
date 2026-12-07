@@ -31,6 +31,29 @@ describe("PWA manifest (iOS & Android)", () => {
 
     const shortcuts = data.shortcuts ?? [];
     expect(shortcuts.map((s) => s.url)).toEqual(["/lineup", "/festival-mode", "/festivals"]);
+
+    const shortcutIconSources = shortcuts.map((shortcut) => shortcut.icons?.[0]?.src ?? "");
+    expect(shortcutIconSources).toEqual([
+      expect.stringContaining("/icons/shortcut-lineup-192.png"),
+      expect.stringContaining("/icons/shortcut-agenda-192.png"),
+      expect.stringContaining("/icons/shortcut-festivals-192.png"),
+    ]);
+    expect(new Set(shortcutIconSources).size).toBe(3);
+    for (const src of shortcutIconSources) {
+      const relativePath = src.split("?")[0]?.replace(/^\//, "") ?? "";
+      expect(existsSync(path.join(process.cwd(), "public", relativePath))).toBe(true);
+    }
+  });
+
+  it("registers the Android share target against /import", () => {
+    const data = buildManifest();
+
+    expect(data.share_target).toEqual({
+      action: "/import",
+      method: "GET",
+      enctype: "application/x-www-form-urlencoded",
+      params: { title: "title", text: "text", url: "url" },
+    });
   });
 
   it("serves /manifest.webmanifest with the manifest content type", async () => {
