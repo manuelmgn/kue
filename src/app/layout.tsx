@@ -3,10 +3,12 @@ import { Archivo, IBM_Plex_Mono, Instrument_Serif, Syne } from "next/font/google
 import { headers } from "next/headers";
 import { type ReactNode, Suspense } from "react";
 import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppShell";
+import { MusicServicesProvider } from "@/components/features/MusicServicesContext";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
 import { formatCompactDateRange } from "@/domain/date-format";
 import { buildIosSplashLinks } from "@/domain/ios-splash";
 import { ICON_ASSET_VERSION } from "@/domain/manifest";
+import { DEFAULT_MUSIC_SERVICES, type MusicServiceId } from "@/domain/music-services";
 import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from "@/domain/theme";
 import { I18nProvider } from "@/i18n/context";
 import { getServerDictionary } from "@/i18n/server";
@@ -15,6 +17,7 @@ import {
   getCachedShellBadgeCounts,
   getCachedUserEditionsWithCounts,
 } from "@/server/services/cached-queries";
+import { getUserMusicServices } from "@/server/services/music-services";
 import "./globals.css";
 
 const syne = Syne({
@@ -103,18 +106,21 @@ export default async function RootLayout({
   let upcomingFestivals: ShellUpcomingFestival[] = [];
   let unreadNotificationsCount = 0;
   let incomingRequestsCount = 0;
+  let userMusicServices: MusicServiceId[] = [...DEFAULT_MUSIC_SERVICES];
 
   if (currentUser) {
-    const [editions, badges] = await Promise.all([
+    const [editions, badges, savedMusicServices] = await Promise.all([
       getCachedUserEditionsWithCounts(currentUser.id).catch(() => []),
       getCachedShellBadgeCounts(currentUser.id).catch(() => ({
         unreadNotifications: 0,
         incomingRequests: 0,
       })),
+      getUserMusicServices(currentUser.id).catch(() => [...DEFAULT_MUSIC_SERVICES]),
     ]);
 
     unreadNotificationsCount = badges.unreadNotifications;
     incomingRequestsCount = badges.incomingRequests;
+    userMusicServices = savedMusicServices;
 
     const todayIso = new Date().toISOString().slice(0, 10);
     upcomingFestivals = editions
@@ -164,21 +170,26 @@ export default async function RootLayout({
       </head>
       <body>
         <I18nProvider initialLocale={locale}>
-          <ServiceWorkerRegistrar />
-          {currentUser ? (
-            <Suspense fallback={children}>
-              <AppShell
-                currentUser={currentUser}
-                upcomingFestivals={upcomingFestivals}
-                unreadNotificationsCount={unreadNotificationsCount}
-                incomingRequestsCount={incomingRequestsCount}
-              >
-                {children}
-              </AppShell>
-            </Suspense>
-          ) : (
-            children
-          )}
+          <MusicServicesProvider
+            key={currentUser?.id ?? "anon"}
+            initialServices={userMusicServices}
+          >
+            <ServiceWorkerRegistrar />
+            {currentUser ? (
+              <Suspense fallback={children}>
+                <AppShell
+                  currentUser={currentUser}
+                  upcomingFestivals={upcomingFestivals}
+                  unreadNotificationsCount={unreadNotificationsCount}
+                  incomingRequestsCount={incomingRequestsCount}
+                >
+                  {children}
+                </AppShell>
+              </Suspense>
+            ) : (
+              children
+            )}
+          </MusicServicesProvider>
         </I18nProvider>
       </body>
     </html>

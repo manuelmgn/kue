@@ -393,6 +393,12 @@ export interface Dictionary {
     themeLightLabel: string;
     themeLightMeta: string;
     savedNotice: string;
+    musicServicesSectionTitle: string;
+    musicServicesDescription: string;
+    musicServicesCount: (active: number, max: number) => string;
+    musicServicesMinHint: string;
+    musicServicesSaved: string;
+    musicServicesYoutubeLiveNote: string;
   };
   errors: {
     saveRating: string;
@@ -967,6 +973,30 @@ export interface Dictionary {
     refreshingAction: string;
     pullToRefreshHint: string;
     pullToRefreshRelease: string;
+    cacheSectionTitle: string;
+    cacheSectionDescription: string;
+    cacheSwLabel: string;
+    cacheSwChecking: string;
+    cacheSwUnsupported: string;
+    cacheSwActive: string;
+    cacheSwWaiting: string;
+    cacheSwInstalling: string;
+    cacheSwRegistered: string;
+    cacheSwInactive: string;
+    cacheStorageLabel: string;
+    cacheStorageLoading: string;
+    cacheStorageUnsupported: string;
+    cacheStorageUsage: (used: string, quota: string, percent: number) => string;
+    cachePendingLabel: string;
+    cachePendingValue: (count: number) => string;
+    cacheClearAction: string;
+    cacheClearHint: string;
+    cacheClearConfirm: string;
+    cacheClearConfirmAction: string;
+    cacheClearCancelAction: string;
+    cacheClearingAction: string;
+    cacheClearedNotice: string;
+    cacheClearErrorNotice: string;
   };
   share: {
     action: string;

@@ -416,6 +416,13 @@ export const ptPT: Dictionary = {
     themeLightLabel: "Claro",
     themeLightMeta: "Papel quente de alto contraste",
     savedNotice: "Preferência guardada.",
+    musicServicesSectionTitle: "Serviços de música",
+    musicServicesDescription:
+      "Escolhe que plataformas mostrar nas fichas de artistas e álbuns (mínimo 2, máximo 5).",
+    musicServicesCount: (active: number, max: number) => `${active}/${max} ATIVOS`,
+    musicServicesMinHint: "Mantém pelo menos 2 serviços ativos.",
+    musicServicesSaved: "Serviços de música guardados.",
+    musicServicesYoutubeLiveNote: "Apenas concertos e atuações ao vivo",
   },
   errors: {
     saveRating: "Não foi possível guardar a avaliação",
@@ -1059,6 +1066,35 @@ export const ptPT: Dictionary = {
     refreshingAction: "A atualizar…",
     pullToRefreshHint: "Desliza para atualizar",
     pullToRefreshRelease: "Solta para atualizar",
+    cacheSectionTitle: "Cache e diagnóstico",
+    cacheSectionDescription:
+      "Consulta o estado do service worker e o espaço que a KUE ocupa neste dispositivo.",
+    cacheSwLabel: "Service worker",
+    cacheSwChecking: "A verificar…",
+    cacheSwUnsupported: "Não suportado",
+    cacheSwActive: "Ativo",
+    cacheSwWaiting: "Atualização pendente",
+    cacheSwInstalling: "A instalar…",
+    cacheSwRegistered: "Registado (sem controlar a página)",
+    cacheSwInactive: "Não registado",
+    cacheStorageLabel: "Armazenamento",
+    cacheStorageLoading: "A calcular…",
+    cacheStorageUnsupported: "Não disponível",
+    cacheStorageUsage: (used: string, quota: string, percent: number) =>
+      `${used} de ${quota} (${percent} %)`,
+    cachePendingLabel: "Alterações pendentes",
+    cachePendingValue: (count: number) => `${count} por sincronizar`,
+    cacheClearAction: "Limpar cache offline",
+    cacheClearHint:
+      "As páginas e imagens guardadas serão eliminadas; as alterações pendentes mantêm-se.",
+    cacheClearConfirm:
+      "Esvaziar a cache offline? Poderás preparar festivais sem ligação novamente.",
+    cacheClearConfirmAction: "Esvaziar cache",
+    cacheClearCancelAction: "Cancelar",
+    cacheClearingAction: "A esvaziar…",
+    cacheClearedNotice:
+      "Cache offline esvaziada. A sessão e as alterações pendentes permanecem intactas.",
+    cacheClearErrorNotice: "Não foi possível esvaziar a cache. Tenta novamente.",
   },
   share: {
     action: "Partilhar",

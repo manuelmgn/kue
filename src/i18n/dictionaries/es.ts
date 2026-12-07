@@ -416,6 +416,13 @@ export const es: Dictionary = {
     themeLightLabel: "Claro",
     themeLightMeta: "Papel cálido de alto contraste",
     savedNotice: "Preferencia guardada.",
+    musicServicesSectionTitle: "Servicios de música",
+    musicServicesDescription:
+      "Elige qué plataformas mostrar en las fichas de artistas y discos (mínimo 2, máximo 5).",
+    musicServicesCount: (active: number, max: number) => `${active}/${max} ACTIVOS`,
+    musicServicesMinHint: "Mantén al menos 2 servicios activos.",
+    musicServicesSaved: "Servicios de música guardados.",
+    musicServicesYoutubeLiveNote: "Solo conciertos y directos de artistas",
   },
   errors: {
     saveRating: "No se pudo guardar la valoración",
@@ -1059,6 +1066,35 @@ export const es: Dictionary = {
     refreshingAction: "Actualizando…",
     pullToRefreshHint: "Desliza para actualizar",
     pullToRefreshRelease: "Suelta para actualizar",
+    cacheSectionTitle: "Caché y diagnóstico",
+    cacheSectionDescription:
+      "Consulta el estado del service worker y el espacio que KUE ocupa en este dispositivo.",
+    cacheSwLabel: "Service worker",
+    cacheSwChecking: "Comprobando…",
+    cacheSwUnsupported: "No soportado",
+    cacheSwActive: "Activo",
+    cacheSwWaiting: "Actualización pendiente",
+    cacheSwInstalling: "Instalando…",
+    cacheSwRegistered: "Registrado (sin controlar la página)",
+    cacheSwInactive: "Sin registrar",
+    cacheStorageLabel: "Almacenamiento",
+    cacheStorageLoading: "Calculando…",
+    cacheStorageUnsupported: "No disponible",
+    cacheStorageUsage: (used: string, quota: string, percent: number) =>
+      `${used} de ${quota} (${percent} %)`,
+    cachePendingLabel: "Cambios pendientes",
+    cachePendingValue: (count: number) => `${count} por sincronizar`,
+    cacheClearAction: "Limpiar caché offline",
+    cacheClearHint:
+      "Se borrarán las páginas e imágenes guardadas; los cambios pendientes se conservan.",
+    cacheClearConfirm:
+      "¿Vaciar la caché offline? Podrás volver a preparar festivales sin conexión.",
+    cacheClearConfirmAction: "Vaciar caché",
+    cacheClearCancelAction: "Cancelar",
+    cacheClearingAction: "Vaciando…",
+    cacheClearedNotice:
+      "Caché offline vaciada. La sesión y los cambios pendientes siguen intactos.",
+    cacheClearErrorNotice: "No se pudo vaciar la caché. Inténtalo de nuevo.",
   },
   share: {
     action: "Compartir",

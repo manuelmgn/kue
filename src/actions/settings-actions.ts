@@ -2,9 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
+import { type ActionResult, runAction } from "@/actions/result";
+import type { MusicServiceId, UpdateMusicServicesInput } from "@/domain/music-services";
 import { LOCALE_COOKIE_NAME, type Locale, normalizeLocale } from "@/i18n/config";
-import { getCurrentUser } from "@/server/auth/dal";
+import { getServerDictionary } from "@/i18n/server";
+import { getCurrentUser, requireActionUser } from "@/server/auth/dal";
 import { shouldUseSecureCookie } from "@/server/auth/session";
+import { updateUserMusicServices } from "@/server/services/music-services";
 import { updatePushSubscriptionLocale } from "@/server/services/push";
 
 export async function setLocaleAction(rawLocale: string): Promise<{ locale: Locale }> {
@@ -22,4 +26,17 @@ export async function setLocaleAction(rawLocale: string): Promise<{ locale: Loca
   }
   revalidatePath("/", "layout");
   return { locale };
+}
+
+export async function updateMusicServicesAction(
+  input: UpdateMusicServicesInput,
+): Promise<ActionResult<{ services: MusicServiceId[] }>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    const user = await requireActionUser();
+    const services = await updateUserMusicServices(user.id, input);
+    revalidatePath("/", "layout");
+    revalidatePath("/settings");
+    return { services };
+  }, dict.common.unexpectedError);
 }

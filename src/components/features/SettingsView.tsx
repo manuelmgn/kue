@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { changePasswordAction, logoutAction } from "@/actions/auth-actions";
 import { updatePrivacyAction } from "@/actions/social-actions";
+import { MusicServicesSettings } from "@/components/features/MusicServicesSettings";
 import { PushNotificationsSettings } from "@/components/features/PushNotificationsSettings";
+import { PwaDiagnosticsSettings } from "@/components/features/PwaDiagnosticsSettings";
 import { PwaInstallSettings } from "@/components/features/PwaInstallSettings";
 import type {
   AuthUserDTO,
@@ -484,6 +486,9 @@ export function SettingsView({
       {/* PWA Install Section */}
       <PwaInstallSettings />
 
+      {/* PWA cache diagnostics & offline cleanup */}
+      <PwaDiagnosticsSettings />
+
       {/* Privacy Section */}
       <section
         id="privacy"
@@ -685,6 +690,11 @@ export function SettingsView({
             })}
           </div>
         </section>
+      </div>
+
+      {/* Music Services Preference Section */}
+      <div className="border-t border-line pt-7">
+        <MusicServicesSettings />
       </div>
 
       {savedNotice ? <StatusBanner>{dict.settings.savedNotice}</StatusBanner> : null}
