@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AppleMusicShortLabel,
   ExternalMusicLinks,
+  SpotifyShortLabel,
   YouTubeShortLabel,
 } from "@/components/ui/ExternalMusicLinks";
 import { ScoreBadge } from "@/components/ui/ScoreBadge";
@@ -69,6 +70,12 @@ describe("shared UI primitives", () => {
 
   it("renders YouTubeShortLabel with only the inline SVG icon", () => {
     const { container } = render(<YouTubeShortLabel />);
+    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(container.textContent).toBe("");
+  });
+
+  it("renders SpotifyShortLabel with only the inline SVG icon", () => {
+    const { container } = render(<SpotifyShortLabel />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container.textContent).toBe("");
   });
