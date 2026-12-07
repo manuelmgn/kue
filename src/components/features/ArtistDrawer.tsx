@@ -19,7 +19,11 @@ import type { AlbumDTO, EntryDetailDTO, LineupEntryDTO } from "@/components/feat
 import { Artwork } from "@/components/ui/Artwork";
 import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
 import { Drawer } from "@/components/ui/Drawer";
-import { AppleMusicShortLabel, ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import {
+  AppleMusicShortLabel,
+  ExternalMusicLinks,
+  YouTubeShortLabel,
+} from "@/components/ui/ExternalMusicLinks";
 import { TextArea } from "@/components/ui/FormPrimitives";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { RatingControl } from "@/components/ui/RatingControl";
@@ -743,9 +747,9 @@ export function ArtistDrawer({
                     target="_blank"
                     rel="noreferrer"
                     aria-label="YouTube"
-                    className="border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+                    className="inline-flex items-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
                   >
-                    YT ↗
+                    <YouTubeShortLabel />
                   </a>
                   {album.customUrl ? (
                     <a

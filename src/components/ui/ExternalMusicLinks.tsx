@@ -36,6 +36,29 @@ export function AppleMusicShortLabel() {
 }
 
 /**
+ * Compact cross-platform YouTube play-button SVG + "↗" label using an even-odd
+ * cutout so it adapts to light/dark themes and hover states automatically.
+ */
+export function YouTubeShortLabel() {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 17"
+        className="h-[0.95em] w-auto shrink-0 fill-current"
+      >
+        <path
+          fillRule="evenodd"
+          clipRule="evenodd"
+          d="M23.5 2.66a3.02 3.02 0 0 0-2.12-2.14C19.5 0 12 0 12 0S4.5 0 2.62.52A3.02 3.02 0 0 0 .5 2.66 31.6 31.6 0 0 0 0 8.5a31.6 31.6 0 0 0 .5 5.84 3.02 3.02 0 0 0 2.12 2.14C4.5 17 12 17 12 17s7.5 0 9.38-.52a3.02 3.02 0 0 0 2.12-2.14A31.6 31.6 0 0 0 24 8.5a31.6 31.6 0 0 0-.5-5.84ZM9.6 12.14V4.86L15.84 8.5 9.6 12.14Z"
+        />
+      </svg>
+      <span>↗</span>
+    </span>
+  );
+}
+
+/**
  * Three-column hairline bar linking to Apple Music, YouTube, and YouTube Live.
  */
 export function ExternalMusicLinks({
