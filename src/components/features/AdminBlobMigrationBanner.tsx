@@ -49,6 +49,7 @@ const BATCH_LIMIT = 25;
 
 export function AdminBlobMigrationBanner({ initialCounts }: AdminBlobMigrationBannerProps) {
   const [counts, setCounts] = useState<LegacyBlobArtworkCounts>(initialCounts);
+  const [actionableRemaining, setActionableRemaining] = useState<number>(initialCounts.total);
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function AdminBlobMigrationBanner({ initialCounts }: AdminBlobMigrationBa
         }
 
         setCounts(remaining);
+        setActionableRemaining(payload.remainingActionable.total);
         setTotals((prev) => ({
           batches: prev.batches + 1,
           migrated: prev.migrated + result.artists.migrated + result.albums.migrated,
@@ -134,10 +136,17 @@ export function AdminBlobMigrationBanner({ initialCounts }: AdminBlobMigrationBa
     }
   };
 
-  const processed = totals.migrated + totals.unresolved + totals.errors;
-  const baselineTotal = Math.max(initialCounts.total, processed + counts.total);
-  const progressPct =
-    baselineTotal > 0 ? Math.min(100, Math.round((processed / baselineTotal) * 100)) : 100;
+  const progressPct = finished
+    ? 100
+    : initialCounts.total > 0
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round(((initialCounts.total - actionableRemaining) / initialCounts.total) * 100),
+          ),
+        )
+      : 100;
 
   return (
     <section
@@ -161,16 +170,16 @@ export function AdminBlobMigrationBanner({ initialCounts }: AdminBlobMigrationBa
             <HairlineButton variant="default" size="sm" onClick={handleStop}>
               Detener
             </HairlineButton>
-          ) : (
+          ) : !finished ? (
             <HairlineButton
               variant="acid"
               size="sm"
               disabled={counts.total === 0}
               onClick={() => void handleRun()}
             >
-              {totals.batches > 0 && !finished ? "Continuar migración" : "Migrar y limpiar Blob"}
+              {totals.batches > 0 ? "Continuar migración" : "Migrar y limpiar Blob"}
             </HairlineButton>
-          )}
+          ) : null}
         </div>
       </div>
 
