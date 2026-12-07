@@ -452,12 +452,15 @@ export interface NotificationsSnapshotDTO {
 export interface PushPreferencesDTO {
   pushLineupUpdates: boolean;
   pushSocialActivity: boolean;
+  pushGroupActivity: boolean;
+  pushSetReminders: boolean;
 }
 
 export interface PushDeviceDTO {
   id: string;
   label: string;
   locale: string;
+  endpointHash: string;
   createdAt: string;
   lastUsedAt: string | null;
 }

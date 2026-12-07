@@ -1,4 +1,4 @@
-import { festivalCartelPath } from "@/domain/festival-routes";
+import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
 import type { NotificationPayload, NotificationType } from "@/domain/schemas";
 import type { Dictionary } from "@/i18n/dictionaries";
 
@@ -53,6 +53,18 @@ export function resolveNotificationTargetUrl(
   ) {
     return `/u/${encodeURIComponent(payload.actorUsername)}`;
   }
+  if (type === "FESTIVAL_COMPARISON_UPDATED" && payload.festivalBrandSlug && payload.festivalYear) {
+    return festivalComparisonPath(
+      { brandSlug: payload.festivalBrandSlug, year: payload.festivalYear },
+      { tab: "comparison", comparison: payload.comparisonId },
+    );
+  }
+  if (type === "JOINT_AGENDA_UPDATED" && payload.festivalBrandSlug && payload.festivalYear) {
+    return festivalComparisonPath(
+      { brandSlug: payload.festivalBrandSlug, year: payload.festivalYear },
+      { tab: "agenda", agenda: payload.agendaId },
+    );
+  }
   if (payload.festivalBrandSlug && payload.festivalYear) {
     return festivalCartelPath({
       brandSlug: payload.festivalBrandSlug,
@@ -65,6 +77,11 @@ export function resolveNotificationTargetUrl(
   return "/notifications";
 }
 
+export interface PushNotificationAction {
+  action: string;
+  title: string;
+}
+
 export interface PushNotificationWirePayload {
   title: string;
   body: string;
@@ -74,6 +91,25 @@ export interface PushNotificationWirePayload {
   badgeCount?: number | undefined;
   icon: string;
   badge: string;
+  actions: PushNotificationAction[];
+}
+
+function buildNotificationActions(
+  type: NotificationType,
+  dict: Dictionary,
+): PushNotificationAction[] {
+  let openTitle = dict.push.actionOpenFestival;
+  if (type === "FRIEND_REQUEST_RECEIVED" || type === "FRIEND_REQUEST_ACCEPTED") {
+    openTitle = dict.push.actionOpenProfile;
+  } else if (type === "FESTIVAL_COMPARISON_UPDATED") {
+    openTitle = dict.push.actionOpenComparison;
+  } else if (type === "JOINT_AGENDA_UPDATED") {
+    openTitle = dict.push.actionOpenAgenda;
+  }
+  return [
+    { action: "open", title: openTitle },
+    { action: "dismiss", title: dict.push.actionDismiss },
+  ];
 }
 
 export function buildPushNotificationPayload(params: {
@@ -125,6 +161,29 @@ export function buildPushNotificationPayload(params: {
       body = dict.notifications.friendJoinedFestival(actor, festLabel);
       tag = `kue-friend-fest-${editionId ?? payload.festivalSlug ?? actor}`;
       break;
+    case "FESTIVAL_COMPARISON_UPDATED": {
+      const comparisonName = payload.comparisonName ?? festLabel;
+      title = `KUE · ${dict.notifications.tagComparison}`;
+      body = dict.notifications.festivalComparisonUpdated(actor, comparisonName, festLabel);
+      tag = `kue-comparison-${payload.comparisonId ?? editionId ?? "update"}`;
+      break;
+    }
+    case "JOINT_AGENDA_UPDATED": {
+      const agendaName = payload.agendaName ?? festLabel;
+      title = `KUE · ${dict.notifications.tagJointAgenda}`;
+      body = dict.notifications.jointAgendaUpdated(actor, agendaName, festLabel);
+      tag = `kue-agenda-${payload.agendaId ?? editionId ?? "update"}`;
+      break;
+    }
+    case "SET_REMINDER": {
+      const entryLabel = payload.entryLabel ?? festLabel;
+      const setTime = payload.setTime ?? "";
+      const stage = payload.stage ?? "";
+      title = `KUE · ${entryLabel}`;
+      body = dict.notifications.setReminder(entryLabel, setTime, stage);
+      tag = `kue-reminder-${payload.entryId ?? editionId ?? "set"}`;
+      break;
+    }
   }
 
   return {
@@ -136,6 +195,7 @@ export function buildPushNotificationPayload(params: {
     badgeCount,
     icon: "/icons/icon-192.png?v=2",
     badge: "/icons/badge-96.png?v=2",
+    actions: buildNotificationActions(type, dict),
   };
 }
 
@@ -149,6 +209,43 @@ export function isSocialNotificationType(type: NotificationType): boolean {
 
 export function isLineupNotificationType(type: NotificationType): boolean {
   return type === "FESTIVAL_LINEUP_UPDATED" || type === "FESTIVAL_METADATA_UPDATED";
+}
+
+export function isGroupNotificationType(type: NotificationType): boolean {
+  return type === "FESTIVAL_COMPARISON_UPDATED" || type === "JOINT_AGENDA_UPDATED";
+}
+
+export function isReminderNotificationType(type: NotificationType): boolean {
+  return type === "SET_REMINDER";
+}
+
+/**
+ * Returns a short, non-reversible fingerprint of a push endpoint so the client
+ * can flag the subscription it is currently using as "this device" without
+ * exposing the full endpoint to every API consumer.
+ */
+export async function hashPushEndpoint(endpoint: string): Promise<string> {
+  const bytes = new TextEncoder().encode(endpoint);
+  const subtle =
+    typeof globalThis.crypto !== "undefined" && globalThis.crypto.subtle
+      ? globalThis.crypto.subtle
+      : null;
+  if (subtle) {
+    try {
+      const digest = await subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("")
+        .slice(0, 16);
+    } catch {
+      // Fall through to the deterministic non-crypto hash for non-secure contexts
+    }
+  }
+  let hash = 5381;
+  for (const byte of bytes) {
+    hash = ((hash << 5) + hash + byte) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0").repeat(2);
 }
 
 export function parsePushDeviceLabel(userAgent: string | null | undefined): string {

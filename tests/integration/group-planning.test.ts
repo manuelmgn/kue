@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, ForbiddenError } from "@/domain/errors";
 import { PrismaClient } from "@/generated/prisma/client";
 import { SlidingWindowRateLimiter } from "@/server/auth/rate-limit";
@@ -442,5 +442,84 @@ describe("integration: festival comparative table (>= 3.2) and joint agendas", (
     // If Bob removes the festival from his list, Bob still cannot open the agenda
     await removeEditionFromUserFestivals(bob.id, edition.id, db);
     await expect(getJointAgenda(bob.id, agenda.id, db)).rejects.toThrow(DomainError);
+  });
+
+  it("notifies added members with comparison and agenda payloads", async () => {
+    const alice = await seedUser("alice_notify");
+    const bob = await seedUser("bob_notify");
+    const carla = await seedUser("carla_notify");
+    await makeFriends(alice.id, bob.id);
+    await makeFriends(alice.id, carla.id);
+
+    const edition = await createFestival(
+      { name: "Dour", year: 2028, location: "Dour" },
+      alice.id,
+      db,
+    );
+    await addEditionToUserFestivals(bob.id, edition.id, db);
+    await addEditionToUserFestivals(carla.id, edition.id, db);
+
+    const comparison = await createFestivalComparison(
+      alice.id,
+      { editionId: edition.id, friendIds: [bob.id], name: "Dour top" },
+      db,
+    );
+
+    await vi.waitFor(
+      async () => {
+        const notifications = await db.notification.findMany({
+          where: { userId: bob.id, type: "FESTIVAL_COMPARISON_UPDATED" },
+        });
+        expect(notifications).toHaveLength(1);
+        expect(JSON.parse(notifications[0]?.payload ?? "{}")).toMatchObject({
+          actorUsername: alice.username,
+          comparisonId: comparison.id,
+          comparisonName: "Dour top",
+          festivalName: "Dour",
+          festivalYear: 2028,
+        });
+      },
+      { timeout: 3000 },
+    );
+
+    // Adding a new member later notifies only the newcomer, not the existing members.
+    await updateFestivalComparison(
+      alice.id,
+      { comparisonId: comparison.id, friendIds: [bob.id, carla.id] },
+      db,
+    );
+    await vi.waitFor(
+      async () => {
+        const carlaNotifications = await db.notification.findMany({
+          where: { userId: carla.id, type: "FESTIVAL_COMPARISON_UPDATED" },
+        });
+        expect(carlaNotifications).toHaveLength(1);
+        expect(
+          await db.notification.count({
+            where: { userId: bob.id, type: "FESTIVAL_COMPARISON_UPDATED" },
+          }),
+        ).toBe(1);
+      },
+      { timeout: 3000 },
+    );
+
+    const agenda = await createJointAgenda(
+      alice.id,
+      { editionId: edition.id, friendIds: [bob.id], name: "Sábado Dour" },
+      db,
+    );
+    await vi.waitFor(
+      async () => {
+        const notifications = await db.notification.findMany({
+          where: { userId: bob.id, type: "JOINT_AGENDA_UPDATED" },
+        });
+        expect(notifications).toHaveLength(1);
+        expect(JSON.parse(notifications[0]?.payload ?? "{}")).toMatchObject({
+          agendaId: agenda.id,
+          agendaName: "Sábado Dour",
+        });
+      },
+      { timeout: 3000 },
+    );
   });
 });

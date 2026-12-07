@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { PushDeviceDTO, PushPreferencesDTO, PushStatusDTO } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { formatShortDateTime } from "@/domain/date-format";
-import { urlBase64ToUint8Array } from "@/domain/push";
+import { hashPushEndpoint, urlBase64ToUint8Array } from "@/domain/push";
 import { isIosDevice, isStandalonePwa, isWebPushSupported } from "@/domain/pwa-client";
 import { useI18n } from "@/i18n/context";
 
@@ -41,6 +41,7 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
   const [devices, setDevices] = useState<PushDeviceDTO[]>(initialStatus.devices);
   const [uiState, setUiState] = useState<PushUiState>("checking");
   const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
+  const [currentDeviceHash, setCurrentDeviceHash] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const [savingPref, setSavingPref] = useState<keyof PushPreferencesDTO | null>(null);
@@ -99,13 +100,18 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
           if (!keyMatches || initialStatus.devices.length === 0) {
             // Browser has a stale subscription or server no longer has it (e.g. deleted remotely)
             setCurrentEndpoint(null);
+            setCurrentDeviceHash(null);
             setUiState("inactive");
           } else {
+            const deviceHash = await hashPushEndpoint(existingSub.endpoint);
+            if (cancelled) return;
             setCurrentEndpoint(existingSub.endpoint);
+            setCurrentDeviceHash(deviceHash);
             setUiState("active");
           }
         } else {
           setCurrentEndpoint(null);
+          setCurrentDeviceHash(null);
           setUiState("inactive");
         }
       } catch {
@@ -209,6 +215,7 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
       }
 
       setCurrentEndpoint(json.endpoint);
+      setCurrentDeviceHash(await hashPushEndpoint(json.endpoint));
       setUiState("active");
       await refreshServerStatus();
     } catch {
@@ -241,6 +248,7 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
       }
 
       setCurrentEndpoint(null);
+      setCurrentDeviceHash(null);
       setUiState("inactive");
       await refreshServerStatus();
     } catch {
@@ -460,6 +468,16 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
                 label: dict.push.prefSocialLabel,
                 hint: dict.push.prefSocialHint,
               },
+              {
+                key: "pushGroupActivity" as const,
+                label: dict.push.prefGroupLabel,
+                hint: dict.push.prefGroupHint,
+              },
+              {
+                key: "pushSetReminders" as const,
+                label: dict.push.prefRemindersLabel,
+                hint: dict.push.prefRemindersHint,
+              },
             ] as const
           ).map((row) => {
             const isOn = preferences[row.key];
@@ -512,32 +530,45 @@ export function PushNotificationsSettings({ initialStatus }: PushNotificationsSe
               {dict.push.devicesTitle(devices.length)}
             </div>
             <ul className="flex flex-col divide-y divide-line border border-line bg-surface">
-              {devices.map((device) => (
-                <li
-                  key={device.id}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-medium text-ink">
-                      {device.label}
-                    </div>
-                    <div
-                      suppressHydrationWarning
-                      className="font-mono text-[0.64rem] uppercase tracking-[0.05em] text-ink-muted"
-                    >
-                      {device.locale} · {formatShortDateTime(device.lastUsedAt ?? device.createdAt)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={removingId === device.id}
-                    onClick={() => void handleRemoveDevice(device.id)}
-                    className="shrink-0 cursor-pointer border border-line bg-bg px-2.5 py-1 font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink disabled:opacity-50"
+              {devices.map((device) => {
+                const isCurrent =
+                  currentDeviceHash !== null && device.endpointHash === currentDeviceHash;
+                return (
+                  <li
+                    key={device.id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5"
                   >
-                    {dict.push.removeDeviceAction}
-                  </button>
-                </li>
-              ))}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-mono text-xs font-medium text-ink">
+                          {device.label}
+                        </span>
+                        {isCurrent ? (
+                          <span className="bg-acid px-1.5 py-0.5 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.06em] text-acid-ink">
+                            {dict.push.thisDeviceBadge}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div
+                        suppressHydrationWarning
+                        className="font-mono text-[0.64rem] uppercase tracking-[0.05em] text-ink-muted"
+                      >
+                        {device.locale} ·{" "}
+                        {formatShortDateTime(device.lastUsedAt ?? device.createdAt)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={removingId === device.id || isCurrent}
+                      title={isCurrent ? dict.push.thisDeviceBadge : undefined}
+                      onClick={() => void handleRemoveDevice(device.id)}
+                      className="shrink-0 cursor-pointer border border-line bg-bg px-2.5 py-1 font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {dict.push.removeDeviceAction}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}

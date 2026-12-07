@@ -622,6 +622,9 @@ export const es: Dictionary = {
     tagFriendRequest: "AMISTAD",
     tagFriendAccepted: "AMIGOS",
     tagFestivalJoined: "EN COMÚN",
+    tagComparison: "COMPARATIVA",
+    tagJointAgenda: "AGENDA",
+    tagReminder: "RECORDATORIO",
     shortOpen: "Ver →",
     friendRequestReceived: (actor: string) => `@${actor} te ha enviado una solicitud de amistad.`,
     friendRequestAccepted: (actor: string) => `@${actor} ha aceptado tu solicitud de amistad.`,
@@ -638,8 +641,16 @@ export const es: Dictionary = {
       `${festival} ha actualizado sus fechas o ubicación.`,
     friendJoinedFestival: (actor: string, festival: string) =>
       `@${actor} también ha añadido ${festival} a sus festivales.`,
+    festivalComparisonUpdated: (actor: string, comparison: string, festival: string) =>
+      `@${actor} actualizó la comparativa "${comparison}" de ${festival}.`,
+    jointAgendaUpdated: (actor: string, agenda: string, festival: string) =>
+      `@${actor} actualizó la agenda conjunta "${agenda}" de ${festival}.`,
+    setReminder: (entry: string, time: string, stage: string) =>
+      `${entry} empieza a las ${time}${stage ? ` en ${stage}` : ""}. ¡Prepárate!`,
     openProfileAction: "Ver perfil →",
     openFestivalAction: "Ver cartel →",
+    openComparisonAction: "Ver comparativa →",
+    openAgendaAction: "Ver agenda →",
   },
   catalog: {
     addFestivalButton: "+ Añadir festival",
@@ -987,12 +998,22 @@ export const es: Dictionary = {
     prefLineupHint: "Nuevos artistas, cambios de horarios y actualizaciones de fechas o ubicación.",
     prefSocialLabel: "Actividad social",
     prefSocialHint: "Solicitudes de amistad, aceptaciones y amigos que se unen a tus festivales.",
+    prefGroupLabel: "Comparativas y agendas conjuntas",
+    prefGroupHint: "Cambios en comparativas y agendas que compartes con tus amigos.",
+    prefRemindersLabel: "Recordatorios de conciertos",
+    prefRemindersHint:
+      "Aviso 15–30 minutos antes de tus conciertos imprescindibles o de la agenda conjunta.",
     prefOn: "Activado",
     prefOff: "Silenciado",
     devicesTitle: (count: number) =>
       count === 1 ? "1 dispositivo vinculado" : `${count} dispositivos vinculados`,
     thisDeviceBadge: "ESTE DISPOSITIVO",
     removeDeviceAction: "Quitar",
+    actionOpenFestival: "Ver cartel",
+    actionOpenProfile: "Ver perfil",
+    actionOpenComparison: "Ver comparativa",
+    actionOpenAgenda: "Ver agenda",
+    actionDismiss: "Descartar",
     bannerPrompt: "Activa las notificaciones push para recibir avisos al instante en tu móvil.",
     bannerAction: "Configurar →",
     bannerDismissAria: "Ocultar aviso de notificaciones push",

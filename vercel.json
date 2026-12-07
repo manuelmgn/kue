@@ -11,12 +11,24 @@
           "type": "schedule/v1beta"
         }
       ]
+    },
+    "src/app/api/schedules/set-reminders/route.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   },
   "schedules": {
     "lineup-sync": {
       "schedule": "*/30 * * * *",
       "function": "api/schedules/lineup-sync"
+    },
+    "set-reminders": {
+      "schedule": "*/5 * * * *",
+      "function": "api/schedules/set-reminders"
     }
   }
 }

@@ -9,6 +9,7 @@ import {
 import {
   getFestivalComparison,
   getJointAgenda,
+  getSavedFestivalComparison,
   listCoincidingFriendsForEdition,
   listJointAgendas,
   listSavedFestivalComparisons,
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 interface FestivalComparisonPageProps {
   params: Promise<{ brandSlug: string; year: string }>;
-  searchParams: Promise<{ tab?: string; agenda?: string }>;
+  searchParams: Promise<{ tab?: string; agenda?: string; comparison?: string }>;
 }
 
 export default async function FestivalComparisonPage({
@@ -53,12 +54,21 @@ export default async function FestivalComparisonPage({
     (query.agenda && agendas.some((a) => a.id === query.agenda) ? query.agenda : null) ??
     agendas[0]?.id ??
     null;
+  const targetComparisonId =
+    query.comparison && savedComparisons.some((c) => c.id === query.comparison)
+      ? query.comparison
+      : null;
 
-  const [initialComparison, initialAgendaDetail] = await Promise.all([
-    inMyFestivals && coincidingFriends.length > 0
-      ? getFestivalComparison(user.id, { editionId: edition.id, sortBy: "AVG_DESC" }).catch(
-          () => null,
-        )
+  const [liveComparison, savedComparison, initialAgendaDetail] = await Promise.all([
+    targetComparisonId
+      ? Promise.resolve(null)
+      : inMyFestivals && coincidingFriends.length > 0
+        ? getFestivalComparison(user.id, { editionId: edition.id, sortBy: "AVG_DESC" }).catch(
+            () => null,
+          )
+        : Promise.resolve(null),
+    targetComparisonId
+      ? getSavedFestivalComparison(user.id, targetComparisonId).catch(() => null)
       : Promise.resolve(null),
     targetAgendaId
       ? getJointAgenda(user.id, targetAgendaId).catch(() => null)
@@ -71,7 +81,8 @@ export default async function FestivalComparisonPage({
       festival={festival}
       isInMyFestivals={inMyFestivals}
       coincidingFriends={coincidingFriends}
-      initialComparison={initialComparison}
+      initialComparison={savedComparison ?? liveComparison}
+      initialComparisonId={targetComparisonId}
       initialSavedComparisons={savedComparisons}
       initialAgendas={agendas}
       initialAgendaDetail={initialAgendaDetail}

@@ -42,6 +42,7 @@ import {
 import type { PrismaClient, VisibilityScope } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
 import { getAcceptedFriendIds } from "@/server/services/friends";
+import { createNotification } from "@/server/services/notifications";
 
 interface ParticipantUserRecord {
   id: string;
@@ -115,6 +116,59 @@ const editionWithBrandSelect = {
     },
   },
 } as const;
+
+function groupEditionPayload(edition: {
+  slug: string;
+  year: number;
+  festival: { name: string; slug: string };
+}): {
+  festivalName: string;
+  festivalYear: number;
+  festivalSlug: string;
+  festivalBrandSlug: string;
+} {
+  return {
+    festivalName: edition.festival.name,
+    festivalYear: edition.year,
+    festivalSlug: edition.slug,
+    festivalBrandSlug: edition.festival.slug,
+  };
+}
+
+/**
+ * Fans out in-app + push notifications for group planning changes without
+ * blocking the mutation response when delivery setup fails.
+ */
+async function notifyGroupMembers(params: {
+  db: PrismaClient;
+  type: "FESTIVAL_COMPARISON_UPDATED" | "JOINT_AGENDA_UPDATED";
+  editionId: string;
+  actorId: string;
+  actorUsername: string;
+  recipientIds: string[];
+  payload: Record<string, string | number>;
+}): Promise<void> {
+  const recipients = Array.from(new Set(params.recipientIds)).filter(
+    (userId) => userId !== params.actorId,
+  );
+  if (recipients.length === 0) {
+    return;
+  }
+  await Promise.allSettled(
+    recipients.map((userId) =>
+      createNotification(
+        {
+          userId,
+          type: params.type,
+          actorId: params.actorId,
+          editionId: params.editionId,
+          payload: { actorUsername: params.actorUsername, ...params.payload },
+        },
+        params.db,
+      ),
+    ),
+  );
+}
 
 async function resolveViewerAndEdition(
   viewerId: string,
@@ -735,6 +789,22 @@ export async function createFestivalComparison(
     },
   });
 
+  void notifyGroupMembers({
+    db,
+    type: "FESTIVAL_COMPARISON_UPDATED",
+    editionId: edition.id,
+    actorId: viewer.id,
+    actorUsername: viewer.username,
+    recipientIds: memberIds,
+    payload: {
+      ...groupEditionPayload(edition),
+      comparisonId: created.id,
+      comparisonName: created.name,
+    },
+  }).catch((error) => {
+    console.error("[KUE] Comparison notification failed:", error);
+  });
+
   const table = await hydrateComparisonTable({
     viewer,
     edition,
@@ -890,6 +960,7 @@ export async function updateFestivalComparison(
     where: { id: input.comparisonId },
     include: {
       edition: { select: editionWithBrandSelect },
+      members: { select: { userId: true } },
     },
   });
 
@@ -941,6 +1012,26 @@ export async function updateFestivalComparison(
       }
     }
   });
+
+  if (nextFriends !== null) {
+    const previousIds = new Set(existing.members.map((member) => member.userId));
+    const addedIds = nextFriends.map((friend) => friend.id).filter((id) => !previousIds.has(id));
+    void notifyGroupMembers({
+      db,
+      type: "FESTIVAL_COMPARISON_UPDATED",
+      editionId: existing.editionId,
+      actorId: viewer.id,
+      actorUsername: viewer.username,
+      recipientIds: addedIds,
+      payload: {
+        ...groupEditionPayload(existing.edition),
+        comparisonId: existing.id,
+        comparisonName: existing.name,
+      },
+    }).catch((error) => {
+      console.error("[KUE] Comparison notification failed:", error);
+    });
+  }
 
   return getSavedFestivalComparison(viewerId, existing.id, { db });
 }
@@ -1094,6 +1185,22 @@ export async function createJointAgenda(
       },
     },
     select: { id: true },
+  });
+
+  void notifyGroupMembers({
+    db,
+    type: "JOINT_AGENDA_UPDATED",
+    editionId: edition.id,
+    actorId: viewer.id,
+    actorUsername: viewer.username,
+    recipientIds: memberIds,
+    payload: {
+      ...groupEditionPayload(edition),
+      agendaId: created.id,
+      agendaName,
+    },
+  }).catch((error) => {
+    console.error("[KUE] Joint agenda notification failed:", error);
   });
 
   return getJointAgenda(viewerId, created.id, db);
@@ -1261,6 +1368,7 @@ export async function updateJointAgenda(
     where: { id: input.agendaId },
     include: {
       edition: { select: editionWithBrandSelect },
+      members: { select: { userId: true } },
     },
   });
 
@@ -1320,6 +1428,26 @@ export async function updateJointAgenda(
     }
   });
 
+  if (nextFriends !== null) {
+    const previousIds = new Set(existing.members.map((member) => member.userId));
+    const addedIds = nextFriends.map((friend) => friend.id).filter((id) => !previousIds.has(id));
+    void notifyGroupMembers({
+      db,
+      type: "JOINT_AGENDA_UPDATED",
+      editionId: existing.editionId,
+      actorId: viewer.id,
+      actorUsername: viewer.username,
+      recipientIds: addedIds,
+      payload: {
+        ...groupEditionPayload(existing.edition),
+        agendaId: existing.id,
+        agendaName: existing.name,
+      },
+    }).catch((error) => {
+      console.error("[KUE] Joint agenda notification failed:", error);
+    });
+  }
+
   return getJointAgenda(viewerId, existing.id, db);
 }
 
@@ -1338,6 +1466,7 @@ export async function setJointAgendaEntry(
     db.jointAgenda.findUnique({
       where: { id: input.agendaId },
       include: {
+        edition: { select: editionWithBrandSelect },
         members: {
           include: { user: { select: participantUserSelect } },
         },
@@ -1412,6 +1541,22 @@ export async function setJointAgendaEntry(
       where: { id: agenda.id },
       data: { updatedAt: new Date() },
     });
+  });
+
+  void notifyGroupMembers({
+    db,
+    type: "JOINT_AGENDA_UPDATED",
+    editionId: agenda.editionId,
+    actorId: viewer.id,
+    actorUsername: viewer.username,
+    recipientIds: agenda.members.map((member) => member.userId),
+    payload: {
+      ...groupEditionPayload(agenda.edition),
+      agendaId: agenda.id,
+      agendaName: agenda.name,
+    },
+  }).catch((error) => {
+    console.error("[KUE] Joint agenda notification failed:", error);
   });
 
   return getJointAgenda(viewerId, agenda.id, db);
@@ -1512,6 +1657,22 @@ export async function regenerateJointAgenda(
         updatedAt: new Date(),
       },
     });
+  });
+
+  void notifyGroupMembers({
+    db,
+    type: "JOINT_AGENDA_UPDATED",
+    editionId: row.editionId,
+    actorId: viewer.id,
+    actorUsername: viewer.username,
+    recipientIds: row.members.map((member) => member.userId),
+    payload: {
+      ...groupEditionPayload(edition),
+      agendaId: row.id,
+      agendaName: row.name,
+    },
+  }).catch((error) => {
+    console.error("[KUE] Joint agenda notification failed:", error);
   });
 
   return getJointAgenda(viewerId, row.id, db);

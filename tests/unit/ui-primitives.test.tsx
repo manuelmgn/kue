@@ -61,16 +61,16 @@ describe("shared UI primitives", () => {
     expect(screen.getByRole("link", { name: /YouTube Live/ })).toHaveAttribute("target", "_blank");
   });
 
-  it("renders AppleMusicShortLabel with an inline SVG icon and M ↗ text", () => {
+  it("renders AppleMusicShortLabel with an inline SVG icon and M text", () => {
     const { container } = render(<AppleMusicShortLabel />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByText("M ↗")).toBeInTheDocument();
+    expect(screen.getByText("M")).toBeInTheDocument();
   });
 
-  it("renders YouTubeShortLabel with an inline SVG icon and ↗ text", () => {
+  it("renders YouTubeShortLabel with only the inline SVG icon", () => {
     const { container } = render(<YouTubeShortLabel />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.getByText("↗")).toBeInTheDocument();
+    expect(container.textContent).toBe("");
   });
 
   it("supports dismissible StatusBanner", () => {

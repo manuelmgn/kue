@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import * as webpushModule from "web-push";
 import type { PushDeviceDTO, PushPreferencesDTO, PushStatusDTO } from "@/components/features/types";
 import { DomainError } from "@/domain/errors";
 import {
   buildPushNotificationPayload,
+  isGroupNotificationType,
   isLineupNotificationType,
+  isReminderNotificationType,
   isSocialNotificationType,
   isValidPushEndpoint,
   type PushNotificationWirePayload,
@@ -31,6 +34,10 @@ const SETTING_VAPID_PRIVATE = "push_vapid_private_key";
 const SETTING_VAPID_SUBJECT = "push_vapid_subject";
 const DEFAULT_VAPID_SUBJECT = "mailto:admin@kue.app";
 const MAX_CONSECUTIVE_FAILURES = 5;
+
+function hashPushEndpointForServer(endpoint: string): string {
+  return createHash("sha256").update(endpoint).digest("hex").slice(0, 16);
+}
 
 export interface VapidConfig {
   publicKey: string;
@@ -189,6 +196,7 @@ export async function upsertPushSubscription(
     id: saved.id,
     label: parsePushDeviceLabel(saved.userAgent),
     locale: saved.locale,
+    endpointHash: hashPushEndpointForServer(saved.endpoint),
     createdAt: saved.createdAt.toISOString(),
     lastUsedAt: saved.lastUsedAt ? saved.lastUsedAt.toISOString() : null,
   };
@@ -241,10 +249,16 @@ export async function updatePushPreferences(
       ...(input.pushSocialActivity !== undefined
         ? { pushSocialActivity: input.pushSocialActivity }
         : {}),
+      ...(input.pushGroupActivity !== undefined
+        ? { pushGroupActivity: input.pushGroupActivity }
+        : {}),
+      ...(input.pushSetReminders !== undefined ? { pushSetReminders: input.pushSetReminders } : {}),
     },
     select: {
       pushLineupUpdates: true,
       pushSocialActivity: true,
+      pushGroupActivity: true,
+      pushSetReminders: true,
     },
   });
   return updated;
@@ -261,6 +275,8 @@ export async function getUserPushStatus(
       select: {
         pushLineupUpdates: true,
         pushSocialActivity: true,
+        pushGroupActivity: true,
+        pushSetReminders: true,
       },
     }),
     db.pushSubscription.findMany({
@@ -268,6 +284,7 @@ export async function getUserPushStatus(
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
+        endpoint: true,
         userAgent: true,
         locale: true,
         createdAt: true,
@@ -281,11 +298,14 @@ export async function getUserPushStatus(
     preferences: {
       pushLineupUpdates: user?.pushLineupUpdates ?? true,
       pushSocialActivity: user?.pushSocialActivity ?? true,
+      pushGroupActivity: user?.pushGroupActivity ?? true,
+      pushSetReminders: user?.pushSetReminders ?? false,
     },
     devices: subscriptions.map((sub) => ({
       id: sub.id,
       label: parsePushDeviceLabel(sub.userAgent),
       locale: sub.locale,
+      endpointHash: hashPushEndpointForServer(sub.endpoint),
       createdAt: sub.createdAt.toISOString(),
       lastUsedAt: sub.lastUsedAt ? sub.lastUsedAt.toISOString() : null,
     })),
@@ -430,6 +450,8 @@ export async function dispatchPushForNotifications(
         id: true,
         pushLineupUpdates: true,
         pushSocialActivity: true,
+        pushGroupActivity: true,
+        pushSetReminders: true,
         pushSubscriptions: {
           select: {
             id: true,
@@ -469,6 +491,12 @@ export async function dispatchPushForNotifications(
       continue;
     }
     if (isSocialNotificationType(item.type) && !user.pushSocialActivity) {
+      continue;
+    }
+    if (isGroupNotificationType(item.type) && !user.pushGroupActivity) {
+      continue;
+    }
+    if (isReminderNotificationType(item.type) && !user.pushSetReminders) {
       continue;
     }
 
@@ -556,6 +584,7 @@ export async function sendTestPushNotification(
         type: "TEST",
         icon: "/icons/icon-192.png?v=2",
         badge: "/icons/badge-96.png?v=2",
+        actions: [],
       };
     },
     vapid,

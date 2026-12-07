@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatShortDateTime } from "@/domain/date-format";
-import { festivalCartelPath } from "@/domain/festival-routes";
+import { festivalCartelPath, festivalComparisonPath } from "@/domain/festival-routes";
 import {
   isIosDevice,
   isStandalonePwa,
@@ -191,6 +191,12 @@ export function NotificationsList({
         return dict.notifications.tagMetadata;
       case "FRIEND_JOINED_FESTIVAL":
         return dict.notifications.tagFestivalJoined;
+      case "FESTIVAL_COMPARISON_UPDATED":
+        return dict.notifications.tagComparison;
+      case "JOINT_AGENDA_UPDATED":
+        return dict.notifications.tagJointAgenda;
+      case "SET_REMINDER":
+        return dict.notifications.tagReminder;
     }
   };
 
@@ -218,6 +224,20 @@ export function NotificationsList({
         return dict.notifications.festivalMetadataUpdated(festLabel);
       case "FRIEND_JOINED_FESTIVAL":
         return dict.notifications.friendJoinedFestival(actor, festLabel);
+      case "FESTIVAL_COMPARISON_UPDATED":
+        return dict.notifications.festivalComparisonUpdated(
+          actor,
+          p.comparisonName ?? festLabel,
+          festLabel,
+        );
+      case "JOINT_AGENDA_UPDATED":
+        return dict.notifications.jointAgendaUpdated(actor, p.agendaName ?? festLabel, festLabel);
+      case "SET_REMINDER":
+        return dict.notifications.setReminder(
+          p.entryLabel ?? "Concierto",
+          p.setTime ?? "--:--",
+          p.stage ?? "",
+        );
     }
   };
 
@@ -230,6 +250,24 @@ export function NotificationsList({
       return {
         href: `/u/${encodeURIComponent(p.actorUsername)}`,
         label: dict.notifications.openProfileAction,
+      };
+    }
+    if (item.type === "FESTIVAL_COMPARISON_UPDATED" && p.festivalBrandSlug && p.festivalYear) {
+      return {
+        href: festivalComparisonPath(
+          { brandSlug: p.festivalBrandSlug, year: p.festivalYear },
+          { tab: "comparison", comparison: p.comparisonId },
+        ),
+        label: dict.notifications.openComparisonAction,
+      };
+    }
+    if (item.type === "JOINT_AGENDA_UPDATED" && p.festivalBrandSlug && p.festivalYear) {
+      return {
+        href: festivalComparisonPath(
+          { brandSlug: p.festivalBrandSlug, year: p.festivalYear },
+          { tab: "agenda", agenda: p.agendaId },
+        ),
+        label: dict.notifications.openAgendaAction,
       };
     }
     if (p.festivalBrandSlug && p.festivalYear) {
@@ -250,13 +288,19 @@ export function NotificationsList({
   const visibleItems = items.filter((item) => {
     if (filter === "unread") return item.readAt === null;
     if (filter === "festivals") {
-      return item.type === "FESTIVAL_LINEUP_UPDATED" || item.type === "FESTIVAL_METADATA_UPDATED";
+      return (
+        item.type === "FESTIVAL_LINEUP_UPDATED" ||
+        item.type === "FESTIVAL_METADATA_UPDATED" ||
+        item.type === "SET_REMINDER"
+      );
     }
     if (filter === "social") {
       return (
         item.type === "FRIEND_REQUEST_RECEIVED" ||
         item.type === "FRIEND_REQUEST_ACCEPTED" ||
-        item.type === "FRIEND_JOINED_FESTIVAL"
+        item.type === "FRIEND_JOINED_FESTIVAL" ||
+        item.type === "FESTIVAL_COMPARISON_UPDATED" ||
+        item.type === "JOINT_AGENDA_UPDATED"
       );
     }
     return true;

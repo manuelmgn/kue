@@ -1,0 +1,361 @@
+import type { PrismaClient } from "@/generated/prisma/client";
+import { getDb } from "@/server/db";
+import { createNotification, parseNotificationPayload } from "@/server/services/notifications";
+
+const DEFAULT_TIME_ZONE = "Europe/Madrid";
+const REMINDER_MIN_LEAD_MINUTES = 15;
+const REMINDER_MAX_LEAD_MINUTES = 30;
+
+export interface LocalDateContext {
+  isoDate: string;
+  year: number;
+  dayOfMonth: number;
+  minutes: number;
+  weekdayNames: string[];
+  monthNames: string[];
+}
+
+export interface ReminderRunResult {
+  checkedEditions: number;
+  matchedEntries: number;
+  notified: number;
+  skipped: number;
+}
+
+const WEEKDAY_LOCALES = ["es-ES", "gl-ES", "pt-PT", "en-GB"];
+const MONTH_LOCALES = ["es-ES", "gl-ES", "pt-PT", "en-GB"];
+
+export function resolveReminderTimeZone(): string {
+  return process.env.KUE_TIMEZONE?.trim() || DEFAULT_TIME_ZONE;
+}
+
+export function normalizeDayLabel(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function collectLocaleNames(
+  now: Date,
+  timeZone: string,
+  locales: string[],
+  style: "weekday" | "month",
+): string[] {
+  const names = new Set<string>();
+  for (const locale of locales) {
+    for (const variant of ["long", "short"] as const) {
+      const formatter = new Intl.DateTimeFormat(locale, { timeZone, [style]: variant });
+      const name = normalizeDayLabel(formatter.format(now));
+      if (name.length >= 3) {
+        names.add(name);
+      }
+    }
+  }
+  return Array.from(names);
+}
+
+/**
+ * Resolves the local date, clock minutes and localized weekday/month names used
+ * to match free-form lineup day labels ("Viernes", "Fri", "12 junio"...).
+ */
+export function getLocalDateContext(
+  now: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): LocalDateContext {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "00";
+  const year = Number(value("year"));
+  const month = Number(value("month"));
+  const dayOfMonth = Number(value("day"));
+  const hour = Number(value("hour"));
+  const minute = Number(value("minute"));
+
+  return {
+    isoDate: `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(
+      dayOfMonth,
+    ).padStart(2, "0")}`,
+    year,
+    dayOfMonth,
+    minutes: hour * 60 + minute,
+    weekdayNames: collectLocaleNames(now, timeZone, WEEKDAY_LOCALES, "weekday"),
+    monthNames: collectLocaleNames(now, timeZone, MONTH_LOCALES, "month"),
+  };
+}
+
+export function parseSetTimeMinutes(setTime: string | null | undefined): number | null {
+  if (!setTime) {
+    return null;
+  }
+  const match = setTime.trim().match(/^(\d{1,2})\s*[:h.]\s*(\d{2})$/i);
+  if (!match) {
+    return null;
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+export function minutesUntilSetTime(
+  setTime: string | null | undefined,
+  nowMinutes: number,
+): number | null {
+  const target = parseSetTimeMinutes(setTime);
+  if (target === null) {
+    return null;
+  }
+  const diff = target - nowMinutes;
+  return diff > 0 ? diff : null;
+}
+
+export function entryDayMatchesContext(
+  day: string | null | undefined,
+  context: LocalDateContext,
+): boolean {
+  if (!day) {
+    return false;
+  }
+  const normalized = normalizeDayLabel(day);
+  if (!normalized) {
+    return false;
+  }
+
+  if (context.weekdayNames.some((name) => normalized.includes(name))) {
+    return true;
+  }
+
+  const numbers = normalized.match(/\b\d{1,2}\b/g);
+  const matchesDayNumber = numbers?.some((value) => Number(value) === context.dayOfMonth) ?? false;
+  const mentionsMonth = context.monthNames.some((name) => normalized.includes(name));
+
+  if (mentionsMonth) {
+    return matchesDayNumber;
+  }
+  return matchesDayNumber;
+}
+
+interface ReminderEntryCandidate {
+  id: string;
+  billingName: string;
+  day: string | null;
+  setTime: string;
+  stage: string | null;
+  editionId: string;
+  festivalName: string;
+  festivalYear: number;
+  festivalSlug: string;
+  festivalBrandSlug: string;
+}
+
+/**
+ * Sends 15–30 minute reminders for must-see sets (preRating >= 4) and entries
+ * included in shared joint agendas. Intended to run every 5 minutes from a
+ * scheduler; duplicate reminders are suppressed per user + entry.
+ */
+export async function runSetReminders(
+  options: { now?: Date; db?: PrismaClient; timeZone?: string } = {},
+): Promise<ReminderRunResult> {
+  const now = options.now ?? new Date();
+  const db = options.db ?? getDb();
+  const timeZone = options.timeZone ?? resolveReminderTimeZone();
+  const context = getLocalDateContext(now, timeZone);
+
+  const startOfDay = new Date(`${context.isoDate}T00:00:00.000Z`);
+  const endOfDay = new Date(`${context.isoDate}T23:59:59.999Z`);
+
+  const editions = await db.festivalEdition.findMany({
+    where: {
+      startDate: { not: null, lte: endOfDay },
+      OR: [{ endDate: { gte: startOfDay } }, { endDate: null, startDate: { gte: startOfDay } }],
+    },
+    select: {
+      id: true,
+      year: true,
+      slug: true,
+      festival: { select: { name: true, slug: true } },
+      entries: {
+        where: { setTime: { not: null } },
+        select: { id: true, billingName: true, day: true, setTime: true, stage: true },
+      },
+    },
+  });
+
+  const candidates: ReminderEntryCandidate[] = [];
+  for (const edition of editions) {
+    for (const entry of edition.entries) {
+      if (!entry.setTime || !entryDayMatchesContext(entry.day, context)) {
+        continue;
+      }
+      const minutes = minutesUntilSetTime(entry.setTime, context.minutes);
+      if (minutes === null) {
+        continue;
+      }
+      if (minutes < REMINDER_MIN_LEAD_MINUTES || minutes > REMINDER_MAX_LEAD_MINUTES) {
+        continue;
+      }
+      candidates.push({
+        id: entry.id,
+        billingName: entry.billingName,
+        day: entry.day,
+        setTime: entry.setTime,
+        stage: entry.stage,
+        editionId: edition.id,
+        festivalName: edition.festival.name,
+        festivalYear: edition.year,
+        festivalSlug: edition.slug,
+        festivalBrandSlug: edition.festival.slug,
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return {
+      checkedEditions: editions.length,
+      matchedEntries: 0,
+      notified: 0,
+      skipped: 0,
+    };
+  }
+
+  const entryIds = candidates.map((entry) => entry.id);
+  const entryById = new Map(candidates.map((entry) => [entry.id, entry]));
+
+  const [mustSeeStates, agendaItems] = await Promise.all([
+    db.userEntryState.findMany({
+      where: {
+        entryId: { in: entryIds },
+        preRating: { gte: 4 },
+        user: { isActive: true, pushSetReminders: true },
+      },
+      select: { userId: true, entryId: true },
+    }),
+    db.jointAgendaItem.findMany({
+      where: {
+        entryId: { in: entryIds },
+        agenda: {
+          members: { some: { user: { isActive: true, pushSetReminders: true } } },
+        },
+      },
+      select: {
+        entryId: true,
+        agenda: {
+          select: {
+            name: true,
+            members: {
+              where: { user: { isActive: true, pushSetReminders: true } },
+              select: { userId: true },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  interface PendingReminder {
+    userId: string;
+    entry: ReminderEntryCandidate;
+    agendaName?: string;
+  }
+  const pending = new Map<string, PendingReminder>();
+
+  for (const state of mustSeeStates) {
+    const entry = entryById.get(state.entryId);
+    if (entry) {
+      pending.set(`${state.userId}:${entry.id}`, { userId: state.userId, entry });
+    }
+  }
+  for (const item of agendaItems) {
+    const entry = entryById.get(item.entryId);
+    if (!entry) {
+      continue;
+    }
+    for (const member of item.agenda.members) {
+      const key = `${member.userId}:${entry.id}`;
+      if (!pending.has(key)) {
+        pending.set(key, { userId: member.userId, entry, agendaName: item.agenda.name });
+      }
+    }
+  }
+
+  if (pending.size === 0) {
+    return {
+      checkedEditions: editions.length,
+      matchedEntries: candidates.length,
+      notified: 0,
+      skipped: 0,
+    };
+  }
+
+  // A FestivalEntry represents a single performance, so a reminder only needs to
+  // be sent once per user + entry regardless of how often the cron job runs.
+  const existing = await db.notification.findMany({
+    where: {
+      type: "SET_REMINDER",
+      editionId: { in: Array.from(new Set(candidates.map((entry) => entry.editionId))) },
+    },
+    select: { userId: true, payload: true },
+  });
+  const alreadySent = new Set<string>();
+  for (const notification of existing) {
+    const payload = parseNotificationPayload(notification.payload);
+    if (payload.entryId) {
+      alreadySent.add(`${notification.userId}:${payload.entryId}`);
+    }
+  }
+
+  let notified = 0;
+  let skipped = 0;
+  const tasks: Promise<void>[] = [];
+  for (const [key, reminder] of pending) {
+    if (alreadySent.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    const { entry } = reminder;
+    tasks.push(
+      createNotification(
+        {
+          userId: reminder.userId,
+          type: "SET_REMINDER",
+          editionId: entry.editionId,
+          payload: {
+            festivalName: entry.festivalName,
+            festivalYear: entry.festivalYear,
+            festivalSlug: entry.festivalSlug,
+            festivalBrandSlug: entry.festivalBrandSlug,
+            entryId: entry.id,
+            entryLabel: entry.billingName,
+            setTime: entry.setTime,
+            ...(entry.stage ? { stage: entry.stage } : {}),
+            ...(entry.day ? { day: entry.day } : {}),
+            ...(reminder.agendaName ? { agendaName: reminder.agendaName } : {}),
+          },
+        },
+        db,
+      ),
+    );
+    notified += 1;
+  }
+
+  await Promise.allSettled(tasks);
+
+  return {
+    checkedEditions: editions.length,
+    matchedEntries: candidates.length,
+    notified,
+    skipped,
+  };
+}

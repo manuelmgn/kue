@@ -13,6 +13,9 @@ export const NOTIFICATION_TYPES = [
   "FESTIVAL_LINEUP_UPDATED",
   "FESTIVAL_METADATA_UPDATED",
   "FRIEND_JOINED_FESTIVAL",
+  "FESTIVAL_COMPARISON_UPDATED",
+  "JOINT_AGENDA_UPDATED",
+  "SET_REMINDER",
 ] as const;
 
 export const userRoleSchema = z.enum(USER_ROLES);
@@ -206,6 +209,15 @@ export const notificationPayloadSchema = z.object({
   addedCount: z.number().int().min(0).optional(),
   updatedCount: z.number().int().min(0).optional(),
   friendshipId: z.string().optional(),
+  comparisonId: z.string().optional(),
+  comparisonName: z.string().optional(),
+  agendaId: z.string().optional(),
+  agendaName: z.string().optional(),
+  entryId: z.string().optional(),
+  entryLabel: z.string().optional(),
+  setTime: z.string().optional(),
+  stage: z.string().optional(),
+  day: z.string().optional(),
 });
 export type NotificationPayload = z.infer<typeof notificationPayloadSchema>;
 
@@ -970,8 +982,17 @@ export const updatePushPreferencesSchema = z
   .object({
     pushLineupUpdates: z.boolean().optional(),
     pushSocialActivity: z.boolean().optional(),
+    pushGroupActivity: z.boolean().optional(),
+    pushSetReminders: z.boolean().optional(),
   })
-  .refine((val) => val.pushLineupUpdates !== undefined || val.pushSocialActivity !== undefined, {
-    error: "Debes indicar al menos una preferencia de notificaciones",
-  });
+  .refine(
+    (val) =>
+      val.pushLineupUpdates !== undefined ||
+      val.pushSocialActivity !== undefined ||
+      val.pushGroupActivity !== undefined ||
+      val.pushSetReminders !== undefined,
+    {
+      error: "Debes indicar al menos una preferencia de notificaciones",
+    },
+  );
 export type UpdatePushPreferencesInput = z.infer<typeof updatePushPreferencesSchema>;

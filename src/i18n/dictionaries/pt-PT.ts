@@ -622,6 +622,9 @@ export const ptPT: Dictionary = {
     tagFriendRequest: "AMIZADE",
     tagFriendAccepted: "AMIGOS",
     tagFestivalJoined: "EM COMUM",
+    tagComparison: "COMPARAÇÃO",
+    tagJointAgenda: "AGENDA",
+    tagReminder: "LEMBRETE",
     shortOpen: "Ver →",
     friendRequestReceived: (actor: string) => `@${actor} enviou-te um pedido de amizade.`,
     friendRequestAccepted: (actor: string) => `@${actor} aceitou o teu pedido de amizade.`,
@@ -638,8 +641,16 @@ export const ptPT: Dictionary = {
       `${festival} atualizou as suas datas ou localização.`,
     friendJoinedFestival: (actor: string, festival: string) =>
       `@${actor} também adicionou ${festival} aos seus festivais.`,
+    festivalComparisonUpdated: (actor: string, comparison: string, festival: string) =>
+      `@${actor} atualizou a comparação "${comparison}" de ${festival}.`,
+    jointAgendaUpdated: (actor: string, agenda: string, festival: string) =>
+      `@${actor} atualizou a agenda conjunta "${agenda}" de ${festival}.`,
+    setReminder: (entry: string, time: string, stage: string) =>
+      `${entry} começa às ${time}${stage ? ` no ${stage}` : ""}. Prepara-te!`,
     openProfileAction: "Ver perfil →",
     openFestivalAction: "Ver cartaz →",
+    openComparisonAction: "Ver comparação →",
+    openAgendaAction: "Ver agenda →",
   },
   catalog: {
     addFestivalButton: "+ Adicionar festival",
@@ -987,12 +998,21 @@ export const ptPT: Dictionary = {
       "Novos artistas, alterações de horários e atualizações de datas ou localização.",
     prefSocialLabel: "Atividade social",
     prefSocialHint: "Pedidos de amizade, aceitações e amigos que se juntam aos teus festivais.",
+    prefGroupLabel: "Comparações e agendas conjuntas",
+    prefGroupHint: "Alterações em comparações e agendas que partilhas com amigos.",
+    prefRemindersLabel: "Lembretes de concertos",
+    prefRemindersHint: "Aviso 15–30 minutos antes dos concertos imperdíveis ou da agenda conjunta.",
     prefOn: "Ativo",
     prefOff: "Silenciado",
     devicesTitle: (count: number) =>
       count === 1 ? "1 dispositivo associado" : `${count} dispositivos associados`,
     thisDeviceBadge: "ESTE DISPOSITIVO",
     removeDeviceAction: "Remover",
+    actionOpenFestival: "Ver cartaz",
+    actionOpenProfile: "Ver perfil",
+    actionOpenComparison: "Ver comparação",
+    actionOpenAgenda: "Ver agenda",
+    actionDismiss: "Dispensar",
     bannerPrompt: "Ativa as notificações push para receberes avisos instantâneos no telemóvel.",
     bannerAction: "Configurar →",
     bannerDismissAria: "Ocultar aviso de notificações push",

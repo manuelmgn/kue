@@ -620,6 +620,9 @@ export const gl: Dictionary = {
     tagFriendRequest: "AMIZADE",
     tagFriendAccepted: "AMIGOS",
     tagFestivalJoined: "EN COMÚN",
+    tagComparison: "COMPARATIVA",
+    tagJointAgenda: "AXENDA",
+    tagReminder: "LEMBRETE",
     shortOpen: "Ver →",
     friendRequestReceived: (actor: string) => `@${actor} enviouche unha solicitude de amizade.`,
     friendRequestAccepted: (actor: string) => `@${actor} aceptou a túa solicitude de amizade.`,
@@ -636,8 +639,16 @@ export const gl: Dictionary = {
       `${festival} actualizou as súas datas ou localización.`,
     friendJoinedFestival: (actor: string, festival: string) =>
       `@${actor} tamén engadiu ${festival} aos seus festivais.`,
+    festivalComparisonUpdated: (actor: string, comparison: string, festival: string) =>
+      `@${actor} actualizou a comparativa "${comparison}" de ${festival}.`,
+    jointAgendaUpdated: (actor: string, agenda: string, festival: string) =>
+      `@${actor} actualizou a axenda conxunta "${agenda}" de ${festival}.`,
+    setReminder: (entry: string, time: string, stage: string) =>
+      `${entry} comeza ás ${time}${stage ? ` en ${stage}` : ""}. ¡Prepárate!`,
     openProfileAction: "Ver perfil →",
     openFestivalAction: "Ver cartaz →",
+    openComparisonAction: "Ver comparativa →",
+    openAgendaAction: "Ver axenda →",
   },
   catalog: {
     addFestivalButton: "+ Engadir festival",
@@ -986,12 +997,22 @@ export const gl: Dictionary = {
     prefSocialLabel: "Actividade social",
     prefSocialHint:
       "Solicitudes de amizade, aceptacións e amizades que se unen aos teus festivais.",
+    prefGroupLabel: "Comparativas e axendas conxuntas",
+    prefGroupHint: "Cambios en comparativas e axendas que compartiches cos teus amigos.",
+    prefRemindersLabel: "Lembretes de concertos",
+    prefRemindersHint:
+      "Aviso 15–30 minutos antes dos teus concertos imprescindibles ou da axenda conxunta.",
     prefOn: "Activado",
     prefOff: "Silenciado",
     devicesTitle: (count: number) =>
       count === 1 ? "1 dispositivo vinculado" : `${count} dispositivos vinculados`,
     thisDeviceBadge: "ESTE DISPOSITIVO",
     removeDeviceAction: "Quitar",
+    actionOpenFestival: "Ver cartaz",
+    actionOpenProfile: "Ver perfil",
+    actionOpenComparison: "Ver comparativa",
+    actionOpenAgenda: "Ver axenda",
+    actionDismiss: "Descartar",
     bannerPrompt: "Activa as notificacións push para recibir avisos ao instante no teu móbil.",
     bannerAction: "Configurar →",
     bannerDismissAria: "Ocultar aviso de notificacións push",

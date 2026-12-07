@@ -54,6 +54,9 @@ enum NotificationType {
   FESTIVAL_LINEUP_UPDATED
   FESTIVAL_METADATA_UPDATED
   FRIEND_JOINED_FESTIVAL
+  FESTIVAL_COMPARISON_UPDATED
+  JOINT_AGENDA_UPDATED
+  SET_REMINDER
 }
 
 model User {
@@ -72,6 +75,8 @@ model User {
   notesVisibility     VisibilityScope @default(FRIENDS)
   pushLineupUpdates   Boolean         @default(true)
   pushSocialActivity  Boolean         @default(true)
+  pushGroupActivity   Boolean         @default(true)
+  pushSetReminders    Boolean         @default(false)
   role                UserRole        @default(USER)
   isActive            Boolean         @default(true)
   invitedByLinkId     String?

@@ -42,6 +42,7 @@ interface FestivalGroupPlanningViewProps {
   isInMyFestivals: boolean;
   coincidingFriends: CoincidingFriendDTO[];
   initialComparison: FestivalComparisonTableDTO | null;
+  initialComparisonId?: string | null;
   initialSavedComparisons: SavedFestivalComparisonSummaryDTO[];
   initialAgendas: JointAgendaSummaryDTO[];
   initialAgendaDetail: JointAgendaDetailDTO | null;
@@ -58,6 +59,7 @@ export function FestivalGroupPlanningView({
   isInMyFestivals,
   coincidingFriends,
   initialComparison,
+  initialComparisonId = null,
   initialSavedComparisons,
   initialAgendas,
   initialAgendaDetail,
@@ -80,7 +82,7 @@ export function FestivalGroupPlanningView({
   );
   const [savedComparisons, setSavedComparisons] =
     useState<SavedFestivalComparisonSummaryDTO[]>(initialSavedComparisons);
-  const [activeComparisonId, setActiveComparisonId] = useState<string | null>(null);
+  const [activeComparisonId, setActiveComparisonId] = useState<string | null>(initialComparisonId);
   const [comparison, setComparison] = useState<FestivalComparisonTableDTO | null>(
     initialComparison,
   );

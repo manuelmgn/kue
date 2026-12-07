@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildPushNotificationPayload,
+  hashPushEndpoint,
+  isGroupNotificationType,
+  isReminderNotificationType,
   isValidPushEndpoint,
   parsePushDeviceLabel,
   resolveNotificationTargetUrl,
@@ -85,5 +89,86 @@ describe("Web Push domain helpers (Android & iOS)", () => {
     const bytes = urlBase64ToUint8Array(encoded);
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(bytes.length).toBeGreaterThan(0);
+  });
+
+  it("hashes endpoints to a stable, short SHA-256 fingerprint matching the server", async () => {
+    const endpoint = "https://fcm.googleapis.com/fcm/send/device-endpoint-123";
+    const expected = createHash("sha256").update(endpoint).digest("hex").slice(0, 16);
+
+    await expect(hashPushEndpoint(endpoint)).resolves.toBe(expected);
+    await expect(hashPushEndpoint(endpoint)).resolves.toBe(expected);
+    await expect(hashPushEndpoint(`${endpoint}-other`)).resolves.not.toBe(expected);
+  });
+
+  it("adds contextual notification actions for group planning changes", () => {
+    const comparisonPayload = buildPushNotificationPayload({
+      type: "FESTIVAL_COMPARISON_UPDATED",
+      editionId: "ed-2",
+      dict: getDictionary("es-ES"),
+      payload: {
+        actorUsername: "ana",
+        festivalName: "Sónar",
+        festivalYear: 2026,
+        festivalBrandSlug: "sonar",
+        festivalSlug: "sonar-2026",
+        comparisonId: "cmp-1",
+        comparisonName: "Sónar top",
+      },
+    });
+
+    expect(comparisonPayload.url).toBe(
+      "/festivals/sonar/2026/comparativa?tab=comparison&comparison=cmp-1",
+    );
+    expect(comparisonPayload.tag).toBe("kue-comparison-cmp-1");
+    expect(comparisonPayload.body).toContain("Sónar top");
+    expect(comparisonPayload.actions).toEqual([
+      { action: "open", title: "Ver comparativa" },
+      { action: "dismiss", title: "Descartar" },
+    ]);
+
+    const agendaPayload = buildPushNotificationPayload({
+      type: "JOINT_AGENDA_UPDATED",
+      editionId: "ed-2",
+      dict: getDictionary("gl"),
+      payload: {
+        actorUsername: "ana",
+        festivalName: "Sónar",
+        festivalYear: 2026,
+        festivalBrandSlug: "sonar",
+        festivalSlug: "sonar-2026",
+        agendaId: "ag-1",
+        agendaName: "Axenda do sábado",
+      },
+    });
+
+    expect(agendaPayload.url).toBe("/festivals/sonar/2026/comparativa?tab=agenda&agenda=ag-1");
+    expect(agendaPayload.tag).toBe("kue-agenda-ag-1");
+    expect(agendaPayload.actions[0]?.title).toBe("Ver axenda");
+
+    const reminderPayload = buildPushNotificationPayload({
+      type: "SET_REMINDER",
+      editionId: "ed-2",
+      dict: getDictionary("pt-PT"),
+      payload: {
+        festivalName: "Sónar",
+        festivalYear: 2026,
+        festivalBrandSlug: "sonar",
+        festivalSlug: "sonar-2026",
+        entryId: "entry-9",
+        entryLabel: "Caribou",
+        setTime: "23:15",
+        stage: "SonarLab",
+      },
+    });
+
+    expect(reminderPayload.title).toBe("KUE · Caribou");
+    expect(reminderPayload.body).toContain("23:15");
+    expect(reminderPayload.body).toContain("SonarLab");
+    expect(reminderPayload.tag).toBe("kue-reminder-entry-9");
+    expect(reminderPayload.actions[0]?.title).toBe("Ver cartaz");
+
+    expect(isGroupNotificationType("JOINT_AGENDA_UPDATED")).toBe(true);
+    expect(isGroupNotificationType("SET_REMINDER")).toBe(false);
+    expect(isReminderNotificationType("SET_REMINDER")).toBe(true);
   });
 });

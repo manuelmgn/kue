@@ -404,6 +404,7 @@ self.addEventListener("push", (event) => {
     badge: "/icons/badge-96.png?v=2",
     badgeCount: undefined,
     type: "NOTIFICATION",
+    actions: [],
   };
 
   if (event.data) {
@@ -421,7 +422,24 @@ self.addEventListener("push", (event) => {
   }
 
   const targetUrl = sanitizeNotificationUrl(data.url);
-  const showPromise = self.registration.showNotification(data.title || "KUE", {
+  // iOS Safari ignores unsupported options and Android/Chrome render them as inline
+  // buttons. Keep at most two sanitized actions so malformed payloads cannot break
+  // showNotification on any platform.
+  const actions = Array.isArray(data.actions)
+    ? data.actions
+        .filter(
+          (action) =>
+            action &&
+            typeof action.action === "string" &&
+            typeof action.title === "string" &&
+            action.action.length > 0 &&
+            action.title.length > 0,
+        )
+        .slice(0, 2)
+        .map((action) => ({ action: action.action, title: action.title }))
+    : [];
+
+  const notificationOptions = {
     body: data.body || "",
     icon: data.icon || "/icons/icon-192.png?v=2",
     badge: data.badge || "/icons/badge-96.png?v=2",
@@ -431,7 +449,10 @@ self.addEventListener("push", (event) => {
       url: targetUrl,
       type: data.type || "NOTIFICATION",
     },
-  });
+    ...(actions.length > 0 ? { actions } : {}),
+  };
+
+  const showPromise = self.registration.showNotification(data.title || "KUE", notificationOptions);
 
   const badgePromise =
     typeof data.badgeCount === "number" &&
@@ -463,6 +484,12 @@ self.addEventListener("push", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
+  // The "dismiss" action only closes the notification without opening a window.
+  if (event.action === "dismiss") {
+    event.notification.close();
+    return;
+  }
+
   event.notification.close();
   const targetUrl = sanitizeNotificationUrl(event.notification.data?.url);
   const absoluteTarget = new URL(targetUrl, self.location.origin).href;
