@@ -57,6 +57,42 @@ export function SpotifyLogoIcon({ className = "", ...props }: PlatformIconProps)
 }
 
 /**
+ * Monochrome Qobuz vinyl-Q emblem SVG with an even-odd center cutout.
+ */
+export function QobuzLogoIcon({ className = "", ...props }: PlatformIconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`h-[1.05em] w-auto shrink-0 fill-current ${className}`}
+      {...props}
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M11.5 1a10.5 10.5 0 1 0 5.65 19.35l2.7 2.7a1.25 1.25 0 0 0 1.77-1.77l-2.7-2.7A10.5 10.5 0 0 0 11.5 1Zm0 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 4.25a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5Z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Monochrome Bandcamp parallelogram emblem SVG.
+ */
+export function BandcampLogoIcon({ className = "", ...props }: PlatformIconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 17"
+      className={`h-[0.95em] w-auto shrink-0 fill-current ${className}`}
+      {...props}
+    >
+      <path d="M0 15.5 6.8 1.5H24l-6.8 14H0Z" />
+    </svg>
+  );
+}
+
+/**
  * Compact cross-platform Apple logo + "M" badge label.
  */
 export function AppleMusicShortLabel() {
@@ -86,6 +122,28 @@ export function SpotifyShortLabel() {
   return (
     <span className="inline-flex items-center">
       <SpotifyLogoIcon />
+    </span>
+  );
+}
+
+/**
+ * Compact cross-platform Qobuz logo badge label.
+ */
+export function QobuzShortLabel() {
+  return (
+    <span className="inline-flex items-center">
+      <QobuzLogoIcon />
+    </span>
+  );
+}
+
+/**
+ * Compact cross-platform Bandcamp logo badge label.
+ */
+export function BandcampShortLabel() {
+  return (
+    <span className="inline-flex items-center">
+      <BandcampLogoIcon />
     </span>
   );
 }

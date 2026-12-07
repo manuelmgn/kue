@@ -2,12 +2,14 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
 import {
   AppleMusicShortLabel,
-  ExternalMusicLinks,
+  BandcampShortLabel,
+  QobuzShortLabel,
   SpotifyShortLabel,
   YouTubeShortLabel,
-} from "@/components/ui/ExternalMusicLinks";
+} from "@/components/ui/MusicPlatformIcons";
 import { ScoreBadge } from "@/components/ui/ScoreBadge";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { useDebouncedSave } from "@/components/ui/useDebouncedSave";
@@ -78,6 +80,16 @@ describe("shared UI primitives", () => {
     const { container } = render(<SpotifyShortLabel />);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(container.textContent).toBe("");
+  });
+
+  it("renders QobuzShortLabel and BandcampShortLabel with inline SVG icons", () => {
+    const qobuz = render(<QobuzShortLabel />);
+    expect(qobuz.container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(qobuz.container.textContent).toBe("");
+
+    const bandcamp = render(<BandcampShortLabel />);
+    expect(bandcamp.container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(bandcamp.container.textContent).toBe("");
   });
 
   it("supports dismissible StatusBanner", () => {
