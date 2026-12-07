@@ -3,8 +3,9 @@ import { getDb } from "@/server/db";
 import { createNotification, parseNotificationPayload } from "@/server/services/notifications";
 
 const DEFAULT_TIME_ZONE = "Europe/Madrid";
-const REMINDER_MIN_LEAD_MINUTES = 15;
-const REMINDER_MAX_LEAD_MINUTES = 30;
+// Window wider than the 15-minute cadence/jitter on Vercel Hobby so no set is missed.
+const REMINDER_MIN_LEAD_MINUTES = 10;
+const REMINDER_MAX_LEAD_MINUTES = 35;
 
 export interface LocalDateContext {
   isoDate: string;

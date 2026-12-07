@@ -27,7 +27,7 @@
       "function": "api/schedules/lineup-sync"
     },
     "set-reminders": {
-      "schedule": "*/5 * * * *",
+      "schedule": "*/15 * * * *",
       "function": "api/schedules/set-reminders"
     }
   }
