@@ -12,11 +12,22 @@ export interface EntityMigrationStats {
   errors: number;
 }
 
+export interface LegacyBlobArtworkCounts {
+  artists: number;
+  albums: number;
+  total: number;
+}
+
 export interface MigrateBlobArtworkResult {
   dryRun: boolean;
   artists: EntityMigrationStats;
   albums: EntityMigrationStats;
   blobsDeleted: number;
+  unresolvedArtistIds: string[];
+  unresolvedAlbumIds: string[];
+  erroredArtistIds: string[];
+  erroredAlbumIds: string[];
+  stoppedByDeadline: boolean;
 }
 
 export interface MigrateBlobArtworkProgress {
@@ -55,6 +66,7 @@ export interface BlobMigrationDb {
         imageLocked: false;
         imagePath: { not: null };
         NOT: [{ imagePath: { startsWith: "https://" } }, { imagePath: { startsWith: "http://" } }];
+        id?: { notIn: string[] };
       };
       select: {
         id: true;
@@ -84,6 +96,7 @@ export interface BlobMigrationDb {
       where: {
         coverPath: { not: null };
         NOT: [{ coverPath: { startsWith: "https://" } }, { coverPath: { startsWith: "http://" } }];
+        id?: { notIn: string[] };
       };
       select: {
         id: true;
@@ -118,6 +131,10 @@ export interface MigrateBlobArtworkOptions {
   concurrency?: number;
   includeArtists?: boolean;
   includeAlbums?: boolean;
+  excludeArtistIds?: ReadonlyArray<string>;
+  excludeAlbumIds?: ReadonlyArray<string>;
+  /** Epoch ms timestamp after which no new items are started. */
+  deadlineMs?: number;
   mediaDir?: string;
   onProgress?: (event: MigrateBlobArtworkProgress) => void;
   resolveArtistMediaFn?: typeof resolveArtistMedia;
@@ -128,6 +145,42 @@ export interface MigrateBlobArtworkOptions {
 
 function emptyStats(): EntityMigrationStats {
   return { scanned: 0, migrated: 0, unresolved: 0, skipped: 0, errors: 0 };
+}
+
+/**
+ * Counts legacy relative artist photos (unlocked) and album covers still stored outside external
+ * HTTPS URLs. Uses only database counts (zero Vercel Blob operations).
+ */
+export async function countLegacyBlobArtwork(
+  options: {
+    db?: PrismaClient;
+    excludeArtistIds?: ReadonlyArray<string>;
+    excludeAlbumIds?: ReadonlyArray<string>;
+  } = {},
+): Promise<LegacyBlobArtworkCounts> {
+  const db = options.db ?? getDb();
+  const excludeArtists = options.excludeArtistIds?.filter(Boolean) ?? [];
+  const excludeAlbums = options.excludeAlbumIds?.filter(Boolean) ?? [];
+
+  const [artists, albums] = await Promise.all([
+    db.artist.count({
+      where: {
+        imageLocked: false,
+        imagePath: { not: null },
+        NOT: [{ imagePath: { startsWith: "https://" } }, { imagePath: { startsWith: "http://" } }],
+        ...(excludeArtists.length > 0 ? { id: { notIn: excludeArtists } } : {}),
+      },
+    }),
+    db.album.count({
+      where: {
+        coverPath: { not: null },
+        NOT: [{ coverPath: { startsWith: "https://" } }, { coverPath: { startsWith: "http://" } }],
+        ...(excludeAlbums.length > 0 ? { id: { notIn: excludeAlbums } } : {}),
+      },
+    }),
+  ]);
+
+  return { artists, albums, total: artists + albums };
 }
 
 async function resolveFirstExternalUrl(
@@ -149,13 +202,19 @@ async function resolveFirstExternalUrl(
 async function runWithConcurrency<T>(
   items: ReadonlyArray<T>,
   concurrency: number,
+  shouldStop: () => boolean,
   worker: (item: T) => Promise<void>,
-): Promise<void> {
+): Promise<boolean> {
   const limit = Math.max(1, Math.floor(concurrency));
   let index = 0;
+  let stoppedEarly = false;
 
   async function next(): Promise<void> {
     while (index < items.length) {
+      if (shouldStop()) {
+        stoppedEarly = true;
+        return;
+      }
       const currentIndex = index;
       index += 1;
       const item = items[currentIndex];
@@ -167,6 +226,7 @@ async function runWithConcurrency<T>(
 
   const runners = Array.from({ length: Math.min(limit, items.length) }, () => next());
   await Promise.all(runners);
+  return stoppedEarly;
 }
 
 /**
@@ -191,6 +251,10 @@ export async function migrateLegacyBlobArtwork(
     typeof options.limit === "number" && Number.isFinite(options.limit) && options.limit > 0
       ? Math.floor(options.limit)
       : undefined;
+  const excludeArtists = options.excludeArtistIds?.filter(Boolean) ?? [];
+  const excludeAlbums = options.excludeAlbumIds?.filter(Boolean) ?? [];
+  const deadlineMs = options.deadlineMs;
+  const isPastDeadline = () => deadlineMs !== undefined && Date.now() >= deadlineMs;
 
   const resolveArtist = options.resolveArtistMediaFn ?? resolveArtistMedia;
   const resolveAlbumCovers = options.resolveAlbumCoverCandidatesFn ?? resolveAlbumCoverCandidates;
@@ -199,14 +263,20 @@ export async function migrateLegacyBlobArtwork(
 
   const artistsStats = emptyStats();
   const albumsStats = emptyStats();
+  const unresolvedArtistIds: string[] = [];
+  const unresolvedAlbumIds: string[] = [];
+  const erroredArtistIds: string[] = [];
+  const erroredAlbumIds: string[] = [];
   let blobsDeleted = 0;
+  let stoppedByDeadline = false;
 
-  if (includeArtists) {
+  if (includeArtists && !isPastDeadline()) {
     const candidateArtists = await db.artist.findMany({
       where: {
         imageLocked: false,
         imagePath: { not: null },
         NOT: [{ imagePath: { startsWith: "https://" } }, { imagePath: { startsWith: "http://" } }],
+        ...(excludeArtists.length > 0 ? { id: { notIn: excludeArtists } } : {}),
       },
       select: {
         id: true,
@@ -225,87 +295,98 @@ export async function migrateLegacyBlobArtwork(
         Boolean(artist.imagePath && !isExternalMediaUrl(artist.imagePath)),
     );
 
-    await runWithConcurrency(legacyArtists, concurrency, async (artist) => {
-      artistsStats.scanned += 1;
-      const legacyPath = artist.imagePath;
-      try {
-        const media = await resolveArtist({
-          artistName: artist.name,
-          mbid: artist.mbid,
-          existingBio: artist.bio,
-        });
-        const externalUrl = await resolveFirstExternalUrl(media.photoCandidates, resolveExternal);
-        if (!externalUrl) {
-          artistsStats.unresolved += 1;
-          options.onProgress?.({
-            entity: "artist",
-            id: artist.id,
-            label: artist.name,
-            outcome: "unresolved",
-            legacyPath,
-            externalUrl: null,
+    const stopped = await runWithConcurrency(
+      legacyArtists,
+      concurrency,
+      isPastDeadline,
+      async (artist) => {
+        artistsStats.scanned += 1;
+        const legacyPath = artist.imagePath;
+        try {
+          const media = await resolveArtist({
+            artistName: artist.name,
+            mbid: artist.mbid,
+            existingBio: artist.bio,
           });
-          return;
-        }
-
-        if (!dryRun) {
-          const updated = await db.artist.updateMany({
-            where: {
-              id: artist.id,
-              imagePath: legacyPath,
-              imageLocked: false,
-            },
-            data: {
-              imagePath: externalUrl,
-              ...(media.deezerId && !artist.deezerId ? { deezerId: media.deezerId } : {}),
-            },
-          });
-
-          if (updated.count === 0) {
-            artistsStats.skipped += 1;
+          const externalUrl = await resolveFirstExternalUrl(media.photoCandidates, resolveExternal);
+          if (!externalUrl) {
+            artistsStats.unresolved += 1;
+            unresolvedArtistIds.push(artist.id);
             options.onProgress?.({
               entity: "artist",
               id: artist.id,
               label: artist.name,
-              outcome: "skipped",
+              outcome: "unresolved",
               legacyPath,
-              externalUrl,
+              externalUrl: null,
             });
             return;
           }
 
-          await deleteMedia(legacyPath, options.mediaDir);
-          blobsDeleted += 1;
-        }
+          if (!dryRun) {
+            const updated = await db.artist.updateMany({
+              where: {
+                id: artist.id,
+                imagePath: legacyPath,
+                imageLocked: false,
+              },
+              data: {
+                imagePath: externalUrl,
+                ...(media.deezerId && !artist.deezerId ? { deezerId: media.deezerId } : {}),
+              },
+            });
 
-        artistsStats.migrated += 1;
-        options.onProgress?.({
-          entity: "artist",
-          id: artist.id,
-          label: artist.name,
-          outcome: "migrated",
-          legacyPath,
-          externalUrl,
-        });
-      } catch (err: unknown) {
-        artistsStats.errors += 1;
-        options.onProgress?.({
-          entity: "artist",
-          id: artist.id,
-          label: artist.name,
-          outcome: "error",
-          legacyPath,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    });
+            if (updated.count === 0) {
+              artistsStats.skipped += 1;
+              options.onProgress?.({
+                entity: "artist",
+                id: artist.id,
+                label: artist.name,
+                outcome: "skipped",
+                legacyPath,
+                externalUrl,
+              });
+              return;
+            }
+
+            await deleteMedia(legacyPath, options.mediaDir);
+            blobsDeleted += 1;
+          }
+
+          artistsStats.migrated += 1;
+          options.onProgress?.({
+            entity: "artist",
+            id: artist.id,
+            label: artist.name,
+            outcome: "migrated",
+            legacyPath,
+            externalUrl,
+          });
+        } catch (err: unknown) {
+          artistsStats.errors += 1;
+          erroredArtistIds.push(artist.id);
+          options.onProgress?.({
+            entity: "artist",
+            id: artist.id,
+            label: artist.name,
+            outcome: "error",
+            legacyPath,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      },
+    );
+    if (stopped) {
+      stoppedByDeadline = true;
+    }
   }
 
-  if (includeAlbums) {
+  if (includeAlbums && !stoppedByDeadline && !isPastDeadline()) {
     const candidateAlbums = await db.album.findMany({
       where: {
         coverPath: { not: null },
         NOT: [{ coverPath: { startsWith: "https://" } }, { coverPath: { startsWith: "http://" } }],
+        ...(excludeAlbums.length > 0 ? { id: { notIn: excludeAlbums } } : {}),
       },
       select: {
         id: true,
@@ -327,79 +408,91 @@ export async function migrateLegacyBlobArtwork(
         Boolean(album.coverPath && !isExternalMediaUrl(album.coverPath)),
     );
 
-    await runWithConcurrency(legacyAlbums, concurrency, async (album) => {
-      albumsStats.scanned += 1;
-      const legacyPath = album.coverPath;
-      const label = `${album.artist.name} — ${album.title}`;
-      try {
-        const candidates = await resolveAlbumCovers({
-          artistName: album.artist.name,
-          albumTitle: album.title,
-          releaseGroupMbid: album.mbid,
-        });
-        const externalUrl = await resolveFirstExternalUrl(candidates, resolveExternal);
-        if (!externalUrl) {
-          albumsStats.unresolved += 1;
-          options.onProgress?.({
-            entity: "album",
-            id: album.id,
-            label,
-            outcome: "unresolved",
-            legacyPath,
-            externalUrl: null,
+    const stopped = await runWithConcurrency(
+      legacyAlbums,
+      concurrency,
+      isPastDeadline,
+      async (album) => {
+        albumsStats.scanned += 1;
+        const legacyPath = album.coverPath;
+        const label = `${album.artist.name} — ${album.title}`;
+        try {
+          const candidates = await resolveAlbumCovers({
+            artistName: album.artist.name,
+            albumTitle: album.title,
+            releaseGroupMbid: album.mbid,
           });
-          return;
-        }
-
-        if (!dryRun) {
-          const updated = await db.album.updateMany({
-            where: {
-              id: album.id,
-              coverPath: legacyPath,
-            },
-            data: {
-              coverPath: externalUrl,
-            },
-          });
-
-          if (updated.count === 0) {
-            albumsStats.skipped += 1;
+          const externalUrl = await resolveFirstExternalUrl(candidates, resolveExternal);
+          if (!externalUrl) {
+            albumsStats.unresolved += 1;
+            unresolvedAlbumIds.push(album.id);
             options.onProgress?.({
               entity: "album",
               id: album.id,
               label,
-              outcome: "skipped",
+              outcome: "unresolved",
               legacyPath,
-              externalUrl,
+              externalUrl: null,
             });
             return;
           }
 
-          await deleteMedia(legacyPath, options.mediaDir);
-          blobsDeleted += 1;
-        }
+          if (!dryRun) {
+            const updated = await db.album.updateMany({
+              where: {
+                id: album.id,
+                coverPath: legacyPath,
+              },
+              data: {
+                coverPath: externalUrl,
+              },
+            });
 
-        albumsStats.migrated += 1;
-        options.onProgress?.({
-          entity: "album",
-          id: album.id,
-          label,
-          outcome: "migrated",
-          legacyPath,
-          externalUrl,
-        });
-      } catch (err: unknown) {
-        albumsStats.errors += 1;
-        options.onProgress?.({
-          entity: "album",
-          id: album.id,
-          label,
-          outcome: "error",
-          legacyPath,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    });
+            if (updated.count === 0) {
+              albumsStats.skipped += 1;
+              options.onProgress?.({
+                entity: "album",
+                id: album.id,
+                label,
+                outcome: "skipped",
+                legacyPath,
+                externalUrl,
+              });
+              return;
+            }
+
+            await deleteMedia(legacyPath, options.mediaDir);
+            blobsDeleted += 1;
+          }
+
+          albumsStats.migrated += 1;
+          options.onProgress?.({
+            entity: "album",
+            id: album.id,
+            label,
+            outcome: "migrated",
+            legacyPath,
+            externalUrl,
+          });
+        } catch (err: unknown) {
+          albumsStats.errors += 1;
+          erroredAlbumIds.push(album.id);
+          options.onProgress?.({
+            entity: "album",
+            id: album.id,
+            label,
+            outcome: "error",
+            legacyPath,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      },
+    );
+    if (stopped) {
+      stoppedByDeadline = true;
+    }
+  } else if (includeAlbums && isPastDeadline()) {
+    stoppedByDeadline = true;
   }
 
   return {
@@ -407,5 +500,10 @@ export async function migrateLegacyBlobArtwork(
     artists: artistsStats,
     albums: albumsStats,
     blobsDeleted,
+    unresolvedArtistIds,
+    unresolvedAlbumIds,
+    erroredArtistIds,
+    erroredAlbumIds,
+    stoppedByDeadline,
   };
 }

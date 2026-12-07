@@ -17,6 +17,7 @@ import {
 } from "@/actions/admin-actions";
 import { createFestivalAction, createFestivalEditionAction } from "@/actions/festival-actions";
 import { AdminArtistsPanel } from "@/components/features/AdminArtistsPanel";
+import { AdminBlobMigrationBanner } from "@/components/features/AdminBlobMigrationBanner";
 import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
 import {
   type EditableSocialLinkRow,
@@ -46,6 +47,7 @@ import {
 import { useI18n } from "@/i18n/context";
 import type { InvitationLinkDTO, InvitationStatus } from "@/server/services/invitations";
 import type { AdminDashboardStatsDTO, AdminUserRowDTO } from "@/server/services/users";
+import type { LegacyBlobArtworkCounts } from "@/server/sync/migrate-blob-artwork";
 
 interface AdminDashboardViewProps {
   currentUserId: string;
@@ -54,6 +56,7 @@ interface AdminDashboardViewProps {
   initialInvitations: InvitationLinkDTO[];
   initialCatalog: CatalogFestivalDTO[];
   initialArtists?: AdminArtistListDTO | undefined;
+  initialLegacyBlobCounts?: LegacyBlobArtworkCounts | undefined;
   initialTab?: "users" | "invitations" | "catalog" | "artists" | undefined;
   initialEditFestivalId?: string | undefined;
 }
@@ -93,6 +96,7 @@ export function AdminDashboardView({
   initialInvitations,
   initialCatalog,
   initialArtists,
+  initialLegacyBlobCounts,
   initialTab = "users",
   initialEditFestivalId,
 }: AdminDashboardViewProps) {
@@ -881,6 +885,10 @@ export function AdminDashboardView({
           </div>
         ))}
       </div>
+
+      {initialLegacyBlobCounts && initialLegacyBlobCounts.total > 0 ? (
+        <AdminBlobMigrationBanner initialCounts={initialLegacyBlobCounts} />
+      ) : null}
 
       {/* Inline Create User form */}
       {showCreateUser ? (

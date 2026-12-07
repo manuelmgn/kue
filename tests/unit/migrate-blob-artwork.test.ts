@@ -114,6 +114,11 @@ describe("server/sync/migrate-blob-artwork", () => {
       artists: { scanned: 2, migrated: 1, unresolved: 1, skipped: 0, errors: 0 },
       albums: { scanned: 1, migrated: 1, unresolved: 0, skipped: 0, errors: 0 },
       blobsDeleted: 2,
+      unresolvedArtistIds: ["art_2"],
+      unresolvedAlbumIds: [],
+      erroredArtistIds: [],
+      erroredAlbumIds: [],
+      stoppedByDeadline: false,
     });
 
     expect(artistUpdateMany).toHaveBeenCalledWith({
@@ -187,6 +192,11 @@ describe("server/sync/migrate-blob-artwork", () => {
       artists: { scanned: 1, migrated: 1, unresolved: 0, skipped: 0, errors: 0 },
       albums: { scanned: 1, migrated: 1, unresolved: 0, skipped: 0, errors: 0 },
       blobsDeleted: 0,
+      unresolvedArtistIds: [],
+      unresolvedAlbumIds: [],
+      erroredArtistIds: [],
+      erroredAlbumIds: [],
+      stoppedByDeadline: false,
     });
     expect(artistUpdateMany).not.toHaveBeenCalled();
     expect(albumUpdateMany).not.toHaveBeenCalled();
@@ -276,6 +286,32 @@ describe("server/sync/migrate-blob-artwork", () => {
       errors: 1,
     });
     expect(result.blobsDeleted).toBe(1);
+    expect(result.erroredAlbumIds).toEqual(["alb_fail"]);
     expect(deleteMediaFileFn).toHaveBeenCalledWith("albums/alb_ok-222.webp", undefined);
+  });
+
+  it("stops early without starting new items when deadlineMs is already reached", async () => {
+    const { db, artistFindMany, albumFindMany } = createMockDb({
+      artists: [
+        {
+          id: "art_1",
+          name: "Autechre",
+          mbid: null,
+          bio: null,
+          deezerId: null,
+          imagePath: "artists/art_1-old.webp",
+        },
+      ],
+    });
+
+    const result = await migrateLegacyBlobArtwork({
+      db,
+      deadlineMs: Date.now() - 1_000,
+    });
+
+    expect(result.stoppedByDeadline).toBe(true);
+    expect(result.artists.scanned).toBe(0);
+    expect(artistFindMany).not.toHaveBeenCalled();
+    expect(albumFindMany).not.toHaveBeenCalled();
   });
 });

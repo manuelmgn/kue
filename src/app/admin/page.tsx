@@ -9,6 +9,7 @@ import { listAdminArtists } from "@/server/services/artists";
 import { listAllCatalogFestivals } from "@/server/services/festivals";
 import { listInvitationLinks } from "@/server/services/invitations";
 import { getAdminDashboardData } from "@/server/services/users";
+import { countLegacyBlobArtwork } from "@/server/sync/migrate-blob-artwork";
 
 export const dynamic = "force-dynamic";
 
@@ -18,15 +19,23 @@ interface AdminPageProps {
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
   const admin = await requirePageAdmin();
-  const [params, { locale }, dashboard, invitations, rawCatalog, initialArtists] =
-    await Promise.all([
-      searchParams,
-      getServerDictionary(),
-      getAdminDashboardData(),
-      listInvitationLinks(),
-      listAllCatalogFestivals(admin.id),
-      listAdminArtists({ page: 1, pageSize: 50 }),
-    ]);
+  const [
+    params,
+    { locale },
+    dashboard,
+    invitations,
+    rawCatalog,
+    initialArtists,
+    initialLegacyBlobCounts,
+  ] = await Promise.all([
+    searchParams,
+    getServerDictionary(),
+    getAdminDashboardData(),
+    listInvitationLinks(),
+    listAllCatalogFestivals(admin.id),
+    listAdminArtists({ page: 1, pageSize: 50 }),
+    countLegacyBlobArtwork(),
+  ]);
 
   const initialEditFestivalId = params.editFestival?.trim() || undefined;
   const initialTab: "users" | "invitations" | "catalog" | "artists" =
@@ -103,6 +112,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       initialInvitations={invitations}
       initialCatalog={catalog}
       initialArtists={initialArtists}
+      initialLegacyBlobCounts={initialLegacyBlobCounts}
       initialTab={initialTab}
       initialEditFestivalId={initialEditFestivalId}
     />
