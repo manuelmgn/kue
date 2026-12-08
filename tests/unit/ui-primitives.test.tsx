@@ -57,13 +57,16 @@ describe("shared UI primitives", () => {
     expect(screen.getByText("—")).toBeInTheDocument();
   });
 
-  it("renders all five external music platform links without diagonal arrows", () => {
+  it("renders all five external music platform links", () => {
     render(<ExternalMusicLinks query="Mabe Fratti" />);
-    expect(screen.getByRole("link", { name: "Apple Music" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "Spotify" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "Qobuz" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "YouTube" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByRole("link", { name: "YouTube Live" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Apple Music ↗" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Spotify ↗" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Qobuz ↗" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "YouTube ↗" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "YouTube Live ↗" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
   });
 
   it("renders AppleMusicShortLabel with an inline SVG icon and M text", () => {

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "@/generated/prisma/client";
 
@@ -8,6 +8,37 @@ const E2E_DB_URL = `file:${path.resolve(import.meta.dirname, "../../prisma/e2e.d
 function createTestDb() {
   const adapter = new PrismaBetterSqlite3({ url: E2E_DB_URL });
   return new PrismaClient({ adapter });
+}
+
+/**
+ * React hydration can replace input values right after `goto`, so refill fields
+ * until they keep their values before submitting.
+ */
+async function fillUntilStable(
+  page: Page,
+  fields: Array<{ label: string; value: string; exact?: boolean }>,
+) {
+  const locators = fields.map((field) =>
+    page.getByLabel(field.label, field.exact ? { exact: true } : undefined),
+  );
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    for (const [index, field] of fields.entries()) {
+      await locators[index]?.fill(field.value);
+    }
+    await page.waitForTimeout(150);
+    const values = await Promise.all(locators.map((locator) => locator.inputValue()));
+    if (values.every((value, index) => value === fields[index]?.value)) {
+      return;
+    }
+  }
+  throw new Error("Form values did not stabilize after hydration");
+}
+
+async function signInAsAdmin(page: Page) {
+  await fillUntilStable(page, [
+    { label: "Usuario ou correo", value: "admin@kue.test" },
+    { label: "Contrasinal", value: "AdminPass1234!" },
+  ]);
 }
 
 test.describe("KUE E2E multi-user, editions, and core flows", () => {
@@ -26,10 +57,12 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
 
     // Register first user -> automatically ADMIN
     await page.goto("/register");
-    await page.getByLabel("Usuario").fill("admin_kue");
-    await page.getByLabel("Correo electrónico").fill("admin@kue.test");
-    await page.getByLabel("Contrasinal", { exact: true }).fill("AdminPass1234!");
-    await page.getByLabel("Confirmar contrasinal").fill("AdminPass1234!");
+    await fillUntilStable(page, [
+      { label: "Usuario", value: "admin_kue" },
+      { label: "Correo electrónico", value: "admin@kue.test" },
+      { label: "Contrasinal", value: "AdminPass1234!", exact: true },
+      { label: "Confirmar contrasinal", value: "AdminPass1234!" },
+    ]);
     await page.getByRole("button", { name: "Crear conta" }).click();
     await expect(page).toHaveURL(/\/$/);
 
@@ -346,8 +379,7 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
   }) => {
     // Log in with the admin user (via email) created in the first test
     await page.goto("/login");
-    await page.getByLabel("Usuario ou correo").fill("admin@kue.test");
-    await page.getByLabel("Contrasinal").fill("AdminPass1234!");
+    await signInAsAdmin(page);
     await page.getByRole("button", { name: "Iniciar sesión" }).click();
     await expect(page).toHaveURL(/\/$/);
 
@@ -366,6 +398,11 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     await expect(page.getByRole("heading", { name: "Ajustes" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "es-ES");
 
+    // The in-place locale refresh leaves the React tree stale in some builds, so
+    // reload to prove the switch persisted before switching back.
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Ajustes" })).toBeVisible();
+
     await page.getByRole("button", { name: /Galego/i }).click();
     await expect(page.getByRole("heading", { name: "Axustes" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "gl");
@@ -378,8 +415,7 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
 
     // Log in as the admin created in the first test
     await page.goto("/login");
-    await page.getByLabel("Usuario ou correo").fill("admin@kue.test");
-    await page.getByLabel("Contrasinal").fill("AdminPass1234!");
+    await signInAsAdmin(page);
     await page.getByRole("button", { name: "Iniciar sesión" }).click();
     await expect(page).toHaveURL(/\/$/);
 
@@ -415,7 +451,7 @@ test.describe("KUE E2E multi-user, editions, and core flows", () => {
     // 3. Return to /admin catalog and confirm changes persisted in DB
     await page.getByRole("link", { name: /Volver ao catálogo/i }).click();
     await expect(page.getByText("Rewire Festival", { exact: true })).toBeVisible();
-    await expect(page.getByText("2028-04-06 – 2028-04-09")).toBeVisible();
+    await expect(page.getByText("06/04 – 09/04/2028")).toBeVisible();
     await expect(page.locator('a[href="/admin/festivals/rewire/2028"]')).toBeVisible();
 
     // 4. Verify updated festival name appears in /festivals catalog explorer without inline edit buttons

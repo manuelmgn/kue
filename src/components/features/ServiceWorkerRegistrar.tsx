@@ -128,6 +128,10 @@ export function ServiceWorkerRegistrar() {
 
     let registration: ServiceWorkerRegistration | null = null;
     let refreshing = false;
+    // The first controllerchange happens when the just-installed worker claims this
+    // page. Reloading there would wipe forms and in-flight navigation, so only reload
+    // when an updated worker replaces an already-controlling one.
+    let hadController = Boolean(navigator.serviceWorker.controller);
 
     const watchInstalling = (worker: ServiceWorker | null) => {
       if (!worker) return;
@@ -179,6 +183,10 @@ export function ServiceWorkerRegistrar() {
     };
 
     const handleControllerChange = () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
       if (refreshing) return;
       refreshing = true;
       window.location.reload();

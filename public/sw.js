@@ -1,4 +1,4 @@
-const CACHE_NAME = "kue-shell-v15";
+const CACHE_NAME = "kue-shell-v16";
 const PAGES_CACHE_NAME = "kue-pages-v1";
 const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";
@@ -7,6 +7,7 @@ const OFFLINE_DB_VERSION = 1;
 const OFFLINE_STORE_NAME = "entry-mutations";
 const OFFLINE_SYNC_TAG = "kue-offline-sync";
 const PRECACHE_IMAGE_LIMIT = 80;
+const OFFLINE_FALLBACK_PATH = "/offline";
 const ACTIVE_CACHES = new Set([CACHE_NAME, PAGES_CACHE_NAME, RSC_CACHE_NAME, MEDIA_CACHE_NAME]);
 const STATIC_SHELL_URLS = [
   "/offline",
@@ -31,11 +32,34 @@ async function trimCache(cache, maxEntries) {
   }
 }
 
+// The offline fallback is prerendered, so its build-hashed scripts and styles are
+// not part of STATIC_SHELL_URLS. Parse the document once at install time and cache
+// every same-origin Next asset it references, otherwise an offline visit loads the
+// fallback document but its chunk requests fail and Next reloads into an error page.
+async function cacheOfflineFallbackAssets(cache) {
+  const response = await fetch(OFFLINE_FALLBACK_PATH, { cache: "reload" });
+  if (!response.ok) {
+    return;
+  }
+  const html = await response.text();
+  const assetUrls = new Set();
+  for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
+    const assetUrl = match[1];
+    if (assetUrl) {
+      assetUrls.add(assetUrl.replaceAll("&amp;", "&"));
+    }
+  }
+  await Promise.allSettled([...assetUrls].map((url) => cache.add(url)));
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => Promise.allSettled(STATIC_SHELL_URLS.map((url) => cache.add(url))))
+      .then(async (cache) => {
+        await Promise.allSettled(STATIC_SHELL_URLS.map((url) => cache.add(url)));
+        await cacheOfflineFallbackAssets(cache).catch(() => undefined);
+      })
       .catch(() => undefined),
   );
 });
