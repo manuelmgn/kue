@@ -98,7 +98,7 @@ test.describe("PWA E2E: service worker, manifest, offline fallback and cache dia
       };
     });
     expect(registration.activeState).toBe("activated");
-    expect(registration.scope).toBe("http://127.0.0.1:5035/");
+    expect(registration.scope).toBe(`${new URL(page.url()).origin}/`);
     expect(registration.scriptURL).toContain("/sw.js");
 
     const manifestResponse = await page.request.get("/manifest.webmanifest");

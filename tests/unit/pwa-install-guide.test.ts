@@ -58,6 +58,16 @@ describe("PWA platform detection", () => {
 
     setUserAgent(IOS_EDGE_UA);
     expect(detectIosBrowser()).toBe("edge");
+
+    setUserAgent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/312.0 Mobile/15E148 Safari/604.1",
+    );
+    expect(detectIosBrowser()).toBe("other");
+
+    setUserAgent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 320.0",
+    );
+    expect(detectIosBrowser()).toBe("other");
   });
 
   it("detects iPadOS when it identifies as macOS with touch support", () => {

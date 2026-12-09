@@ -26,7 +26,7 @@ export interface CacheClearResult {
  */
 const APP_CACHE_PREFIX = "kue-";
 const SHELL_CACHE_PREFIX = "kue-shell-";
-const OFFLINE_PREP_STORAGE_PREFIX = "kue-offline-festival:";
+const OFFLINE_CACHE_STORAGE_PREFIXES = ["kue-offline-festival:", "kue-festival-mode:"];
 
 const EMPTY_SERVICE_WORKER: ServiceWorkerDiagnostics = {
   supported: false,
@@ -112,7 +112,7 @@ export async function clearOfflineCaches(): Promise<CacheClearResult> {
       const markerKeys: string[] = [];
       for (let i = 0; i < localStorage.length; i += 1) {
         const key = localStorage.key(i);
-        if (key?.startsWith(OFFLINE_PREP_STORAGE_PREFIX)) {
+        if (key && OFFLINE_CACHE_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
           markerKeys.push(key);
         }
       }

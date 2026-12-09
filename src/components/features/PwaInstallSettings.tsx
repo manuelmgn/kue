@@ -1,7 +1,7 @@
 "use client";
 
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   consumeDeferredInstallPrompt,
   copyTextToClipboard,
@@ -22,6 +22,7 @@ type GuideDevice = "ios" | "android";
 
 export function PwaInstallSettings() {
   const { dict } = useI18n();
+  const mountedRef = useRef(true);
   const [mode, setMode] = useState<InstallUiMode>("hidden");
   const [platform, setPlatform] = useState<PwaPlatform>("desktop");
   const [iosBrowser, setIosBrowser] = useState<IosBrowser>("safari");
@@ -32,6 +33,7 @@ export function PwaInstallSettings() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    mountedRef.current = true;
     const syncMode = () => {
       if (isStandalonePwa()) {
         setMode("installed");
@@ -58,6 +60,7 @@ export function PwaInstallSettings() {
     window.addEventListener("appinstalled", onAppInstalled);
 
     return () => {
+      mountedRef.current = false;
       unsubscribe();
       mediaQuery?.removeEventListener?.("change", syncMode);
       window.removeEventListener("appinstalled", onAppInstalled);
@@ -79,6 +82,9 @@ export function PwaInstallSettings() {
       if (supportsWebInstallApi()) {
         // Call directly from the click handler to retain transient user activation
         await triggerWebInstallApi();
+        if (!mountedRef.current) {
+          return;
+        }
         setStatusMessage(dict.pwa.installSuccessNotice);
         setMode("installed");
         return;
@@ -92,6 +98,9 @@ export function PwaInstallSettings() {
 
       await promptEvent.prompt();
       const { outcome } = await promptEvent.userChoice;
+      if (!mountedRef.current) {
+        return;
+      }
       if (outcome === "accepted") {
         setStatusMessage(dict.pwa.installSuccessNotice);
         setMode("installed");
@@ -102,6 +111,9 @@ export function PwaInstallSettings() {
         }
       }
     } catch (error) {
+      if (!mountedRef.current) {
+        return;
+      }
       if (error instanceof Error && error.name === "AbortError") {
         setStatusMessage(dict.pwa.installCanceledNotice);
       } else {
@@ -111,7 +123,9 @@ export function PwaInstallSettings() {
         setMode("guide");
       }
     } finally {
-      setInstalling(false);
+      if (mountedRef.current) {
+        setInstalling(false);
+      }
     }
   };
 
@@ -123,9 +137,13 @@ export function PwaInstallSettings() {
     setStatusMessage(null);
     try {
       const copied = await copyTextToClipboard(pageUrl);
-      setStatusMessage(copied ? dict.pwa.installCopiedNotice : dict.pwa.installCopyErrorNotice);
+      if (mountedRef.current) {
+        setStatusMessage(copied ? dict.pwa.installCopiedNotice : dict.pwa.installCopyErrorNotice);
+      }
     } finally {
-      setCopying(false);
+      if (mountedRef.current) {
+        setCopying(false);
+      }
     }
   };
 
@@ -260,39 +278,41 @@ export function PwaInstallSettings() {
                 </div>
               )}
             </div>
+          </div>
+        ) : null}
 
-            {platform === "desktop" ? (
-              <details className="mt-3 border border-line bg-surface">
-                <summary className="cursor-pointer px-4 py-3 font-mono text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-ink">
-                  {dict.pwa.installDesktopTitle}
-                </summary>
-                <div className="border-t border-line px-4 py-4">
-                  <p className="font-serif text-[0.98rem] text-ink-muted">
-                    {dict.pwa.installDesktopBody}
-                  </p>
-                  {pageUrl ? (
-                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-                      <div className="inline-flex w-fit bg-white p-2">
-                        <QRCodeSVG
-                          value={pageUrl}
-                          size={132}
-                          level="M"
-                          bgColor="#ffffff"
-                          fgColor="#000000"
-                          title={dict.pwa.installQrTitle}
-                        />
-                      </div>
-                      <div className="flex flex-col items-start gap-2">
-                        <p className="font-serif text-[0.98rem] text-ink-muted">
-                          {dict.pwa.installDesktopQrHint}
-                        </p>
-                        {copyLinkButton}
-                      </div>
+        {platform === "desktop" ? (
+          <div className="border-t border-line bg-bg px-4 py-3 sm:px-5">
+            <details className="border border-line bg-surface">
+              <summary className="cursor-pointer px-4 py-3 font-mono text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-ink">
+                {dict.pwa.installDesktopTitle}
+              </summary>
+              <div className="border-t border-line px-4 py-4">
+                <p className="font-serif text-[0.98rem] text-ink-muted">
+                  {dict.pwa.installDesktopBody}
+                </p>
+                {pageUrl ? (
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="inline-flex w-fit bg-white p-2">
+                      <QRCodeSVG
+                        value={pageUrl}
+                        size={132}
+                        level="M"
+                        bgColor="#ffffff"
+                        fgColor="#000000"
+                        title={dict.pwa.installQrTitle}
+                      />
                     </div>
-                  ) : null}
-                </div>
-              </details>
-            ) : null}
+                    <div className="flex flex-col items-start gap-2">
+                      <p className="font-serif text-[0.98rem] text-ink-muted">
+                        {dict.pwa.installDesktopQrHint}
+                      </p>
+                      {copyLinkButton}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </details>
           </div>
         ) : null}
       </div>

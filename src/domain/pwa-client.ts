@@ -1,6 +1,9 @@
 "use client";
 
 import { clearPendingMutations } from "@/domain/offline-queue";
+import { copyTextToClipboard } from "@/domain/share";
+
+export { copyTextToClipboard };
 
 type NavigatorWithPwa = Navigator & {
   standalone?: boolean;
@@ -111,44 +114,13 @@ export function detectIosBrowser(): IosBrowser {
   if (/OPiOS/i.test(ua)) {
     return "opera";
   }
+  if (/GSA\/|FBAN|FBAV|Instagram|Line\/|DuckDuckGo/i.test(ua)) {
+    return "other";
+  }
   if (/Safari/i.test(ua)) {
     return "safari";
   }
   return "other";
-}
-
-/**
- * Copies text with the async Clipboard API and falls back to a hidden textarea
- * for older or non-secure contexts. Returns whether the copy succeeded.
- */
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to the legacy selection-based fallback.
-    }
-  }
-
-  if (typeof document === "undefined" || !document.body) {
-    return false;
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    textarea.remove();
-  }
 }
 
 export function isStandalonePwa(): boolean {

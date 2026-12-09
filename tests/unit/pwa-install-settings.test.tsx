@@ -94,6 +94,10 @@ describe("PwaInstallSettings", () => {
 
     renderSettings();
 
+    // Desktop users can still scan the QR code for their phone while promptable
+    expect(screen.getByText("Instalar en el móvil")).toBeInTheDocument();
+    expect(screen.getByTitle("Código QR con el enlace a KUE")).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "Instalar KUE" }));
 
     await waitFor(() => {
@@ -101,5 +105,7 @@ describe("PwaInstallSettings", () => {
       expect(screen.getByText("KUE se ha instalado correctamente.")).toBeInTheDocument();
     });
     expect(screen.getByText("APP INSTALADA EN ESTE DISPOSITIVO")).toBeInTheDocument();
+    // And after installing on desktop, the phone QR remains accessible
+    expect(screen.getByText("Instalar en el móvil")).toBeInTheDocument();
   });
 });

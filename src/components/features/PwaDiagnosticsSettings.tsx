@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HairlineButton } from "@/components/ui/HairlineButton";
-import { countPendingMutations } from "@/domain/offline-queue";
+import { countPendingMutations, subscribePendingQueue } from "@/domain/offline-queue";
 import {
   clearOfflineCaches,
   formatStorageBytes,
@@ -47,9 +47,20 @@ export function PwaDiagnosticsSettings() {
         void refreshDiagnostics();
       }
     };
+    const onRefresh = () => {
+      void refreshDiagnostics();
+    };
+    const unsubscribeQueue = subscribePendingQueue(onRefresh);
+    const serviceWorkerContainer =
+      typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? navigator.serviceWorker
+        : null;
+    serviceWorkerContainer?.addEventListener?.("controllerchange", onRefresh);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       mountedRef.current = false;
+      unsubscribeQueue();
+      serviceWorkerContainer?.removeEventListener?.("controllerchange", onRefresh);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [refreshDiagnostics]);

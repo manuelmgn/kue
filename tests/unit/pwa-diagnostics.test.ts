@@ -163,13 +163,15 @@ describe("offline cache cleanup", () => {
     setCaches(createCachesStub([]).value);
     localStorage.setItem("kue-offline-festival:v1:rewire-2027", "{}");
     localStorage.setItem("kue-offline-festival:v1:primavera-2026", "{}");
+    localStorage.setItem("kue-festival-mode:v1:rewire-2027", "{}");
     localStorage.setItem("kue-theme", "dark");
     localStorage.setItem("unrelated", "keep-me");
 
     const result = await clearOfflineCaches();
 
-    expect(result).toMatchObject({ clearedPreparationMarkers: 2 });
+    expect(result).toMatchObject({ clearedPreparationMarkers: 3 });
     expect(localStorage.getItem("kue-offline-festival:v1:rewire-2027")).toBeNull();
+    expect(localStorage.getItem("kue-festival-mode:v1:rewire-2027")).toBeNull();
     expect(localStorage.getItem("kue-theme")).toBe("dark");
     expect(localStorage.getItem("unrelated")).toBe("keep-me");
   });

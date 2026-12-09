@@ -1,4 +1,4 @@
-const CACHE_NAME = "kue-shell-v16";
+const CACHE_NAME = "kue-shell-v17";
 const PAGES_CACHE_NAME = "kue-pages-v1";
 const RSC_CACHE_NAME = "kue-rsc-v1";
 const MEDIA_CACHE_NAME = "kue-media-v1";
@@ -37,9 +37,13 @@ async function trimCache(cache, maxEntries) {
 // every same-origin Next asset it references, otherwise an offline visit loads the
 // fallback document but its chunk requests fail and Next reloads into an error page.
 async function cacheOfflineFallbackAssets(cache) {
-  const response = await fetch(OFFLINE_FALLBACK_PATH, { cache: "reload" });
-  if (!response.ok) {
-    return;
+  let response = await cache.match(OFFLINE_FALLBACK_PATH);
+  if (!response) {
+    response = await fetch(OFFLINE_FALLBACK_PATH, { cache: "reload" });
+    if (!response.ok) {
+      return;
+    }
+    await cache.put(OFFLINE_FALLBACK_PATH, response.clone());
   }
   const html = await response.text();
   const assetUrls = new Set();
