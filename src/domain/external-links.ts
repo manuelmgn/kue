@@ -1,9 +1,10 @@
-export type ResolvableMusicPlatform = "apple" | "spotify" | "qobuz";
+export type ResolvableMusicPlatform = "apple" | "spotify" | "qobuz" | "amazon";
 
 export interface ArtistExternalLinks {
   appleMusic: string;
   spotify: string;
   qobuz: string;
+  amazonMusic: string;
   youtube: string;
   youtubeLive: string;
 }
@@ -12,6 +13,7 @@ export interface AlbumExternalLinks {
   appleMusic: string;
   spotify: string;
   qobuz: string;
+  amazonMusic: string;
   youtube: string;
 }
 
@@ -19,6 +21,18 @@ const ALLOWED_REDIRECT_HOSTS: Record<ResolvableMusicPlatform, ReadonlyArray<stri
   apple: ["geo.music.apple.com", "music.apple.com", "itunes.apple.com"],
   spotify: ["open.spotify.com"],
   qobuz: ["open.qobuz.com", "play.qobuz.com", "www.qobuz.com"],
+  amazon: [
+    "music.amazon.com",
+    "music.amazon.es",
+    "music.amazon.co.uk",
+    "music.amazon.de",
+    "music.amazon.fr",
+    "music.amazon.it",
+    "music.amazon.ca",
+    "music.amazon.co.jp",
+    "music.amazon.com.mx",
+    "music.amazon.com.br",
+  ],
 };
 
 /**
@@ -85,6 +99,26 @@ export function toOpenQobuzUrl(rawUrl: string): string | null {
   }
 }
 
+/**
+ * Normalizes an Amazon Music URL (`music.amazon.*`) to HTTPS while preserving its path.
+ */
+export function toAmazonMusicUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_REDIRECT_HOSTS.amazon.includes(host)) {
+      return null;
+    }
+    parsed.protocol = "https:";
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function isAllowedMusicRedirectUrl(
   platform: ResolvableMusicPlatform,
   rawUrl: string,
@@ -128,6 +162,16 @@ export function buildQobuzArtistUrl(artistName: string): string {
 export function buildQobuzAlbumUrl(artistName: string, albumTitle: string): string {
   const query = `${artistName.trim()} ${albumTitle.trim()}`.trim();
   return `https://www.qobuz.com/es-es/search/albums/${encodeURIComponent(query)}`;
+}
+
+export function buildAmazonMusicArtistUrl(artistName: string): string {
+  const query = artistName.trim();
+  return `https://music.amazon.es/search/${encodeURIComponent(query)}`;
+}
+
+export function buildAmazonMusicAlbumUrl(artistName: string, albumTitle: string): string {
+  const query = `${artistName.trim()} ${albumTitle.trim()}`.trim();
+  return `https://music.amazon.es/search/${encodeURIComponent(query)}`;
 }
 
 export function buildYouTubeArtistUrl(artistName: string): string {
@@ -193,6 +237,12 @@ export function getArtistExternalLinks(
       artistName,
       mbid: options.mbid,
     }),
+    amazonMusic: buildMusicLinkResolverUrl({
+      platform: "amazon",
+      kind: "artist",
+      artistName,
+      mbid: options.mbid,
+    }),
     youtube: buildYouTubeArtistUrl(artistName),
     youtubeLive: buildYouTubeLiveUrl(artistName),
   };
@@ -220,6 +270,13 @@ export function getAlbumExternalLinks(
     }),
     qobuz: buildMusicLinkResolverUrl({
       platform: "qobuz",
+      kind: "album",
+      artistName,
+      albumTitle,
+      albumMbid: options.albumMbid,
+    }),
+    amazonMusic: buildMusicLinkResolverUrl({
+      platform: "amazon",
       kind: "album",
       artistName,
       albumTitle,

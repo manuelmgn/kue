@@ -231,5 +231,60 @@ describe("server/clients/music-links", () => {
       artistName: "Unknown Act",
     });
     expect(qobuzFallback).toBe("https://www.qobuz.com/es-es/search/artists/Unknown%20Act");
+
+    const amazonFallback = await resolveExternalMusicLink({
+      platform: "amazon",
+      kind: "artist",
+      artistName: "Unknown Act",
+    });
+    expect(amazonFallback).toBe("https://music.amazon.es/search/Unknown%20Act");
+  });
+
+  it("resolves Amazon Music artist via Wikidata P6276 and album via MusicBrainz release-group", async () => {
+    server.use(
+      http.get("https://www.wikidata.org/w/api.php", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("action") === "wbsearchentities") {
+          return HttpResponse.json({
+            search: [{ id: "Q44190", label: "Radiohead" }],
+          });
+        }
+        return HttpResponse.json({
+          entities: {
+            Q44190: {
+              labels: { en: { value: "Radiohead" } },
+              claims: {
+                P6276: [{ mainsnak: { datavalue: { value: "B000APTK6K" } } }],
+              },
+            },
+          },
+        });
+      }),
+      http.get("https://musicbrainz.org/ws/2/release", () =>
+        HttpResponse.json({
+          releases: [
+            {
+              relations: [{ url: { resource: "https://music.amazon.com/albums/B01F0XO6V4" } }],
+            },
+          ],
+        }),
+      ),
+    );
+
+    const amazonArtist = await resolveExternalMusicLink({
+      platform: "amazon",
+      kind: "artist",
+      artistName: "Radiohead",
+    });
+    expect(amazonArtist).toBe("https://music.amazon.es/artists/B000APTK6K");
+
+    const amazonAlbum = await resolveExternalMusicLink({
+      platform: "amazon",
+      kind: "album",
+      artistName: "Radiohead",
+      albumTitle: "OK Computer",
+      albumMbid: "rg-okc-123",
+    });
+    expect(amazonAlbum).toBe("https://music.amazon.com/albums/B01F0XO6V4");
   });
 });

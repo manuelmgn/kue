@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { normalizeArtistName } from "@/domain/artist-matching";
 import {
+  buildAmazonMusicAlbumUrl,
+  buildAmazonMusicArtistUrl,
   buildAppleMusicAlbumUrl,
   buildAppleMusicArtistUrl,
   buildQobuzAlbumUrl,
@@ -9,6 +11,7 @@ import {
   buildSpotifyArtistUrl,
   isAllowedMusicRedirectUrl,
   type ResolvableMusicPlatform,
+  toAmazonMusicUrl,
   toGeoAppleMusicUrl,
   toOpenQobuzUrl,
 } from "@/domain/external-links";
@@ -349,6 +352,9 @@ function normalizePlatformUrl(platform: ResolvableMusicPlatform, resource: strin
       toOpenQobuzUrl(resource) ?? (isAllowedMusicRedirectUrl("qobuz", resource) ? resource : null)
     );
   }
+  if (platform === "amazon") {
+    return toAmazonMusicUrl(resource);
+  }
   return isAllowedMusicRedirectUrl(platform, resource) ? resource : null;
 }
 
@@ -419,8 +425,9 @@ async function lookupMusicBrainzReleaseGroupStreamingUrl(
   return null;
 }
 
-async function lookupWikidataSpotifyArtistByQid(
+async function lookupWikidataArtistPropertyByQid(
   qid: string,
+  prop: "P1902" | "P6276",
   timeoutMs: number,
 ): Promise<string | null> {
   const params = new URLSearchParams({
@@ -434,16 +441,19 @@ async function lookupWikidataSpotifyArtistByQid(
   if (!parsed.success) return null;
 
   const entity = parsed.data.entities[qid] ?? Object.values(parsed.data.entities)[0];
-  const spotifyId = readWikidataStringClaim(entity?.claims, "P1902");
-  if (!spotifyId || !/^[A-Za-z0-9]{10,40}$/.test(spotifyId)) {
+  const id = readWikidataStringClaim(entity?.claims, prop);
+  if (!id || !/^[A-Za-z0-9]{8,40}$/.test(id)) {
     return null;
   }
-  return `https://open.spotify.com/artist/${spotifyId}`;
+  return prop === "P1902"
+    ? `https://open.spotify.com/artist/${id}`
+    : `https://music.amazon.es/artists/${id}`;
 }
 
-async function lookupWikidataSpotifyArtistByName(
+async function lookupWikidataArtistPropertyByName(
   artistName: string,
   mbid: string | null,
+  prop: "P1902" | "P6276",
   timeoutMs: number,
 ): Promise<string | null> {
   const searchParams = new URLSearchParams({
@@ -471,30 +481,34 @@ async function lookupWikidataSpotifyArtistByName(
   if (!entParsed.success) return null;
 
   const targetNorm = normalizeArtistName(artistName);
-  let nameMatchSpotifyId: string | null = null;
+  let nameMatchId: string | null = null;
+  const formatUrl = (id: string) =>
+    prop === "P1902"
+      ? `https://open.spotify.com/artist/${id}`
+      : `https://music.amazon.es/artists/${id}`;
 
   for (const entity of Object.values(entParsed.data.entities)) {
-    const spotifyId = readWikidataStringClaim(entity.claims, "P1902");
-    if (!spotifyId || !/^[A-Za-z0-9]{10,40}$/.test(spotifyId)) {
+    const propId = readWikidataStringClaim(entity.claims, prop);
+    if (!propId || !/^[A-Za-z0-9]{8,40}$/.test(propId)) {
       continue;
     }
 
     const entityMbid = readWikidataStringClaim(entity.claims, "P434");
     if (mbid && entityMbid && entityMbid.toLowerCase() === mbid.toLowerCase()) {
-      return `https://open.spotify.com/artist/${spotifyId}`;
+      return formatUrl(propId);
     }
 
     const labelEn = entity.labels?.en?.value ?? "";
     const labelEs = entity.labels?.es?.value ?? "";
     if (
-      !nameMatchSpotifyId &&
+      !nameMatchId &&
       (normalizeArtistName(labelEn) === targetNorm || normalizeArtistName(labelEs) === targetNorm)
     ) {
-      nameMatchSpotifyId = spotifyId;
+      nameMatchId = propId;
     }
   }
 
-  return nameMatchSpotifyId ? `https://open.spotify.com/artist/${nameMatchSpotifyId}` : null;
+  return nameMatchId ? formatUrl(nameMatchId) : null;
 }
 
 async function getSpotifyAppAccessToken(timeoutMs: number): Promise<string | null> {
@@ -661,6 +675,8 @@ export function buildFallbackMusicUrl(options: {
         return buildSpotifyAlbumUrl(artistName, albumTitle);
       case "qobuz":
         return buildQobuzAlbumUrl(artistName, albumTitle);
+      case "amazon":
+        return buildAmazonMusicAlbumUrl(artistName, albumTitle);
     }
   }
   switch (platform) {
@@ -670,6 +686,8 @@ export function buildFallbackMusicUrl(options: {
       return buildSpotifyArtistUrl(artistName);
     case "qobuz":
       return buildQobuzArtistUrl(artistName);
+    case "amazon":
+      return buildAmazonMusicArtistUrl(artistName);
   }
 }
 
@@ -732,6 +750,22 @@ export async function resolveExternalMusicLink(options: {
         : { url: null, wikidataId: null };
       resolved = mbResult.url ?? (await lookupQobuzArtistUrl(artistName, timeoutMs));
     }
+  } else if (options.platform === "amazon") {
+    if (options.kind === "album" && albumTitle) {
+      resolved = albumMbid
+        ? await lookupMusicBrainzReleaseGroupStreamingUrl(albumMbid, "amazon", timeoutMs)
+        : null;
+    } else {
+      const mbResult = mbid
+        ? await lookupMusicBrainzArtistStreamingUrl(mbid, "amazon", timeoutMs)
+        : { url: null, wikidataId: null };
+      resolved =
+        mbResult.url ??
+        (mbResult.wikidataId
+          ? await lookupWikidataArtistPropertyByQid(mbResult.wikidataId, "P6276", timeoutMs)
+          : null) ??
+        (await lookupWikidataArtistPropertyByName(artistName, mbid || null, "P6276", timeoutMs));
+    }
   } else if (options.platform === "spotify") {
     if (options.kind === "album" && albumTitle) {
       resolved =
@@ -748,9 +782,9 @@ export async function resolveExternalMusicLink(options: {
         resolved =
           mbResult.url ??
           (mbResult.wikidataId
-            ? await lookupWikidataSpotifyArtistByQid(mbResult.wikidataId, timeoutMs)
+            ? await lookupWikidataArtistPropertyByQid(mbResult.wikidataId, "P1902", timeoutMs)
             : null) ??
-          (await lookupWikidataSpotifyArtistByName(artistName, mbid || null, timeoutMs));
+          (await lookupWikidataArtistPropertyByName(artistName, mbid || null, "P1902", timeoutMs));
       }
     }
   }

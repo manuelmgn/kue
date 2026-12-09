@@ -43,6 +43,11 @@ describe("domain/music-services", () => {
         services: ["appleMusic", "spotify", "qobuz", "youtube", "youtubeLive"],
       }).success,
     ).toBe(true);
+    expect(
+      updateMusicServicesSchema.safeParse({
+        services: ["appleMusic", "spotify", "qobuz", "amazonMusic", "youtube", "youtubeLive"],
+      }).success,
+    ).toBe(false);
     expect(updateMusicServicesSchema.safeParse({ services: ["bandcamp", "spotify"] }).success).toBe(
       false,
     );
@@ -118,6 +123,22 @@ describe("MusicServicesSettings & ExternalMusicLinks adaptive layouts", () => {
       });
     });
     expect(await screen.findByText("3/5 ACTIVOS")).toBeInTheDocument();
+  });
+
+  it("locks inactive 6th service when 5 services are already active", () => {
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <MusicServicesProvider
+          initialServices={["appleMusic", "spotify", "qobuz", "youtube", "youtubeLive"]}
+        >
+          <MusicServicesSettings />
+        </MusicServicesProvider>
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("5/5 ACTIVOS")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Amazon Music/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Spotify/i })).not.toBeDisabled();
   });
 
   it("renders balanced adaptive grids for 2, 3, 4, and 5 active services", () => {

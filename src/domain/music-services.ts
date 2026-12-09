@@ -4,19 +4,32 @@ export const ALL_MUSIC_SERVICES = [
   "appleMusic",
   "spotify",
   "qobuz",
+  "amazonMusic",
   "youtube",
   "youtubeLive",
 ] as const;
 
 export type MusicServiceId = (typeof ALL_MUSIC_SERVICES)[number];
 
-export const ALBUM_MUSIC_SERVICES = ["appleMusic", "spotify", "qobuz", "youtube"] as const;
+export const ALBUM_MUSIC_SERVICES = [
+  "appleMusic",
+  "spotify",
+  "qobuz",
+  "amazonMusic",
+  "youtube",
+] as const;
 export type AlbumMusicServiceId = (typeof ALBUM_MUSIC_SERVICES)[number];
 
 export const MIN_MUSIC_SERVICES = 2;
 export const MAX_MUSIC_SERVICES = 5;
 
-export const DEFAULT_MUSIC_SERVICES: readonly MusicServiceId[] = ALL_MUSIC_SERVICES;
+export const DEFAULT_MUSIC_SERVICES: readonly MusicServiceId[] = [
+  "appleMusic",
+  "spotify",
+  "qobuz",
+  "youtube",
+  "youtubeLive",
+];
 
 const VALID_SERVICE_SET = new Set<string>(ALL_MUSIC_SERVICES);
 const ALBUM_SERVICE_SET = new Set<string>(ALBUM_MUSIC_SERVICES);
@@ -39,6 +52,7 @@ export const MUSIC_SERVICE_LABELS: Record<MusicServiceId, string> = {
   appleMusic: "Apple Music",
   spotify: "Spotify",
   qobuz: "Qobuz",
+  amazonMusic: "Amazon Music",
   youtube: "YouTube",
   youtubeLive: "YouTube Live",
 };

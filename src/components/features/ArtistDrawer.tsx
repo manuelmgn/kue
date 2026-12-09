@@ -17,6 +17,7 @@ import { Artwork } from "@/components/ui/Artwork";
 import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
 import { Drawer } from "@/components/ui/Drawer";
 import {
+  AmazonMusicShortLabel,
   AppleMusicShortLabel,
   ExternalMusicLinks,
   QobuzShortLabel,
@@ -741,7 +742,58 @@ export function ArtistDrawer({
                   {[album.releaseYear, album.releaseType].filter(Boolean).join(" · ")}
                 </div>
 
-                {activeAlbumServices.length > 0 ? (
+                {activeAlbumServices.length === 5 ? (
+                  <div className="flex flex-col gap-1 font-mono text-[0.66rem] uppercase">
+                    <div className="grid grid-cols-3 gap-1">
+                      {activeAlbumServices.slice(0, 3).map((serviceId) => (
+                        <a
+                          key={serviceId}
+                          href={albumLinks[serviceId]}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={MUSIC_SERVICE_LABELS[serviceId]}
+                          className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+                        >
+                          {serviceId === "appleMusic" ? (
+                            <AppleMusicShortLabel />
+                          ) : serviceId === "spotify" ? (
+                            <SpotifyShortLabel />
+                          ) : serviceId === "qobuz" ? (
+                            <QobuzShortLabel />
+                          ) : serviceId === "amazonMusic" ? (
+                            <AmazonMusicShortLabel />
+                          ) : (
+                            <YouTubeShortLabel />
+                          )}
+                        </a>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {activeAlbumServices.slice(3, 5).map((serviceId) => (
+                        <a
+                          key={serviceId}
+                          href={albumLinks[serviceId]}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={MUSIC_SERVICE_LABELS[serviceId]}
+                          className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+                        >
+                          {serviceId === "appleMusic" ? (
+                            <AppleMusicShortLabel />
+                          ) : serviceId === "spotify" ? (
+                            <SpotifyShortLabel />
+                          ) : serviceId === "qobuz" ? (
+                            <QobuzShortLabel />
+                          ) : serviceId === "amazonMusic" ? (
+                            <AmazonMusicShortLabel />
+                          ) : (
+                            <YouTubeShortLabel />
+                          )}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                ) : activeAlbumServices.length > 0 ? (
                   <div
                     className={`grid gap-1 font-mono text-[0.66rem] uppercase ${
                       activeAlbumServices.length === 1
@@ -766,6 +818,8 @@ export function ArtistDrawer({
                           <SpotifyShortLabel />
                         ) : serviceId === "qobuz" ? (
                           <QobuzShortLabel />
+                        ) : serviceId === "amazonMusic" ? (
+                          <AmazonMusicShortLabel />
                         ) : (
                           <YouTubeShortLabel />
                         )}

@@ -82,6 +82,24 @@ export function QobuzShortLabel() {
 }
 
 /**
+ * Compact monochrome Amazon Music smile-arrow SVG + "A ↗" label.
+ */
+export function AmazonMusicShortLabel() {
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 12"
+        className="h-[0.75em] w-auto shrink-0 fill-current"
+      >
+        <path d="M16.2 7.8C13.6 9.8 9.9 10.8 6.6 10.8 3.9 10.8 1.5 9.8.2 8.2c-.2-.2 0-.5.2-.3 1.9 1.1 4.2 1.8 6.6 1.8 2.8 0 5.9-.9 8.4-2.5.4-.2.8.2.8.6Zm1.1-1.3c-.3-.4-2.2-.2-3-.1-.3 0-.3-.2-.1-.4 1.5-1 3.9-.7 4.2-.4.3.4-.1 2.8-1.5 3.9-.2.2-.4.1-.3-.2.3-.8 1-2.4.7-2.8Z" />
+      </svg>
+      <span>A ↗</span>
+    </span>
+  );
+}
+
+/**
  * Compact cross-platform YouTube play-button SVG + "↗" label using an even-odd
  * cutout so it adapts to light/dark themes and hover states automatically.
  */

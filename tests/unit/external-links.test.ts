@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAmazonMusicAlbumUrl,
+  buildAmazonMusicArtistUrl,
   buildAppleMusicAlbumUrl,
   buildAppleMusicArtistUrl,
   buildMusicLinkResolverUrl,
@@ -13,6 +15,7 @@ import {
   getAlbumExternalLinks,
   getArtistExternalLinks,
   isAllowedMusicRedirectUrl,
+  toAmazonMusicUrl,
   toGeoAppleMusicUrl,
   toOpenQobuzUrl,
 } from "@/domain/external-links";
@@ -27,6 +30,12 @@ describe("domain/external-links", () => {
     );
     expect(buildQobuzArtistUrl("Tim Hecker")).toBe(
       "https://www.qobuz.com/es-es/search/artists/Tim%20Hecker",
+    );
+    expect(buildAmazonMusicArtistUrl("Tim Hecker")).toBe(
+      "https://music.amazon.es/search/Tim%20Hecker",
+    );
+    expect(buildAmazonMusicAlbumUrl("Tim Hecker", "Virgins")).toBe(
+      "https://music.amazon.es/search/Tim%20Hecker%20Virgins",
     );
     expect(buildYouTubeArtistUrl("Tim Hecker")).toBe(
       "https://www.youtube.com/results?search_query=Tim%20Hecker",
@@ -81,6 +90,16 @@ describe("domain/external-links", () => {
       true,
     );
     expect(isAllowedMusicRedirectUrl("qobuz", "https://open.qobuz.com/album/xyz")).toBe(true);
+    expect(toAmazonMusicUrl("http://music.amazon.es/artists/B001234567/tim-hecker")).toBe(
+      "https://music.amazon.es/artists/B001234567/tim-hecker",
+    );
+    expect(toAmazonMusicUrl("https://evil.example/artists/B001234567")).toBeNull();
+    expect(isAllowedMusicRedirectUrl("amazon", "https://music.amazon.es/artists/B001234567")).toBe(
+      true,
+    );
+    expect(isAllowedMusicRedirectUrl("amazon", "https://evil.example/artists/B001234567")).toBe(
+      false,
+    );
     expect(isAllowedMusicRedirectUrl("apple", "https://evil.example/phish")).toBe(false);
     expect(isAllowedMusicRedirectUrl("spotify", "http://open.spotify.com/album/abc")).toBe(false);
   });
@@ -101,6 +120,9 @@ describe("domain/external-links", () => {
     expect(artistLinks.qobuz).toContain(
       "/api/music-link?platform=qobuz&kind=artist&artist=Barker&mbid=mbid-1",
     );
+    expect(artistLinks.amazonMusic).toContain(
+      "/api/music-link?platform=amazon&kind=artist&artist=Barker&mbid=mbid-1",
+    );
     expect(artistLinks.youtube).toContain("search_query=Barker");
     expect(artistLinks.youtubeLive).toContain("search_query=Barker%20live");
 
@@ -113,6 +135,9 @@ describe("domain/external-links", () => {
     );
     expect(albumLinks.qobuz).toContain(
       "/api/music-link?platform=qobuz&kind=album&artist=Tim+Hecker&album=Virgins&albumMbid=rg-123",
+    );
+    expect(albumLinks.amazonMusic).toContain(
+      "/api/music-link?platform=amazon&kind=album&artist=Tim+Hecker&album=Virgins&albumMbid=rg-123",
     );
     expect(albumLinks.youtube).toBe(
       "https://www.youtube.com/results?search_query=Tim%20Hecker%20Virgins",

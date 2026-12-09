@@ -5,7 +5,7 @@ import { resolveExternalMusicLink } from "@/server/clients/music-links";
 
 export const dynamic = "force-dynamic";
 
-const VALID_PLATFORMS = new Set<ResolvableMusicPlatform>(["apple", "spotify", "qobuz"]);
+const VALID_PLATFORMS = new Set<ResolvableMusicPlatform>(["apple", "spotify", "qobuz", "amazon"]);
 
 export async function GET(request: Request): Promise<NextResponse> {
   const user = await getCurrentUser();

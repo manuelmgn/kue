@@ -30,6 +30,10 @@ export function MusicServicesSettings() {
       setError(dict.settings.musicServicesMinHint);
       return;
     }
+    if (!isActive && services.length >= MAX_MUSIC_SERVICES) {
+      setError(dict.settings.musicServicesMaxHint);
+      return;
+    }
 
     const nextServices = isActive
       ? services.filter((id) => id !== serviceId)
@@ -87,18 +91,20 @@ export function MusicServicesSettings() {
         {ALL_MUSIC_SERVICES.map((serviceId) => {
           const isActive = services.includes(serviceId);
           const lockedMin = isActive && services.length <= MIN_MUSIC_SERVICES;
+          const lockedMax = !isActive && services.length >= MAX_MUSIC_SERVICES;
+          const isLocked = lockedMin || lockedMax;
           return (
             <button
               key={serviceId}
               type="button"
               aria-pressed={isActive}
-              disabled={lockedMin}
+              disabled={isLocked}
               onClick={() => void handleToggle(serviceId)}
               className={`flex items-center justify-between gap-3 border p-4 text-left transition-colors ${
                 isActive
                   ? "border-acid bg-acid text-acid-ink"
                   : "border-line bg-surface text-ink hover:border-ink"
-              } ${lockedMin ? "cursor-not-allowed opacity-85" : "cursor-pointer"}`}
+              } ${isLocked ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
             >
               <div>
                 <div className="font-display text-lg font-extrabold leading-tight">
@@ -127,6 +133,12 @@ export function MusicServicesSettings() {
       {services.length <= MIN_MUSIC_SERVICES && !error ? (
         <p className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
           {dict.settings.musicServicesMinHint}
+        </p>
+      ) : null}
+
+      {services.length >= MAX_MUSIC_SERVICES && !error ? (
+        <p className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+          {dict.settings.musicServicesMaxHint}
         </p>
       ) : null}
 
