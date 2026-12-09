@@ -23,12 +23,13 @@ import type {
   FestivalArchiveItemDTO,
 } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange } from "@/domain/date-format";
+import { isEditionPast } from "@/domain/festival-dates";
 import { adminCatalogPath, festivalHomePath } from "@/domain/festival-routes";
-import { toMediaApiUrl } from "@/domain/media-url";
 import type { PlaceCandidate } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
 
@@ -43,14 +44,7 @@ interface FestivalsViewProps {
 type PanelMode = "closed" | "catalog" | "create-festival" | "create-edition";
 
 function isPastFestival(festival: FestivalArchiveItemDTO, todayIso: string): boolean {
-  if (festival.endDate) {
-    return festival.endDate < todayIso;
-  }
-  if (festival.startDate) {
-    return festival.startDate < todayIso;
-  }
-  const currentYear = Number(todayIso.slice(0, 4));
-  return festival.year < currentYear;
+  return isEditionPast(festival, todayIso);
 }
 
 interface GroupedFestival {
@@ -457,16 +451,7 @@ export function FestivalsView({
                     href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
                     className="flex min-w-0 flex-1 items-start gap-3"
                   >
-                    {fest.logoPath ? (
-                      <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
-                        {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                        <img
-                          src={toMediaApiUrl(fest.logoPath) ?? undefined}
-                          alt=""
-                          className="max-h-full max-w-full object-contain"
-                        />
-                      </div>
-                    ) : null}
+                    <FestivalLogo logoPath={fest.logoPath} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
                         <span>{String(groupIndex + 1).padStart(2, "0")}</span>
@@ -520,16 +505,7 @@ export function FestivalsView({
               className={`border-b border-line ${isPast ? "opacity-85" : ""}`}
             >
               <div className="flex items-start gap-3 px-5 pt-4 pb-2 sm:px-6">
-                {group.logoPath ? (
-                  <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
-                    {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                    <img
-                      src={toMediaApiUrl(group.logoPath) ?? undefined}
-                      alt=""
-                      className="max-h-full max-w-full object-contain"
-                    />
-                  </div>
-                ) : null}
+                <FestivalLogo logoPath={group.logoPath} className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
                     <span>{String(groupIndex + 1).padStart(2, "0")}</span>
@@ -678,16 +654,7 @@ export function FestivalsView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      {brand.logoPath ? (
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-line bg-bg p-0.5">
-                          {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                          <img
-                            src={toMediaApiUrl(brand.logoPath) ?? undefined}
-                            alt=""
-                            className="max-h-full max-w-full object-contain"
-                          />
-                        </div>
-                      ) : null}
+                      <FestivalLogo logoPath={brand.logoPath} size="sm" className="h-8 w-8 p-0.5" />
                       <div>
                         <span className="font-display text-base font-extrabold uppercase tracking-[-0.02em] text-ink">
                           {brand.name}

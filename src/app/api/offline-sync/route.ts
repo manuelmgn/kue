@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { DomainError } from "@/domain/errors";
+import { NO_STORE_HEADERS, parseJsonObjectBody } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
 import {
   updateEntryPreNotes,
@@ -9,10 +10,6 @@ import {
 } from "@/server/services/entries";
 
 export const dynamic = "force-dynamic";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate",
-};
 
 const mutationSchema = z
   .object({
@@ -48,12 +45,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE_HEADERS });
   }
 
-  let body: unknown;
+  let body: Record<string, unknown>;
   try {
-    body = await request.json();
-  } catch {
+    body = await parseJsonObjectBody(request, { maxBytes: 512 * 1024 });
+  } catch (error) {
     return NextResponse.json(
-      { error: "Cuerpo de sincronización no válido" },
+      {
+        error: error instanceof DomainError ? error.message : "Cuerpo de sincronización no válido",
+      },
       { status: 400, headers: NO_STORE_HEADERS },
     );
   }

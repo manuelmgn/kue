@@ -2,7 +2,7 @@ import { getDeadline } from "@vercel/functions";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCurrentUser } from "@/server/auth/dal";
+import { authorizeAdmin, parseJsonObjectBody } from "@/server/api-helpers";
 import { isVercelBlobEnabled } from "@/server/media-storage";
 import {
   countLegacyBlobArtwork,
@@ -22,23 +22,12 @@ const migrateBatchRequestSchema = z.object({
   excludeAlbumIds: z.array(z.string().min(1).max(128)).max(5_000).default([]),
 });
 
-async function authorizeAdmin() {
-  const user = await getCurrentUser();
-  if (!user) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  if (user.role !== "ADMIN") {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { user };
-}
-
 function computeSafeDeadlineMs(): number {
   const fallback = Date.now() + FALLBACK_BATCH_BUDGET_MS;
   try {
     const raw = getDeadline();
-    if (typeof raw === "number" && Number.isFinite(raw) && raw > Date.now()) {
-      return Math.min(fallback, raw - DEADLINE_SAFETY_MARGIN_MS);
+    if (raw instanceof Date && Number.isFinite(raw.getTime()) && raw.getTime() > Date.now()) {
+      return Math.min(fallback, raw.getTime() - DEADLINE_SAFETY_MARGIN_MS);
     }
   } catch {
     // getDeadline() is only available inside Vercel Functions runtime
@@ -68,10 +57,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     return auth.error;
   }
 
-  let rawBody: unknown = {};
+  let rawBody: Record<string, unknown>;
   try {
-    const text = await request.text();
-    rawBody = text.trim() ? JSON.parse(text) : {};
+    rawBody = await parseJsonObjectBody(request, { allowEmpty: true });
   } catch {
     return NextResponse.json({ error: "JSON no válido" }, { status: 400 });
   }

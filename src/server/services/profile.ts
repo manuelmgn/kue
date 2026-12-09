@@ -239,11 +239,7 @@ async function collectPostsForAuthors(
 
   // Personal artist notes and live comments are ALWAYS strictly private.
   // Social feed only exposes numeric ratings (both studio and live).
-  const artistReviewAuthorIds = authors
-    .filter((a) => a.id === viewerId || a.ratingsVisibility === "FRIENDS")
-    .map((a) => a.id);
-
-  const liveReviewAuthorIds = authors
+  const ratingAuthorIds = authors
     .filter((a) => a.id === viewerId || a.ratingsVisibility === "FRIENDS")
     .map((a) => a.id);
 
@@ -253,10 +249,10 @@ async function collectPostsForAuthors(
     .map((a) => a.id);
 
   const [artistStates, entryStates, editionFollows] = await Promise.all([
-    artistReviewAuthorIds.length > 0
+    ratingAuthorIds.length > 0
       ? db.userArtistState.findMany({
           where: {
-            userId: { in: artistReviewAuthorIds },
+            userId: { in: ratingAuthorIds },
             rating: { not: null },
           },
           orderBy: [{ ratedAt: "desc" }, { updatedAt: "desc" }],
@@ -272,10 +268,10 @@ async function collectPostsForAuthors(
           },
         })
       : Promise.resolve([]),
-    liveReviewAuthorIds.length > 0
+    ratingAuthorIds.length > 0
       ? db.userEntryState.findMany({
           where: {
-            userId: { in: liveReviewAuthorIds },
+            userId: { in: ratingAuthorIds },
             OR: [
               { preRating: { not: null }, status: { not: "DISCARDED" } },
               { liveRating: { not: null } },
@@ -761,6 +757,12 @@ export async function getSocialInsights(
       : Promise.resolve([]),
   ]);
   const myStateByEntry = new Map(myEntryStates.map((s) => [s.entryId, s]));
+  const friendStatesByEntry = new Map<string, typeof friendEntryStates>();
+  for (const fr of friendEntryStates) {
+    const list = friendStatesByEntry.get(fr.entryId) ?? [];
+    list.push(fr);
+    friendStatesByEntry.set(fr.entryId, list);
+  }
 
   // 1. Shared Festivals (average of performance pre-ratings in each shared edition)
   const sharedFestivals: SharedFestivalMatchDTO[] = [];
@@ -785,15 +787,15 @@ export async function getSocialInsights(
           scores.push(normalized.preRating);
         }
       }
-    }
-    for (const fr of friendEntryStates) {
-      const normalized = normalizeLegacyEntryState(fr.status, fr.preRating);
-      if (
-        normalized.preRating !== null &&
-        participantIds.has(fr.userId) &&
-        editionEntryIds.has(fr.entryId)
-      ) {
-        scores.push(normalized.preRating);
+      const entryFriendStates = friendStatesByEntry.get(entryId);
+      if (entryFriendStates) {
+        for (const fr of entryFriendStates) {
+          if (!participantIds.has(fr.userId)) continue;
+          const normalized = normalizeLegacyEntryState(fr.status, fr.preRating);
+          if (normalized.preRating !== null) {
+            scores.push(normalized.preRating);
+          }
+        }
       }
     }
 

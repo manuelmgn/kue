@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { LegacyBlobArtworkCounts } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
-import type { LegacyBlobArtworkCounts } from "@/server/sync/migrate-blob-artwork";
 
 interface AdminBlobMigrationBannerProps {
   initialCounts: LegacyBlobArtworkCounts;

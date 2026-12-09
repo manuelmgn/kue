@@ -27,13 +27,23 @@ import {
   validateEditableSocialLinkRows,
 } from "@/components/features/FestivalSocialLinksField";
 import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
-import type { AdminArtistListDTO, CatalogFestivalDTO } from "@/components/features/types";
+import type {
+  AdminArtistListDTO,
+  AdminDashboardStatsDTO,
+  AdminUserRowDTO,
+  CatalogFestivalDTO,
+  InvitationLinkDTO,
+  InvitationStatus,
+  LegacyBlobArtworkCounts,
+} from "@/components/features/types";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { formatDateRange, formatDateTime } from "@/domain/date-format";
 import { adminEditionEditPath } from "@/domain/festival-routes";
-import { toMediaApiUrl } from "@/domain/media-url";
+import { buildPlaceCandidateFromLocation } from "@/domain/places";
 import {
   INVITATION_DEFAULT_DURATION,
   INVITATION_DEFAULT_MAX_USES,
@@ -45,12 +55,10 @@ import {
   type UserRole,
 } from "@/domain/schemas";
 import { useI18n } from "@/i18n/context";
-import type { InvitationLinkDTO, InvitationStatus } from "@/server/services/invitations";
-import type { AdminDashboardStatsDTO, AdminUserRowDTO } from "@/server/services/users";
-import type { LegacyBlobArtworkCounts } from "@/server/sync/migrate-blob-artwork";
 
 interface AdminDashboardViewProps {
   currentUserId: string;
+  todayIso?: string | undefined;
   initialStats: AdminDashboardStatsDTO;
   initialUsers: AdminUserRowDTO[];
   initialInvitations: InvitationLinkDTO[];
@@ -74,23 +82,12 @@ const INVITATION_USES_OPTIONS = Array.from(
 );
 
 function buildFestivalPlaceCandidate(festival: CatalogFestivalDTO): PlaceCandidate | null {
-  if (!festival.location) {
-    return null;
-  }
-  return {
-    placeId: festival.locationPlaceId ?? `saved-fest-${festival.id}`,
-    name: festival.location,
-    province: festival.locationProvince,
-    region: festival.locationRegion,
-    country: festival.locationCountry,
-    countryCode: festival.locationCountryCode,
-    latitude: festival.locationLatitude ?? 0,
-    longitude: festival.locationLongitude ?? 0,
-  };
+  return buildPlaceCandidateFromLocation(festival, "saved-fest");
 }
 
 export function AdminDashboardView({
   currentUserId,
+  todayIso,
   initialStats,
   initialUsers,
   initialInvitations,
@@ -120,6 +117,12 @@ export function AdminDashboardView({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // Create user form
   const [showCreateUser, setShowCreateUser] = useState(false);
@@ -150,7 +153,9 @@ export function AdminDashboardView({
   const [newFestPendingLogoFile, setNewFestPendingLogoFile] = useState<File | null>(null);
 
   const [creatingEditionForId, setCreatingEditionForId] = useState<string | null>(null);
-  const [newEdYear, setNewEdYear] = useState(String(new Date().getUTCFullYear()));
+  const [newEdYear, setNewEdYear] = useState(
+    () => todayIso?.slice(0, 4) ?? String(new Date().getUTCFullYear()),
+  );
   const [newEdStartDate, setNewEdStartDate] = useState("");
   const [newEdEndDate, setNewEdEndDate] = useState("");
   const [newEdLineupUrl, setNewEdLineupUrl] = useState("");
@@ -387,10 +392,7 @@ export function AdminDashboardView({
     }
   };
 
-  const handleDeleteUser = async (user: AdminUserRowDTO) => {
-    if (!window.confirm(dict.admin.deleteUserConfirm(user.username))) {
-      return;
-    }
+  const executeDeleteUser = async (user: AdminUserRowDTO) => {
     setError(null);
     setNotice(null);
     setBusyKey(`del-${user.id}`);
@@ -740,15 +742,16 @@ export function AdminDashboardView({
     }
   };
 
-  const handleDeleteEdition = async (
-    festivalId: string,
-    festivalName: string,
-    editionId: string,
-    year: number,
-  ) => {
-    if (!window.confirm(dict.admin.deleteEditionConfirm(festivalName, year))) {
-      return;
-    }
+  const handleDeleteUser = (user: AdminUserRowDTO) => {
+    setPendingConfirm({
+      title: dict.admin.deleteUser,
+      message: dict.admin.deleteUserConfirm(user.username),
+      confirmLabel: dict.admin.deleteUser,
+      onConfirm: () => executeDeleteUser(user),
+    });
+  };
+
+  const executeDeleteEdition = async (festivalId: string, editionId: string) => {
     setError(null);
     setBusyKey(`del-ed-${editionId}`);
     try {
@@ -773,10 +776,21 @@ export function AdminDashboardView({
     }
   };
 
-  const handleDeleteFestival = async (festival: CatalogFestivalDTO) => {
-    if (!window.confirm(dict.admin.deleteFestivalConfirm(festival.name))) {
-      return;
-    }
+  const handleDeleteEdition = (
+    festivalId: string,
+    festivalName: string,
+    editionId: string,
+    year: number,
+  ) => {
+    setPendingConfirm({
+      title: dict.admin.deleteEdition,
+      message: dict.admin.deleteEditionConfirm(festivalName, year),
+      confirmLabel: dict.admin.deleteEdition,
+      onConfirm: () => executeDeleteEdition(festivalId, editionId),
+    });
+  };
+
+  const executeDeleteFestival = async (festival: CatalogFestivalDTO) => {
     setError(null);
     setBusyKey(`del-fest-${festival.id}`);
     try {
@@ -798,6 +812,15 @@ export function AdminDashboardView({
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const handleDeleteFestival = (festival: CatalogFestivalDTO) => {
+    setPendingConfirm({
+      title: dict.admin.deleteFestival,
+      message: dict.admin.deleteFestivalConfirm(festival.name),
+      confirmLabel: dict.admin.deleteFestival,
+      onConfirm: () => executeDeleteFestival(festival),
+    });
   };
 
   const filteredUsers = userQuery.trim()
@@ -1517,16 +1540,7 @@ export function AdminDashboardView({
                   <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        {festival.logoPath ? (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-surface p-1">
-                            {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                            <img
-                              src={toMediaApiUrl(festival.logoPath) ?? undefined}
-                              alt=""
-                              className="max-h-full max-w-full object-contain"
-                            />
-                          </div>
-                        ) : null}
+                        <FestivalLogo logoPath={festival.logoPath} className="bg-surface" />
                         <div>
                           <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
                             {festival.name}
@@ -1942,6 +1956,22 @@ export function AdminDashboardView({
           }
         />
       ) : null}
+
+      <ConfirmModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ""}
+        message={pendingConfirm?.message ?? ""}
+        confirmLabel={pendingConfirm?.confirmLabel ?? ""}
+        busy={Boolean(busyKey)}
+        onClose={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          if (action) {
+            void action();
+          }
+        }}
+      />
     </main>
   );
 }

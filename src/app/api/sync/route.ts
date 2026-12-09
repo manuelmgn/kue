@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { authorizeAdmin, parseJsonObjectBody } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
 import { getDb } from "@/server/db";
 import {
@@ -81,19 +82,16 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const auth = await authorizeAdmin();
+  if (auth.error) {
+    return auth.error;
   }
 
   try {
     let mode: "failed" | "missing-photos" = "failed";
     try {
-      const body = (await request.json()) as { mode?: unknown };
-      if (body?.mode === "missing-photos") {
+      const body = await parseJsonObjectBody(request, { allowEmpty: true, maxBytes: 16 * 1024 });
+      if (body.mode === "missing-photos") {
         mode = "missing-photos";
       }
     } catch {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { DomainError, ForbiddenError } from "@/domain/errors";
+import { isValidPushEndpoint } from "@/domain/push";
 import type { PrismaClient } from "@/generated/prisma/client";
 import {
   assertPublicHostnameResolvesSafely,
@@ -9,6 +10,7 @@ import {
   validateLineupSourceUrl,
 } from "@/server/clients/lineup-source";
 import { cleanEnvString, isBootstrapAdminConfigured, readBootstrapAdminEnv } from "@/server/env";
+import { downloadAndSaveMedia, resolveExternalMediaUrl } from "@/server/media-storage";
 import { updateEntrySchedule } from "@/server/services/entries";
 
 const mockRequireActionAdmin = vi.fn();
@@ -127,6 +129,10 @@ describe("unit: security hardening", () => {
         mockDb,
         { allowSharedSchedule: false },
       ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    // Omitting options must fail-closed (never allow shared schedule edits by default)
+    await expect(
+      updateEntrySchedule("user_1", { entryId: "entry_1", day: "Saturday" }, mockDb),
     ).rejects.toBeInstanceOf(ForbiddenError);
     expect(festivalEntryUpdate).not.toHaveBeenCalled();
 
@@ -260,5 +266,41 @@ describe("unit: security hardening", () => {
       if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
       else process.env.ADMIN_PASSWORD = prevPass;
     }
+  });
+
+  it("hardens Web Push endpoints against non-443 ports, CGNAT, and IPv4-mapped IPv6", () => {
+    expect(isValidPushEndpoint("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
+    expect(isValidPushEndpoint("https://web.push.apple.com:443/QG-test")).toBe(true);
+    expect(isValidPushEndpoint("https://fcm.googleapis.com:8443/fcm/send/abc")).toBe(false);
+    expect(isValidPushEndpoint("https://100.64.0.1/push")).toBe(false);
+    expect(isValidPushEndpoint("https://[::ffff:127.0.0.1]/push")).toBe(false);
+    expect(isValidPushEndpoint("https://[::]/push")).toBe(false);
+    expect(isValidPushEndpoint("https://localhost./push")).toBe(false);
+  });
+
+  it("blocks DNS-rebinding SSRF to private IPs in external media resolution and download", async () => {
+    const privateLookup = vi.fn().mockResolvedValue([{ address: "169.254.169.254", family: 4 }]);
+    const fetchSpy = vi.fn();
+
+    const resolved = await resolveExternalMediaUrl({
+      url: "https://rebind.example.com/artist.jpg",
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      lookupImpl: privateLookup as unknown as NonNullable<
+        Parameters<typeof resolveExternalMediaUrl>[0]["lookupImpl"]
+      >,
+    });
+    expect(resolved).toBeNull();
+
+    const downloaded = await downloadAndSaveMedia({
+      url: "https://rebind.example.com/artist.jpg",
+      bucket: "artists",
+      baseName: "ssrf_test",
+      fetchImpl: fetchSpy as unknown as typeof fetch,
+      lookupImpl: privateLookup as unknown as NonNullable<
+        Parameters<typeof downloadAndSaveMedia>[0]["lookupImpl"]
+      >,
+    });
+    expect(downloaded).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

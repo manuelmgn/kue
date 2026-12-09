@@ -40,7 +40,9 @@ export function useWakeLock(enabled: boolean): { status: WakeLockStatus } {
   const sentinelRef = useRef<WakeLockSentinel | null>(null);
   const enabledRef = useRef(enabled);
 
-  enabledRef.current = enabled;
+  useEffect(() => {
+    enabledRef.current = enabled;
+  }, [enabled]);
 
   const release = useCallback(async () => {
     const sentinel = sentinelRef.current;

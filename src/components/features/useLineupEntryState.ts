@@ -152,7 +152,10 @@ export function useLineupEntryState({
   const mutatedWhileOpenRef = useRef(false);
   const isOpenRef = useRef(initialOpenEntryId !== null);
   const onCloseAfterMutationRef = useRef(onCloseAfterMutation);
-  onCloseAfterMutationRef.current = onCloseAfterMutation;
+
+  useEffect(() => {
+    onCloseAfterMutationRef.current = onCloseAfterMutation;
+  }, [onCloseAfterMutation]);
 
   useEffect(() => {
     setBaseEntries(initialEntries);

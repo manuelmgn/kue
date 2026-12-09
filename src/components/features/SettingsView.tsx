@@ -20,6 +20,7 @@ import { PageHeading } from "@/components/ui/MobileScrollHeader";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useMediaQuery } from "@/components/ui/useMediaQuery";
+import { clearPendingMutations } from "@/domain/offline-queue";
 import { unsubscribeCurrentDevicePush } from "@/domain/pwa-client";
 import type { VisibilityScope } from "@/domain/schemas";
 import {
@@ -199,6 +200,7 @@ export function SettingsView({
     setLoggingOut(true);
     try {
       await unsubscribeCurrentDevicePush();
+      await clearPendingMutations();
       if (typeof caches !== "undefined") {
         const keys = await caches.keys().catch(() => []);
         await Promise.all(keys.map((key) => caches.delete(key).catch(() => false)));

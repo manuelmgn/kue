@@ -475,3 +475,65 @@ export interface PushStatusDTO {
   preferences: PushPreferencesDTO;
   devices: PushDeviceDTO[];
 }
+
+export type InvitationStatus = "ACTIVE" | "EXHAUSTED" | "EXPIRED" | "REVOKED";
+
+export interface InvitationLinkDTO {
+  id: string;
+  token: string;
+  maxUses: number;
+  usedCount: number;
+  remainingUses: number;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  status: InvitationStatus;
+  createdByUsername: string | null;
+  registeredUsernames: string[];
+}
+
+export type InviteValidationResult =
+  | {
+      status: "valid";
+      id: string;
+      maxUses: number;
+      usedCount: number;
+      remainingUses: number;
+      expiresAt: string;
+    }
+  | {
+      status: "missing" | "invalid" | "expired" | "exhausted" | "revoked";
+    };
+
+export interface PublicUserDTO {
+  id: string;
+  username: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserRowDTO extends PublicUserDTO {
+  editionsCount: number;
+  ratedArtistsCount: number;
+  activeSessionsCount: number;
+}
+
+export interface AdminDashboardStatsDTO {
+  totalUsers: number;
+  activeUsers: number;
+  adminUsers: number;
+  activeSessions: number;
+  totalFestivals: number;
+  totalEditions: number;
+  totalArtists: number;
+  activeInvitations: number;
+}
+
+export interface LegacyBlobArtworkCounts {
+  artists: number;
+  albums: number;
+  total: number;
+}

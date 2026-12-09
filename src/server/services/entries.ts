@@ -407,7 +407,9 @@ export async function updateEntrySchedule(
     nextSerialized.setTime !== existing.setTime ||
     !areSlotListsEqual(existingSlots, nextSerialized.slots);
 
-  if (modifiesShared && options.allowSharedSchedule === false) {
+  const allowSharedSchedule = options.allowSharedSchedule === true;
+
+  if (modifiesShared && !allowSharedSchedule) {
     throw new ForbiddenError("Solo un administrador puede modificar los horarios del cartel");
   }
 
@@ -418,7 +420,7 @@ export async function updateEntrySchedule(
     slots?: string;
   } = {};
 
-  if (options.allowSharedSchedule !== false && modifiesShared) {
+  if (allowSharedSchedule && modifiesShared) {
     sharedData.day = nextSerialized.day;
     sharedData.stage = nextSerialized.stage;
     sharedData.setTime = nextSerialized.setTime;
@@ -792,7 +794,7 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
       })),
   );
 
-  const [appearanceLinks, friendStates, myMemberships] = await Promise.all([
+  const [appearanceLinks, friendStates, myMemberships, friendUsers] = await Promise.all([
     artistIds.length > 0
       ? db.festivalEntryArtist.findMany({
           where: { artistId: { in: artistIds } },
@@ -845,6 +847,18 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
       where: { userId },
       select: { editionId: true },
     }),
+    friendIds.length > 0
+      ? db.user.findMany({
+          where: { id: { in: friendIds }, isActive: true },
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            avatarPath: true,
+            ratingsVisibility: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const myEditionIds = new Set(myMemberships.map((membership) => membership.editionId));
@@ -874,20 +888,6 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
     };
   });
   appearanceRows.sort((a, b) => b.edition_year - a.edition_year);
-
-  const friendUsers =
-    friendIds.length > 0
-      ? await db.user.findMany({
-          where: { id: { in: friendIds }, isActive: true },
-          select: {
-            id: true,
-            username: true,
-            displayName: true,
-            avatarPath: true,
-            ratingsVisibility: true,
-          },
-        })
-      : [];
 
   const friendUserById = new Map(friendUsers.map((friend) => [friend.id, friend]));
   const friendEntryReviews = friendStates
@@ -1032,9 +1032,16 @@ export async function getEntryDetail(userId: string, entryId: string, db: Prisma
 
 export async function deleteFestivalEntry(rawInput: DeleteEntryInput, db: PrismaClient = getDb()) {
   const input = deleteEntrySchema.parse(rawInput);
-  const deleted = await db.festivalEntry.delete({
-    where: { id: input.entryId },
-  });
-  await invalidateCatalogCache();
-  return deleted;
+  try {
+    const deleted = await db.festivalEntry.delete({
+      where: { id: input.entryId },
+    });
+    await invalidateCatalogCache();
+    return deleted;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
+      throw new DomainError("Entrada de cartel no encontrada");
+    }
+    throw error;
+  }
 }

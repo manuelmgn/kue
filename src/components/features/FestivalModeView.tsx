@@ -100,10 +100,27 @@ export function FestivalModeView({
       return;
     }
 
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      setOfflineEntries([]);
+      return;
+    }
+
     try {
       const saved = localStorage.getItem(cacheKey);
       if (saved) {
-        setOfflineEntries(JSON.parse(saved) as LineupEntryDTO[]);
+        const parsed: unknown = JSON.parse(saved);
+        if (
+          Array.isArray(parsed) &&
+          parsed.every(
+            (item) =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof (item as { id?: unknown }).id === "string" &&
+              typeof (item as { billingName?: unknown }).billingName === "string",
+          )
+        ) {
+          setOfflineEntries(parsed as LineupEntryDTO[]);
+        }
       }
     } catch {
       // Ignore malformed cache

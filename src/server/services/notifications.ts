@@ -49,9 +49,10 @@ export async function createNotification(
     payload?: NotificationPayload;
   },
   db: DbOrTx = getDb(),
-): Promise<void> {
+  options: { deferPush?: boolean } = {},
+): Promise<PushDispatchItem | null> {
   if (params.actorId && params.actorId === params.userId) {
-    return;
+    return null;
   }
 
   const normalizedPayload = params.payload ?? {};
@@ -64,15 +65,19 @@ export async function createNotification(
       payload: serializeNotificationPayload(normalizedPayload),
     },
   });
-  void invalidateUserBadgesCache(params.userId);
-  schedulePushDispatch([
-    {
-      userId: params.userId,
-      type: params.type,
-      editionId: params.editionId ?? null,
-      payload: normalizedPayload,
-    },
-  ]);
+
+  const pushItem: PushDispatchItem = {
+    userId: params.userId,
+    type: params.type,
+    editionId: params.editionId ?? null,
+    payload: normalizedPayload,
+  };
+
+  if (!options.deferPush) {
+    void invalidateUserBadgesCache(params.userId);
+    schedulePushDispatch([pushItem]);
+  }
+  return pushItem;
 }
 
 /**

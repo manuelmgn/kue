@@ -103,10 +103,13 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     })),
   }));
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+
   return (
     <AdminDashboardView
       key={`${initialTab}-${initialEditFestivalId ?? ""}`}
       currentUserId={admin.id}
+      todayIso={todayIso}
       initialStats={dashboard.stats}
       initialUsers={dashboard.users}
       initialInvitations={invitations}

@@ -15,7 +15,8 @@ import {
   toGeoAppleMusicUrl,
   toOpenQobuzUrl,
 } from "@/domain/external-links";
-import { MUSICBRAINZ_USER_AGENT } from "@/server/clients/musicbrainz";
+import { MUSICBRAINZ_USER_AGENT, scheduleMusicBrainzRequest } from "@/server/clients/musicbrainz";
+import { cleanEnvString } from "@/server/env";
 
 const ITUNES_SEARCH_URL = "https://itunes.apple.com/search";
 const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
@@ -367,9 +368,11 @@ async function lookupMusicBrainzArtistStreamingUrl(
   if (!cleanMbid) return { url: null, wikidataId: null };
 
   const params = new URLSearchParams({ inc: "url-rels", fmt: "json" });
-  const json = await fetchJson(
-    `${MUSICBRAINZ_BASE_URL}/artist/${encodeURIComponent(cleanMbid)}?${params.toString()}`,
-    timeoutMs,
+  const json = await scheduleMusicBrainzRequest(() =>
+    fetchJson(
+      `${MUSICBRAINZ_BASE_URL}/artist/${encodeURIComponent(cleanMbid)}?${params.toString()}`,
+      timeoutMs,
+    ),
   );
   const parsed = mbUrlRelationsSchema.safeParse(json);
   if (!parsed.success) return { url: null, wikidataId: null };
@@ -408,7 +411,9 @@ async function lookupMusicBrainzReleaseGroupStreamingUrl(
     limit: "10",
     fmt: "json",
   });
-  const json = await fetchJson(`${MUSICBRAINZ_BASE_URL}/release?${params.toString()}`, timeoutMs);
+  const json = await scheduleMusicBrainzRequest(() =>
+    fetchJson(`${MUSICBRAINZ_BASE_URL}/release?${params.toString()}`, timeoutMs),
+  );
   const parsed = mbReleaseListSchema.safeParse(json);
   if (!parsed.success) return null;
 
@@ -512,8 +517,8 @@ async function lookupWikidataArtistPropertyByName(
 }
 
 async function getSpotifyAppAccessToken(timeoutMs: number): Promise<string | null> {
-  const clientId = process.env.SPOTIFY_CLIENT_ID?.trim();
-  const clientSecret = process.env.SPOTIFY_CLIENT_SECRET?.trim();
+  const clientId = cleanEnvString(process.env.SPOTIFY_CLIENT_ID);
+  const clientSecret = cleanEnvString(process.env.SPOTIFY_CLIENT_SECRET);
   if (!clientId || !clientSecret) {
     return null;
   }

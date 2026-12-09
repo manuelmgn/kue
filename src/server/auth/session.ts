@@ -30,12 +30,34 @@ const inFlightSessionValidations = new Map<
   Promise<{ user: AuthSessionUser; renewedExpiresAt: Date | null } | null>
 >();
 
-export function evictCachedSessionsForUser(userId: string): void {
+function setCachedSession(tokenHash: string, entry: CachedSessionEntry): void {
+  if (
+    sessionValidationCache.size >= MAX_SESSION_CACHE_ENTRIES &&
+    !sessionValidationCache.has(tokenHash)
+  ) {
+    const oldestKey = sessionValidationCache.keys().next().value;
+    if (oldestKey) {
+      sessionValidationCache.delete(oldestKey);
+    }
+  }
+  sessionValidationCache.set(tokenHash, entry);
+}
+
+function evictLocalCachedSessionsForUser(userId: string): void {
   for (const [tokenHash, entry] of sessionValidationCache) {
     if (entry.user.id === userId) {
       sessionValidationCache.delete(tokenHash);
     }
   }
+}
+
+export async function invalidateUserSessionCaches(userId: string): Promise<void> {
+  evictLocalCachedSessionsForUser(userId);
+  await invalidateUserSessionsCache(userId);
+}
+
+export function evictCachedSessionsForUser(userId: string): void {
+  evictLocalCachedSessionsForUser(userId);
   void invalidateUserSessionsCache(userId);
 }
 
@@ -157,7 +179,7 @@ export async function validateSessionToken(
         runtimeKey,
       );
       if (runtimeCached && runtimeCached.expiresAtMs > Date.now()) {
-        sessionValidationCache.set(tokenHash, {
+        setCachedSession(tokenHash, {
           user: runtimeCached.user,
           expiresAtMs: runtimeCached.expiresAtMs,
           cachedUntilMs: Date.now() + SESSION_CACHE_TTL_MS,
@@ -211,17 +233,8 @@ export async function validateSessionToken(
     };
 
     if (useMemoryCache) {
-      if (
-        sessionValidationCache.size >= MAX_SESSION_CACHE_ENTRIES &&
-        !sessionValidationCache.has(tokenHash)
-      ) {
-        const oldestKey = sessionValidationCache.keys().next().value;
-        if (oldestKey) {
-          sessionValidationCache.delete(oldestKey);
-        }
-      }
       const expiresAtMs = (renewedExpiresAt ?? session.expiresAt).getTime();
-      sessionValidationCache.set(tokenHash, {
+      setCachedSession(tokenHash, {
         user,
         expiresAtMs,
         cachedUntilMs: now + SESSION_CACHE_TTL_MS,
@@ -279,12 +292,11 @@ export async function invalidateAllUserSessions(
   options: { exceptSessionId?: string; db?: PrismaClient } = {},
 ): Promise<void> {
   const db = options.db ?? getDb();
-  evictCachedSessionsForUser(userId);
-  await invalidateUserSessionsCache(userId);
   await db.session.deleteMany({
     where: {
       userId,
       ...(options.exceptSessionId ? { id: { not: options.exceptSessionId } } : {}),
     },
   });
+  await invalidateUserSessionCaches(userId);
 }

@@ -17,6 +17,7 @@ import {
 import { ArtistPhotoAdminControls } from "@/components/features/ArtistPhotoAdminControls";
 import type { AdminArtistListDTO, AdminArtistRowDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { toMediaApiUrl } from "@/domain/media-url";
 import type { AdminArtistFilter } from "@/domain/schemas";
@@ -42,6 +43,12 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
   const [filter, setFilter] = useState<AdminArtistFilter>("ALL");
   const [page, setPage] = useState(initialData.page);
   const [loadingList, setLoadingList] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,11 +156,11 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
   }, []);
 
   const refreshSingleArtist = useCallback(
-    async (artistId: string) => {
+    async (artistId: string, options: { syncEditDraft?: boolean } = {}) => {
       const res = await adminGetArtistRowAction(artistId);
       if (res.ok && res.data) {
         replaceArtistInList(res.data);
-        if (expandedId === artistId) {
+        if (options.syncEditDraft && expandedId === artistId) {
           setEditName(res.data.name);
           setEditCountry(res.data.country ?? "");
         }
@@ -173,6 +180,9 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     if (!activeSyncIdsKey) return;
     const ids = activeSyncIdsKey.split(",").filter(Boolean);
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return;
+      }
       for (const id of ids) {
         void refreshSingleArtist(id);
       }
@@ -314,10 +324,7 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     }
   };
 
-  const handleResync = async (artist: AdminArtistRowDTO, clearIdentity: boolean) => {
-    if (clearIdentity && !window.confirm(t.clearIdentityConfirm(artist.name))) {
-      return;
-    }
+  const executeResync = async (artist: AdminArtistRowDTO, clearIdentity: boolean) => {
     setError(null);
     setNotice(null);
     setBusyKey(`resync-${artist.id}-${clearIdentity ? "clear" : "keep"}`);
@@ -340,10 +347,20 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     }
   };
 
-  const handleMerge = async (source: AdminArtistRowDTO, target: AdminArtistRowDTO) => {
-    if (!window.confirm(t.mergeConfirm(source.name, target.name))) {
+  const handleResync = (artist: AdminArtistRowDTO, clearIdentity: boolean) => {
+    if (clearIdentity) {
+      setPendingConfirm({
+        title: t.clearIdentityButton,
+        message: t.clearIdentityConfirm(artist.name),
+        confirmLabel: t.clearIdentityButton,
+        onConfirm: () => executeResync(artist, true),
+      });
       return;
     }
+    void executeResync(artist, false);
+  };
+
+  const executeMerge = async (source: AdminArtistRowDTO, target: AdminArtistRowDTO) => {
     setError(null);
     setNotice(null);
     setBusyKey(`merge-${source.id}-${target.id}`);
@@ -370,10 +387,16 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     }
   };
 
-  const handleDelete = async (artist: AdminArtistRowDTO) => {
-    if (!window.confirm(t.deleteConfirm(artist.name))) {
-      return;
-    }
+  const handleMerge = (source: AdminArtistRowDTO, target: AdminArtistRowDTO) => {
+    setPendingConfirm({
+      title: t.mergeButton,
+      message: t.mergeConfirm(source.name, target.name),
+      confirmLabel: t.mergeButton,
+      onConfirm: () => executeMerge(source, target),
+    });
+  };
+
+  const executeDelete = async (artist: AdminArtistRowDTO) => {
     setError(null);
     setNotice(null);
     setBusyKey(`del-artist-${artist.id}`);
@@ -393,6 +416,15 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const handleDelete = (artist: AdminArtistRowDTO) => {
+    setPendingConfirm({
+      title: t.deleteButton,
+      message: t.deleteConfirm(artist.name),
+      confirmLabel: t.deleteButton,
+      onConfirm: () => executeDelete(artist),
+    });
   };
 
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
@@ -976,6 +1008,22 @@ export function AdminArtistsPanel({ initialData, onTotalArtistsChange }: AdminAr
           }}
         />
       ) : null}
+
+      <ConfirmModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ""}
+        message={pendingConfirm?.message ?? ""}
+        confirmLabel={pendingConfirm?.confirmLabel ?? ""}
+        busy={Boolean(busyKey)}
+        onClose={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          if (action) {
+            void action();
+          }
+        }}
+      />
     </section>
   );
 }

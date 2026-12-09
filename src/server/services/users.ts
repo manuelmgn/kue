@@ -23,13 +23,14 @@ import { hashPassword, verifyPassword, verifyPasswordTimingDummy } from "@/serve
 import {
   getAccountLoginRateLimiter,
   getLoginRateLimiter,
+  getPasswordChangeRateLimiter,
   getRegisterRateLimiter,
   type SlidingWindowRateLimiter,
 } from "@/server/auth/rate-limit";
 import {
   createSessionRecord,
-  evictCachedSessionsForUser,
   invalidateAllUserSessions,
+  invalidateUserSessionCaches,
 } from "@/server/auth/session";
 import { getDb } from "@/server/db";
 import { isBootstrapAdminConfigured, readBootstrapAdminEnv } from "@/server/env";
@@ -519,8 +520,17 @@ export async function changeOwnPassword(
   rawInput: ChangePasswordInput,
   currentSessionId: string,
   db: PrismaClient = getDb(),
+  rateLimiter: SlidingWindowRateLimiter = getPasswordChangeRateLimiter(),
 ): Promise<void> {
   const input = changePasswordSchema.parse(rawInput);
+
+  const limiterKey = `pw-change:${userId}`;
+  const rateCheck = rateLimiter.check(limiterKey);
+  if (!rateCheck.allowed) {
+    throw new DomainError(
+      `Demasiados intentos de cambio de contraseña. Espera ${Math.max(1, rateCheck.retryAfterSeconds)} segundos.`,
+    );
+  }
 
   const user = await db.user.findUnique({
     where: { id: userId },
@@ -532,8 +542,10 @@ export async function changeOwnPassword(
 
   const valid = await verifyPassword(input.currentPassword, user.passwordHash);
   if (!valid) {
+    rateLimiter.record(limiterKey);
     throw new DomainError("La contraseña actual no es correcta");
   }
+  rateLimiter.reset(limiterKey);
 
   const nextHash = await hashPassword(input.newPassword);
   await db.user.update({
@@ -687,7 +699,7 @@ export async function adminSetUserRole(
     });
   });
 
-  evictCachedSessionsForUser(input.userId);
+  await invalidateUserSessionCaches(input.userId);
   return toPublicUserDTO(updated);
 }
 
@@ -722,11 +734,15 @@ export async function adminSetUserActive(
     });
 
     if (!input.isActive) {
-      await invalidateAllUserSessions(input.userId, { db: tx as unknown as PrismaClient });
+      await tx.session.deleteMany({ where: { userId: input.userId } });
     }
 
     return row;
   });
+
+  if (!input.isActive) {
+    await invalidateUserSessionCaches(input.userId);
+  }
 
   return toPublicUserDTO(updated);
 }
@@ -751,8 +767,10 @@ export async function adminResetUserPassword(
       where: { id: input.userId },
       data: { passwordHash },
     });
-    await invalidateAllUserSessions(input.userId, { db: tx as unknown as PrismaClient });
+    await tx.session.deleteMany({ where: { userId: input.userId } });
   });
+
+  await invalidateUserSessionCaches(input.userId);
 }
 
 export async function adminDeleteUser(
@@ -787,7 +805,7 @@ export async function adminDeleteUser(
     return target.avatarPath;
   });
 
-  evictCachedSessionsForUser(input.userId);
+  await invalidateUserSessionCaches(input.userId);
   if (deletedAvatarPath) {
     await deleteMediaFile(deletedAvatarPath);
   }

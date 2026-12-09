@@ -1,9 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useState } from "react";
-import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   createFestivalComparisonAction,
   createJointAgendaAction,
@@ -18,6 +16,7 @@ import {
 } from "@/actions/group-planning-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import type { FestivalSummary } from "@/components/features/types";
+import { useAddEditionMembership } from "@/components/features/useAddEditionMembership";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
@@ -67,12 +66,13 @@ export function FestivalGroupPlanningView({
   initialTab = "comparison",
 }: FestivalGroupPlanningViewProps) {
   const { dict } = useI18n();
-  const router = useRouter();
   const formId = useId();
   const gp = dict.groupPlanning;
 
-  const [inMyFestivals, setInMyFestivals] = useState(isInMyFestivals);
-  const [addingEdition, setAddingEdition] = useState(false);
+  const { inMyFestivals, addingEdition, handleAddToMyFestivals } = useAddEditionMembership(
+    festival.id,
+    isInMyFestivals,
+  );
 
   const [activeTab, setActiveTab] = useState<"comparison" | "agenda">(initialTab);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +88,8 @@ export function FestivalGroupPlanningView({
     initialComparison,
   );
   const [loadingComparison, setLoadingComparison] = useState(false);
+  const compareSeqRef = useRef(0);
+  const agendaSeqRef = useRef(0);
 
   const [sortBy, setSortBy] = useState<ComparisonSortMode>(initialComparison?.sortBy ?? "AVG_DESC");
   const [onlyRated, setOnlyRated] = useState(false);
@@ -124,10 +126,6 @@ export function FestivalGroupPlanningView({
   const [confirmDeleteAgenda, setConfirmDeleteAgenda] = useState(false);
 
   useEffect(() => {
-    setInMyFestivals(isInMyFestivals);
-  }, [isInMyFestivals]);
-
-  useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
 
@@ -146,20 +144,7 @@ export function FestivalGroupPlanningView({
 
   const handleAddFestivalEdition = async () => {
     setError(null);
-    setAddingEdition(true);
-    try {
-      const res = await addEditionToMyFestivalsAction(festival.id);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      setInMyFestivals(true);
-      router.refresh();
-    } catch {
-      setError(dict.common.unexpectedError);
-    } finally {
-      setAddingEdition(false);
-    }
+    await handleAddToMyFestivals((message) => setError(message));
   };
 
   const refreshComparison = async (opts: {
@@ -168,6 +153,7 @@ export function FestivalGroupPlanningView({
     nextSort?: ComparisonSortMode;
     nextOnlyRated?: boolean;
   }) => {
+    const reqId = ++compareSeqRef.current;
     const nextCompId = opts.comparisonId !== undefined ? opts.comparisonId : activeComparisonId;
     const nextFriends = opts.friendIds ?? selectedFriendIds;
     const nextSort = opts.nextSort ?? sortBy;
@@ -181,6 +167,7 @@ export function FestivalGroupPlanningView({
           sortBy: nextSort,
           onlyRated: nextOnly,
         });
+        if (compareSeqRef.current !== reqId) return;
         if (!res.ok) {
           setError(res.error);
           return;
@@ -197,6 +184,7 @@ export function FestivalGroupPlanningView({
           sortBy: nextSort,
           onlyRated: nextOnly,
         });
+        if (compareSeqRef.current !== reqId) return;
         if (!res.ok) {
           setError(res.error);
           return;
@@ -204,9 +192,12 @@ export function FestivalGroupPlanningView({
         setComparison(res.data);
       }
     } catch {
+      if (compareSeqRef.current !== reqId) return;
       setError(dict.common.unexpectedError);
     } finally {
-      setLoadingComparison(false);
+      if (compareSeqRef.current === reqId) {
+        setLoadingComparison(false);
+      }
     }
   };
 
@@ -281,10 +272,12 @@ export function FestivalGroupPlanningView({
   };
 
   const handleLoadAgenda = async (agendaId: string) => {
+    const reqId = ++agendaSeqRef.current;
     setLoadingAgenda(true);
     setError(null);
     try {
       const res = await getJointAgendaAction(agendaId);
+      if (agendaSeqRef.current !== reqId) return;
       if (!res.ok) {
         setError(res.error);
         return;
@@ -293,9 +286,12 @@ export function FestivalGroupPlanningView({
       setSelectedDay(ALL_DAYS_KEY);
       setRegenThreshold(String(res.data.minRatingThreshold));
     } catch {
+      if (agendaSeqRef.current !== reqId) return;
       setError(dict.common.unexpectedError);
     } finally {
-      setLoadingAgenda(false);
+      if (agendaSeqRef.current === reqId) {
+        setLoadingAgenda(false);
+      }
     }
   };
 

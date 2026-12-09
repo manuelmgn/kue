@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { lookup } from "node:dns/promises";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DomainError } from "@/domain/errors";
 import { isExternalMediaUrl } from "@/domain/media-url";
-import { validateLineupSourceUrl } from "@/server/clients/lineup-source";
 import { cleanEnvString } from "@/server/env";
+import { assertPublicHostnameResolvesSafely, validatePublicHttpUrl } from "@/server/url-safety";
 
 async function loadSharp() {
   const mod = await import("sharp");
@@ -277,12 +278,14 @@ export interface DownloadMediaOptions {
   mediaDir?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  lookupImpl?: typeof lookup;
 }
 
 export interface ResolveExternalMediaUrlOptions {
   url: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  lookupImpl?: typeof lookup;
 }
 
 /**
@@ -296,15 +299,23 @@ export interface ResolveExternalMediaUrlOptions {
 export async function resolveExternalMediaUrl(
   options: ResolveExternalMediaUrlOptions,
 ): Promise<string | null> {
-  const { url, timeoutMs = 8_000, fetchImpl = fetch } = options;
+  const { url, timeoutMs = 8_000, fetchImpl = fetch, lookupImpl } = options;
+  const verifyDns = Boolean(lookupImpl) || (fetchImpl === fetch && process.env.NODE_ENV !== "test");
   const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
   try {
-    let currentUrl = validateLineupSourceUrl(url).toString();
+    let currentUrl = validatePublicHttpUrl(url, "La URL de la imagen").toString();
     let response: Response | null = null;
 
     for (let hop = 0; hop <= 5; hop += 1) {
-      const parsed = validateLineupSourceUrl(currentUrl);
+      const parsed = validatePublicHttpUrl(currentUrl, "La URL de la imagen");
+      if (verifyDns) {
+        await assertPublicHostnameResolvesSafely(
+          parsed.hostname,
+          lookupImpl,
+          "La URL de la imagen",
+        );
+      }
       let attempt = await fetchImpl(parsed.toString(), {
         method: "HEAD",
         signal: AbortSignal.timeout(timeoutMs),
@@ -335,7 +346,10 @@ export async function resolveExternalMediaUrl(
         if (!location || hop === 5) {
           return null;
         }
-        currentUrl = validateLineupSourceUrl(new URL(location, parsed).toString()).toString();
+        currentUrl = validatePublicHttpUrl(
+          new URL(location, parsed).toString(),
+          "La URL de la imagen",
+        ).toString();
         continue;
       }
 
@@ -371,7 +385,7 @@ export async function resolveExternalMediaUrl(
       return null;
     }
 
-    const finalParsed = validateLineupSourceUrl(currentUrl);
+    const finalParsed = validatePublicHttpUrl(currentUrl, "La URL de la imagen");
     if (finalParsed.protocol !== "https:") {
       return null;
     }
@@ -429,15 +443,31 @@ async function readLimitedImageBuffer(response: Response): Promise<Buffer | null
 }
 
 export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promise<string | null> {
-  const { url, bucket, baseName, mediaDir, timeoutMs = 10_000, fetchImpl = fetch } = options;
+  const {
+    url,
+    bucket,
+    baseName,
+    mediaDir,
+    timeoutMs = 10_000,
+    fetchImpl = fetch,
+    lookupImpl,
+  } = options;
+  const verifyDns = Boolean(lookupImpl) || (fetchImpl === fetch && process.env.NODE_ENV !== "test");
 
   try {
-    let currentUrl = validateLineupSourceUrl(url).toString();
+    let currentUrl = validatePublicHttpUrl(url, "La URL de la imagen").toString();
     let response: Response | null = null;
     const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
     for (let hop = 0; hop <= 5; hop += 1) {
-      const parsed = validateLineupSourceUrl(currentUrl);
+      const parsed = validatePublicHttpUrl(currentUrl, "La URL de la imagen");
+      if (verifyDns) {
+        await assertPublicHostnameResolvesSafely(
+          parsed.hostname,
+          lookupImpl,
+          "La URL de la imagen",
+        );
+      }
       const attempt = await fetchImpl(parsed.toString(), {
         signal: AbortSignal.timeout(timeoutMs),
         redirect: "manual",
@@ -449,10 +479,14 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
 
       if (redirectStatuses.has(attempt.status)) {
         const location = attempt.headers.get("location");
+        void attempt.body?.cancel().catch(() => undefined);
         if (!location || hop === 5) {
           return null;
         }
-        currentUrl = validateLineupSourceUrl(new URL(location, parsed).toString()).toString();
+        currentUrl = validatePublicHttpUrl(
+          new URL(location, parsed).toString(),
+          "La URL de la imagen",
+        ).toString();
         continue;
       }
 
@@ -461,6 +495,7 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     }
 
     if (!response?.ok) {
+      void response?.body?.cancel().catch(() => undefined);
       // 404 is an expected "no artwork" answer (e.g. Cover Art Archive): keep logs quiet.
       if (process.env.NODE_ENV !== "test" && response?.status !== 404) {
         console.warn(
@@ -473,11 +508,13 @@ export async function downloadAndSaveMedia(options: DownloadMediaOptions): Promi
     const rawContentType = response.headers.get("content-type") ?? "";
     const declaredMime = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
     if (REJECTED_MIME_PREFIXES.some((prefix) => declaredMime.startsWith(prefix))) {
+      void response.body?.cancel().catch(() => undefined);
       return null;
     }
 
     const declaredSize = Number(response.headers.get("content-length") ?? Number.NaN);
     if (Number.isFinite(declaredSize) && declaredSize > MAX_IMAGE_BYTES) {
+      void response.body?.cancel().catch(() => undefined);
       return null;
     }
 
@@ -603,8 +640,25 @@ export interface ProcessAndSaveAvatarOptions {
  *    all EXIF/GPS/XMP/ICC metadata and trailing binary payloads.
  * 4. Writes atomically into `<MEDIA_DIR>/avatars/` and removes any previous avatar file.
  */
-export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions): Promise<string> {
-  const { buffer, userId, previousAvatarPath, mediaDir } = options;
+interface ProcessRasterImageSpec {
+  buffer: Buffer;
+  bucket: MediaBucket;
+  filePrefix: string;
+  previousPath?: string | null | undefined;
+  mediaDir?: string | undefined;
+  maxDimensionPx: number;
+  resizeFit: "cover" | "inside";
+  withoutEnlargement?: boolean;
+  qualities: readonly number[];
+  alphaQuality?: number;
+  maxOutputBytes: number;
+  animatedErrorMessage: string;
+  processErrorMessage: string;
+  outputTooLargeMessage: string;
+}
+
+async function processAndSaveRasterImage(spec: ProcessRasterImageSpec): Promise<string> {
+  const { buffer, previousPath, mediaDir } = spec;
 
   if (!buffer || buffer.byteLength === 0) {
     throw new DomainError("El archivo de imagen está vacío");
@@ -614,22 +668,21 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
     throw new DomainError("La imagen supera el tamaño máximo permitido (4 MB)");
   }
 
-  const signature = detectAllowedAvatarSignature(buffer);
-  if (!signature) {
+  if (!detectAllowedAvatarSignature(buffer)) {
     throw new DomainError("Formato de imagen no permitido. Usa JPEG, PNG o WebP estático.");
   }
 
-  let cleanWebp: Buffer;
+  let cleanWebp: Buffer | null = null;
   try {
     const sharp = await loadSharp();
-    const decoder = sharp(buffer, {
+    const decoderOptions = {
       limitInputPixels: MAX_AVATAR_PIXELS,
       sequentialRead: true,
       animated: false,
-      failOn: "error",
-    });
+      failOn: "error" as const,
+    };
 
-    const meta = await decoder.metadata();
+    const meta = await sharp(buffer, decoderOptions).metadata();
     if (
       !meta.format ||
       (meta.format !== "jpeg" && meta.format !== "png" && meta.format !== "webp")
@@ -638,7 +691,7 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
     }
 
     if ((meta.pages ?? 1) > 1) {
-      throw new DomainError("No se permiten imágenes animadas como avatar");
+      throw new DomainError(spec.animatedErrorMessage);
     }
 
     const width = meta.width ?? 0;
@@ -652,19 +705,25 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
       throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
     }
 
-    cleanWebp = await sharp(buffer, {
-      limitInputPixels: MAX_AVATAR_PIXELS,
-      sequentialRead: true,
-      animated: false,
-      failOn: "error",
-    })
-      .rotate()
-      .resize(AVATAR_SIZE_PX, AVATAR_SIZE_PX, {
-        fit: "cover",
-        position: "centre",
-      })
-      .webp({ quality: 82, effort: 4 })
-      .toBuffer();
+    for (const quality of spec.qualities) {
+      const encoded = await sharp(buffer, decoderOptions)
+        .rotate()
+        .resize(spec.maxDimensionPx, spec.maxDimensionPx, {
+          fit: spec.resizeFit,
+          ...(spec.resizeFit === "cover" ? { position: "centre" as const } : {}),
+          ...(spec.withoutEnlargement ? { withoutEnlargement: true } : {}),
+        })
+        .webp({
+          quality,
+          ...(spec.alphaQuality !== undefined ? { alphaQuality: spec.alphaQuality } : {}),
+          effort: 4,
+        })
+        .toBuffer();
+      cleanWebp = encoded;
+      if (encoded.byteLength <= spec.maxOutputBytes) {
+        break;
+      }
+    }
   } catch (err: unknown) {
     if (err instanceof DomainError) {
       throw err;
@@ -673,24 +732,41 @@ export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions)
     if (msg.includes("pixel limit")) {
       throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
     }
-    throw new DomainError("No se pudo procesar la imagen. Asegúrate de subir un archivo válido.");
+    throw new DomainError(spec.processErrorMessage);
   }
 
-  if (cleanWebp.byteLength === 0 || cleanWebp.byteLength > MAX_AVATAR_OUTPUT_BYTES) {
-    throw new DomainError("La imagen procesada supera el tamaño máximo permitido");
+  if (!cleanWebp || cleanWebp.byteLength === 0 || cleanWebp.byteLength > spec.maxOutputBytes) {
+    throw new DomainError(spec.outputTooLargeMessage);
   }
 
   const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
-  const relativePath = `avatars/usr_${sanitizeBaseName(userId)}-${contentHash}.webp`;
-  if (!(previousAvatarPath === relativePath && isVercelBlobEnabled(mediaDir))) {
+  const relativePath = `${spec.bucket}/${spec.filePrefix}-${contentHash}.webp`;
+  if (!(previousPath === relativePath && isVercelBlobEnabled(mediaDir))) {
     await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
   }
 
-  if (previousAvatarPath && previousAvatarPath !== relativePath) {
-    await deleteMediaFile(previousAvatarPath, mediaDir);
+  if (previousPath && previousPath !== relativePath) {
+    await deleteMediaFile(previousPath, mediaDir);
   }
 
   return relativePath;
+}
+
+export async function processAndSaveAvatar(options: ProcessAndSaveAvatarOptions): Promise<string> {
+  return processAndSaveRasterImage({
+    buffer: options.buffer,
+    bucket: "avatars",
+    filePrefix: `usr_${sanitizeBaseName(options.userId)}`,
+    previousPath: options.previousAvatarPath,
+    mediaDir: options.mediaDir,
+    maxDimensionPx: AVATAR_SIZE_PX,
+    resizeFit: "cover",
+    qualities: [82],
+    maxOutputBytes: MAX_AVATAR_OUTPUT_BYTES,
+    animatedErrorMessage: "No se permiten imágenes animadas como avatar",
+    processErrorMessage: "No se pudo procesar la imagen. Asegúrate de subir un archivo válido.",
+    outputTooLargeMessage: "La imagen procesada supera el tamaño máximo permitido",
+  });
 }
 
 export interface ProcessAndSaveFestivalLogoOptions {
@@ -711,93 +787,22 @@ export interface ProcessAndSaveFestivalLogoOptions {
 export async function processAndSaveFestivalLogo(
   options: ProcessAndSaveFestivalLogoOptions,
 ): Promise<string> {
-  const { buffer, festivalId, previousLogoPath, mediaDir } = options;
-
-  if (!buffer || buffer.byteLength === 0) {
-    throw new DomainError("El archivo de imagen está vacío");
-  }
-
-  if (buffer.byteLength > MAX_AVATAR_INPUT_BYTES) {
-    throw new DomainError("La imagen supera el tamaño máximo permitido (4 MB)");
-  }
-
-  const signature = detectAllowedAvatarSignature(buffer);
-  if (!signature) {
-    throw new DomainError("Formato de imagen no permitido. Usa JPEG, PNG o WebP estático.");
-  }
-
-  let cleanWebp: Buffer;
-  try {
-    const sharp = await loadSharp();
-    const decoder = sharp(buffer, {
-      limitInputPixels: MAX_AVATAR_PIXELS,
-      sequentialRead: true,
-      animated: false,
-      failOn: "error",
-    });
-
-    const meta = await decoder.metadata();
-    if (
-      !meta.format ||
-      (meta.format !== "jpeg" && meta.format !== "png" && meta.format !== "webp")
-    ) {
-      throw new DomainError("Formato de imagen no válido");
-    }
-
-    if ((meta.pages ?? 1) > 1) {
-      throw new DomainError("No se permiten imágenes animadas como logo");
-    }
-
-    const width = meta.width ?? 0;
-    const height = meta.height ?? 0;
-    if (width < MIN_AVATAR_DIMENSION_PX || height < MIN_AVATAR_DIMENSION_PX) {
-      throw new DomainError(
-        `La imagen es demasiado pequeña (mínimo ${MIN_AVATAR_DIMENSION_PX}×${MIN_AVATAR_DIMENSION_PX} px)`,
-      );
-    }
-    if (width * height > MAX_AVATAR_PIXELS) {
-      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
-    }
-
-    cleanWebp = await sharp(buffer, {
-      limitInputPixels: MAX_AVATAR_PIXELS,
-      sequentialRead: true,
-      animated: false,
-      failOn: "error",
-    })
-      .rotate()
-      .resize(FESTIVAL_LOGO_MAX_PX, FESTIVAL_LOGO_MAX_PX, {
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .webp({ quality: 86, alphaQuality: 90, effort: 4 })
-      .toBuffer();
-  } catch (err: unknown) {
-    if (err instanceof DomainError) {
-      throw err;
-    }
-    const msg = err instanceof Error ? err.message.toLowerCase() : "";
-    if (msg.includes("pixel limit")) {
-      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
-    }
-    throw new DomainError("No se pudo procesar el logo. Asegúrate de subir un archivo válido.");
-  }
-
-  if (cleanWebp.byteLength === 0 || cleanWebp.byteLength > MAX_LOGO_OUTPUT_BYTES) {
-    throw new DomainError("El logo procesado supera el tamaño máximo permitido");
-  }
-
-  const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
-  const relativePath = `festivals/fest_${sanitizeBaseName(festivalId)}-${contentHash}.webp`;
-  if (!(previousLogoPath === relativePath && isVercelBlobEnabled(mediaDir))) {
-    await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
-  }
-
-  if (previousLogoPath && previousLogoPath !== relativePath) {
-    await deleteMediaFile(previousLogoPath, mediaDir);
-  }
-
-  return relativePath;
+  return processAndSaveRasterImage({
+    buffer: options.buffer,
+    bucket: "festivals",
+    filePrefix: `fest_${sanitizeBaseName(options.festivalId)}`,
+    previousPath: options.previousLogoPath,
+    mediaDir: options.mediaDir,
+    maxDimensionPx: FESTIVAL_LOGO_MAX_PX,
+    resizeFit: "inside",
+    withoutEnlargement: true,
+    qualities: [86],
+    alphaQuality: 90,
+    maxOutputBytes: MAX_LOGO_OUTPUT_BYTES,
+    animatedErrorMessage: "No se permiten imágenes animadas como logo",
+    processErrorMessage: "No se pudo procesar el logo. Asegúrate de subir un archivo válido.",
+    outputTooLargeMessage: "El logo procesado supera el tamaño máximo permitido",
+  });
 }
 
 export const ARTIST_PHOTO_MAX_PX = 640;
@@ -818,83 +823,19 @@ export interface ProcessAndSaveArtistPhotoOptions {
 export async function processAndSaveArtistPhoto(
   options: ProcessAndSaveArtistPhotoOptions,
 ): Promise<string> {
-  const { buffer, artistId, previousPath, mediaDir } = options;
-
-  if (!buffer || buffer.byteLength === 0) {
-    throw new DomainError("El archivo de imagen está vacío");
-  }
-  if (buffer.byteLength > MAX_AVATAR_INPUT_BYTES) {
-    throw new DomainError("La imagen supera el tamaño máximo permitido (4 MB)");
-  }
-  if (!detectAllowedAvatarSignature(buffer)) {
-    throw new DomainError("Formato de imagen no permitido. Usa JPEG, PNG o WebP estático.");
-  }
-
-  let cleanWebp: Buffer | null = null;
-  try {
-    const sharp = await loadSharp();
-    const decoderOptions = {
-      limitInputPixels: MAX_AVATAR_PIXELS,
-      sequentialRead: true,
-      animated: false,
-      failOn: "error" as const,
-    };
-
-    const meta = await sharp(buffer, decoderOptions).metadata();
-    if ((meta.pages ?? 1) > 1) {
-      throw new DomainError("No se permiten imágenes animadas");
-    }
-    if (
-      (meta.width ?? 0) < MIN_AVATAR_DIMENSION_PX ||
-      (meta.height ?? 0) < MIN_AVATAR_DIMENSION_PX
-    ) {
-      throw new DomainError(
-        `La imagen es demasiado pequeña (mínimo ${MIN_AVATAR_DIMENSION_PX}×${MIN_AVATAR_DIMENSION_PX} px)`,
-      );
-    }
-
-    for (const quality of [82, 68, 52]) {
-      const encoded = await sharp(buffer, decoderOptions)
-        .rotate()
-        .resize(ARTIST_PHOTO_MAX_PX, ARTIST_PHOTO_MAX_PX, {
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .webp({ quality, effort: 4 })
-        .toBuffer();
-      cleanWebp = encoded;
-      if (encoded.byteLength <= MAX_ARTIST_PHOTO_OUTPUT_BYTES) {
-        break;
-      }
-    }
-  } catch (err: unknown) {
-    if (err instanceof DomainError) {
-      throw err;
-    }
-    const msg = err instanceof Error ? err.message.toLowerCase() : "";
-    if (msg.includes("pixel limit")) {
-      throw new DomainError("Las dimensiones de la imagen superan el límite de seguridad");
-    }
-    throw new DomainError("No se pudo procesar la imagen. Asegúrate de subir un archivo válido.");
-  }
-
-  if (
-    !cleanWebp ||
-    cleanWebp.byteLength === 0 ||
-    cleanWebp.byteLength > MAX_ARTIST_PHOTO_OUTPUT_BYTES
-  ) {
-    throw new DomainError("La imagen procesada supera el tamaño máximo permitido");
-  }
-
-  const contentHash = createHash("sha256").update(cleanWebp).digest("hex").slice(0, 10);
-  const relativePath = `artists/${sanitizeBaseName(artistId)}-${contentHash}.webp`;
-  if (!(previousPath === relativePath && isVercelBlobEnabled(mediaDir))) {
-    await writeMediaBuffer(relativePath, cleanWebp, "image/webp", mediaDir);
-  }
-
-  if (previousPath && previousPath !== relativePath) {
-    await deleteMediaFile(previousPath, mediaDir);
-  }
-
-  return relativePath;
+  return processAndSaveRasterImage({
+    buffer: options.buffer,
+    bucket: "artists",
+    filePrefix: sanitizeBaseName(options.artistId),
+    previousPath: options.previousPath,
+    mediaDir: options.mediaDir,
+    maxDimensionPx: ARTIST_PHOTO_MAX_PX,
+    resizeFit: "inside",
+    withoutEnlargement: true,
+    qualities: [82, 68, 52],
+    maxOutputBytes: MAX_ARTIST_PHOTO_OUTPUT_BYTES,
+    animatedErrorMessage: "No se permiten imágenes animadas",
+    processErrorMessage: "No se pudo procesar la imagen. Asegúrate de subir un archivo válido.",
+    outputTooLargeMessage: "La imagen procesada supera el tamaño máximo permitido",
+  });
 }

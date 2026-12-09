@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { lookup } from "node:dns/promises";
 import { waitUntil } from "@vercel/functions";
 import * as webpushModule from "web-push";
 import type { PushDeviceDTO, PushPreferencesDTO, PushStatusDTO } from "@/components/features/types";
@@ -29,6 +30,7 @@ import { type Locale, normalizeLocale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/dictionaries";
 import { getDb } from "@/server/db";
 import { cleanEnvString } from "@/server/env";
+import { assertPublicHostnameResolvesSafely } from "@/server/url-safety";
 
 const SETTING_VAPID_PUBLIC = "push_vapid_public_key";
 const SETTING_VAPID_PRIVATE = "push_vapid_private_key";
@@ -153,15 +155,28 @@ export async function getOrCreateVapidConfig(db?: PrismaClient): Promise<VapidCo
   return config;
 }
 
+async function assertSafePushEndpoint(endpoint: string, lookupImpl?: typeof lookup): Promise<void> {
+  if (!isValidPushEndpoint(endpoint)) {
+    throw new DomainError("Endpoint de notificación push no válido");
+  }
+  const verifyDns = Boolean(lookupImpl) || process.env.NODE_ENV !== "test";
+  if (verifyDns) {
+    const parsed = new URL(endpoint);
+    await assertPublicHostnameResolvesSafely(
+      parsed.hostname,
+      lookupImpl,
+      "El endpoint de notificación push",
+    );
+  }
+}
+
 export async function upsertPushSubscription(
   userId: string,
   rawInput: PushSubscriptionInput,
-  options: { userAgent?: string | null; db?: PrismaClient } = {},
+  options: { userAgent?: string | null; db?: PrismaClient; lookupImpl?: typeof lookup } = {},
 ): Promise<PushDeviceDTO> {
   const input = pushSubscriptionInputSchema.parse(rawInput);
-  if (!isValidPushEndpoint(input.endpoint)) {
-    throw new DomainError("Endpoint de notificación push no válido");
-  }
+  await assertSafePushEndpoint(input.endpoint, options.lookupImpl);
 
   const db = options.db ?? getDb();
   const locale: Locale = normalizeLocale(input.locale);
@@ -332,7 +347,7 @@ async function deliverToSubscriptions(
   }>,
   buildPayload: (locale: Locale) => PushNotificationWirePayload,
   vapid: VapidConfig,
-  options: { db: PrismaClient; sender: PushSenderFn },
+  options: { db: PrismaClient; sender: PushSenderFn; lookupImpl?: typeof lookup },
 ): Promise<{ sent: number; failed: number; removed: number }> {
   let sent = 0;
   let failed = 0;
@@ -347,6 +362,7 @@ async function deliverToSubscriptions(
       const locale: Locale = normalizeLocale(sub.locale);
       const wirePayload = buildPayload(locale);
       try {
+        await assertSafePushEndpoint(sub.endpoint, options.lookupImpl);
         await options.sender(
           {
             endpoint: sub.endpoint,

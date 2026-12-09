@@ -1,16 +1,11 @@
 import { NextResponse } from "next/server";
 import { getServerDictionary } from "@/i18n/server";
+import { NO_STORE_HEADERS } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
-import { SlidingWindowRateLimiter } from "@/server/auth/rate-limit";
+import { getTestPushRateLimiter } from "@/server/auth/rate-limit";
 import { sendTestPushNotification } from "@/server/services/push";
 
 export const dynamic = "force-dynamic";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate",
-};
-
-const testPushLimiter = new SlidingWindowRateLimiter(5, 60_000);
 
 export async function POST(): Promise<NextResponse> {
   const user = await getCurrentUser();
@@ -18,6 +13,7 @@ export async function POST(): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE_HEADERS });
   }
 
+  const testPushLimiter = getTestPushRateLimiter();
   const rateCheck = testPushLimiter.check(user.id);
   if (!rateCheck.allowed) {
     return NextResponse.json(

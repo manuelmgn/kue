@@ -34,11 +34,15 @@ export function useDebouncedSave({
   const lastSavedRef = useRef(initialValue);
   const activeKeyRef = useRef(resetKey);
   const prevResetKeyRef = useRef(resetKey);
-  const initialValueRef = useRef(initialValue);
   const onSaveRef = useRef(onSave);
-  activeKeyRef.current = resetKey;
-  initialValueRef.current = initialValue;
-  onSaveRef.current = onSave;
+
+  useEffect(() => {
+    activeKeyRef.current = resetKey;
+  }, [resetKey]);
+
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
 
   const clearPendingTimer = useCallback(() => {
     if (timerRef.current) {
@@ -47,17 +51,22 @@ export function useDebouncedSave({
     }
   }, []);
 
-  // Reset draft and status only when switching to a different target record
+  // Reset draft and status when switching to a different target record, or hydrate
+  // cleanly if initialValue arrives asynchronously while the draft is still untouched.
   useEffect(() => {
-    if (prevResetKeyRef.current === resetKey) {
+    if (prevResetKeyRef.current !== resetKey) {
+      prevResetKeyRef.current = resetKey;
+      clearPendingTimer();
+      setDraft(initialValue);
+      lastSavedRef.current = initialValue;
+      setSaveState("idle");
       return;
     }
-    prevResetKeyRef.current = resetKey;
-    clearPendingTimer();
-    setDraft(initialValueRef.current);
-    lastSavedRef.current = initialValueRef.current;
-    setSaveState("idle");
-  }, [resetKey, clearPendingTimer]);
+    if (initialValue !== lastSavedRef.current && draft === lastSavedRef.current) {
+      setDraft(initialValue);
+      lastSavedRef.current = initialValue;
+    }
+  }, [resetKey, initialValue, draft, clearPendingTimer]);
 
   // Clear pending timers on unmount
   useEffect(() => clearPendingTimer, [clearPendingTimer]);

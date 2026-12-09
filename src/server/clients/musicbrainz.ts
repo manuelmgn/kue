@@ -147,13 +147,17 @@ function retryDelayMs(attempt: number, retryAfterHeader: string | null): number 
   return Math.min(musicBrainzRetryBaseMs * attempt, MUSICBRAINZ_RETRY_MAX_MS);
 }
 
+export function scheduleMusicBrainzRequest<T>(task: () => Promise<T>): Promise<T> {
+  return getLimiter().schedule(task);
+}
+
 async function getMusicBrainzJson(
   resource: string,
   params: URLSearchParams,
   timeoutMs: number,
   label: string,
 ): Promise<unknown> {
-  return getLimiter().schedule(async () => {
+  return scheduleMusicBrainzRequest(async () => {
     // MusicBrainz answers 503/429 when a shared cloud IP exceeds its rate limit: retry a few
     // times with backoff (honouring Retry-After) before surfacing the error.
     let response: Response | null = null;
@@ -170,6 +174,7 @@ async function getMusicBrainzJson(
         break;
       }
       const wait = retryDelayMs(attempt, response.headers.get("retry-after"));
+      void response.body?.cancel().catch(() => undefined);
       if (wait > 0) {
         await new Promise((resolve) => setTimeout(resolve, wait));
       }
@@ -180,6 +185,7 @@ async function getMusicBrainzJson(
     }
 
     if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
       throw new ExternalApiError(
         "musicbrainz",
         response.status,

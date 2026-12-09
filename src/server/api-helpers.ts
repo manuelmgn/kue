@@ -1,9 +1,16 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { DomainError, ForbiddenError, UnauthorizedError } from "@/domain/errors";
 import { getServerDictionary } from "@/i18n/server";
+import { getCurrentUser } from "@/server/auth/dal";
+import type { AuthSessionUser } from "@/server/auth/session";
+import { cleanEnvString } from "@/server/env";
 
 export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MB
+export const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+} as const;
 
 const BODY_TOO_LARGE_MESSAGE = "El cuerpo de la petición supera el tamaño máximo permitido";
 
@@ -109,4 +116,72 @@ export async function handleGroupPlanningApiError(
   }
   console.error(`[KUE] ${contextLabel}:`, error);
   return NextResponse.json({ error: dict.common.unexpectedError }, { status: 500 });
+}
+
+export async function authorizeAdmin(
+  headers?: HeadersInit,
+): Promise<
+  { user: AuthSessionUser; error?: undefined } | { user?: undefined; error: NextResponse }
+> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      error: NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, ...(headers ? { headers } : {}) },
+      ),
+    };
+  }
+  if (user.role !== "ADMIN") {
+    return {
+      error: NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403, ...(headers ? { headers } : {}) },
+      ),
+    };
+  }
+  return { user };
+}
+
+export function hasValidCronSecret(request: Request): boolean {
+  const secret = cleanEnvString(process.env.CRON_SECRET);
+  if (!secret) {
+    return false;
+  }
+  const authHeader = request.headers.get("authorization") ?? "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const provided = match?.[1]?.trim();
+  if (!provided) {
+    return false;
+  }
+  const expectedBuf = Buffer.from(secret, "utf8");
+  const providedBuf = Buffer.from(provided, "utf8");
+  return expectedBuf.length === providedBuf.length && timingSafeEqual(expectedBuf, providedBuf);
+}
+
+export async function parseImageUploadFormData(
+  request: Request,
+  options: { maxBytes: number; invalidDataError: string; tooLargeError: string },
+): Promise<{ buffer: Buffer; error?: undefined } | { buffer?: undefined; error: NextResponse }> {
+  const contentLength = Number(request.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(contentLength) && contentLength > options.maxBytes + 128 * 1024) {
+    return { error: NextResponse.json({ error: options.tooLargeError }, { status: 413 }) };
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return { error: NextResponse.json({ error: options.invalidDataError }, { status: 400 }) };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: NextResponse.json({ error: options.invalidDataError }, { status: 400 }) };
+  }
+  if (file.size > options.maxBytes) {
+    return { error: NextResponse.json({ error: options.tooLargeError }, { status: 413 }) };
+  }
+
+  return { buffer: Buffer.from(await file.arrayBuffer()) };
 }

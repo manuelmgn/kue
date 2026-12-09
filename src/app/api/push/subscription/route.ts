@@ -1,6 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { DomainError } from "@/domain/errors";
+import type {
+  DeletePushSubscriptionInput,
+  PushSubscriptionInput,
+  UpdatePushPreferencesInput,
+} from "@/domain/schemas";
+import { NO_STORE_HEADERS, parseJsonObjectBody } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
 import {
   getUserPushStatus,
@@ -10,10 +16,6 @@ import {
 } from "@/server/services/push";
 
 export const dynamic = "force-dynamic";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate",
-};
 
 export async function GET(): Promise<NextResponse> {
   const user = await getCurrentUser();
@@ -40,9 +42,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const body = await request.json();
+    const body = await parseJsonObjectBody(request, { maxBytes: 32 * 1024 });
     const userAgent = request.headers.get("user-agent");
-    const device = await upsertPushSubscription(user.id, body, { userAgent });
+    const device = await upsertPushSubscription(user.id, body as unknown as PushSubscriptionInput, {
+      userAgent,
+    });
     return NextResponse.json({ ok: true, device }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
     if (error instanceof ZodError || error instanceof DomainError) {
@@ -66,8 +70,11 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const body = await request.json();
-    const preferences = await updatePushPreferences(user.id, body);
+    const body = await parseJsonObjectBody(request, { maxBytes: 16 * 1024 });
+    const preferences = await updatePushPreferences(
+      user.id,
+      body as unknown as UpdatePushPreferencesInput,
+    );
     return NextResponse.json({ ok: true, preferences }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
     if (error instanceof ZodError || error instanceof DomainError) {
@@ -91,8 +98,11 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const body = await request.json();
-    const removed = await removePushSubscription(user.id, body);
+    const body = await parseJsonObjectBody(request, { maxBytes: 16 * 1024 });
+    const removed = await removePushSubscription(
+      user.id,
+      body as unknown as DeletePushSubscriptionInput,
+    );
     return NextResponse.json({ ok: true, removed }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
     if (error instanceof ZodError || error instanceof DomainError) {

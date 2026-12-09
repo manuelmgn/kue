@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { loginAction, registerAction } from "@/actions/auth-actions";
+import type { InviteValidationResult } from "@/components/features/types";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { KueLogo } from "@/components/ui/KueLogo";
 import { sanitizeNextPath } from "@/domain/auth-redirect";
 import { formatDateTime } from "@/domain/date-format";
 import { useI18n } from "@/i18n/context";
-import type { InviteValidationResult } from "@/server/services/invitations";
 
 interface AuthFormProps {
   mode: "login" | "register";

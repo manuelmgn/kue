@@ -2,17 +2,18 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
+import { useMemo } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
 import { OfflineFestivalPreparation } from "@/components/features/OfflineFestivalPreparation";
 import type { FestivalArchiveItemDTO, HomeEntryItemDTO } from "@/components/features/types";
+import { useAddEditionMembership } from "@/components/features/useAddEditionMembership";
 import {
   mergeHomeEntriesAsLineup,
   useLineupEntryState,
 } from "@/components/features/useLineupEntryState";
 import { Artwork } from "@/components/ui/Artwork";
+import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
@@ -54,9 +55,12 @@ export function FestivalHomeView({
 }: FestivalHomeViewProps) {
   const { dict } = useI18n();
   const router = useRouter();
-  const [inMine, setInMine] = useState(isInMyFestivals);
-  const [adding, setAdding] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
+  const {
+    inMyFestivals: inMine,
+    addingEdition: adding,
+    membershipError: addError,
+    handleAddToMyFestivals,
+  } = useAddEditionMembership(festival.id, isInMyFestivals);
 
   const mergedEntries = useMemo(
     () => mergeHomeEntriesAsLineup(upNextEntries, recentlyRatedEntries),
@@ -83,26 +87,8 @@ export function FestivalHomeView({
   const routeTarget = { brandSlug: festival.brandSlug, year: festival.year };
   const externalLinks = deriveFestivalExternalLinks(festival.name, festival.lineupSourceUrl);
 
-  useEffect(() => {
-    setInMine(isInMyFestivals);
-  }, [isInMyFestivals]);
-
   const handleAdd = async () => {
-    setAdding(true);
-    setAddError(null);
-    try {
-      const res = await addEditionToMyFestivalsAction(festival.id);
-      if (!res.ok) {
-        setAddError(res.error);
-        return;
-      }
-      setInMine(true);
-      router.refresh();
-    } catch {
-      setAddError(dict.common.unexpectedError);
-    } finally {
-      setAdding(false);
-    }
+    await handleAddToMyFestivals();
   };
 
   return (
@@ -138,16 +124,12 @@ export function FestivalHomeView({
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-4">
-          {festival.logoPath ? (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-line bg-surface p-1.5 sm:h-18 sm:w-18">
-              {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-              <img
-                src={toMediaApiUrl(festival.logoPath) ?? undefined}
-                alt={festival.name}
-                className="max-h-full max-w-full object-contain"
-              />
-            </div>
-          ) : null}
+          <FestivalLogo
+            logoPath={festival.logoPath}
+            alt={festival.name}
+            size="lg"
+            className="bg-surface"
+          />
           <PageHeading className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]">
             {festival.name} {festival.year}
           </PageHeading>

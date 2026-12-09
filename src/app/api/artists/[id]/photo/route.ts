@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { DomainError } from "@/domain/errors";
 import { getServerDictionary } from "@/i18n/server";
-import { getCurrentUser } from "@/server/auth/dal";
+import { authorizeAdmin, parseImageUploadFormData } from "@/server/api-helpers";
 import { MAX_AVATAR_INPUT_BYTES } from "@/server/media-storage";
 import { removeArtistPhoto, uploadArtistPhoto } from "@/server/services/artists";
 
@@ -22,17 +22,6 @@ function revalidateArtistMediaPaths() {
   revalidatePath("/social");
 }
 
-async function authorizeAdmin() {
-  const user = await getCurrentUser();
-  if (!user) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  if (user.role !== "ADMIN") {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { user };
-}
-
 export async function POST(request: Request, context: RouteContext): Promise<NextResponse> {
   const auth = await authorizeAdmin();
   if (auth.error) {
@@ -45,29 +34,17 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     return NextResponse.json({ error: dict.common.invalidData }, { status: 400 });
   }
 
-  const contentLength = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_INPUT_BYTES + 128 * 1024) {
-    return NextResponse.json({ error: dict.profile.avatarTooLargeError }, { status: 413 });
-  }
-
-  let formData: FormData;
-  try {
-    formData = await request.formData();
-  } catch {
-    return NextResponse.json({ error: dict.common.invalidData }, { status: 400 });
-  }
-
-  const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) {
-    return NextResponse.json({ error: dict.common.invalidData }, { status: 400 });
-  }
-  if (file.size > MAX_AVATAR_INPUT_BYTES) {
-    return NextResponse.json({ error: dict.profile.avatarTooLargeError }, { status: 413 });
+  const uploaded = await parseImageUploadFormData(request, {
+    maxBytes: MAX_AVATAR_INPUT_BYTES,
+    invalidDataError: dict.common.invalidData,
+    tooLargeError: dict.profile.avatarTooLargeError,
+  });
+  if (uploaded.error) {
+    return uploaded.error;
   }
 
   try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const result = await uploadArtistPhoto(id, buffer);
+    const result = await uploadArtistPhoto(id, uploaded.buffer);
     revalidateArtistMediaPaths();
     return NextResponse.json({ imagePath: result.imagePath }, { status: 200 });
   } catch (error: unknown) {

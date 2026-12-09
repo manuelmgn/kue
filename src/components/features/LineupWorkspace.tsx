@@ -4,12 +4,12 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
-import { addEditionToMyFestivalsAction } from "@/actions/festival-actions";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { FilterBar } from "@/components/features/FilterBar";
 import { LineupGrid } from "@/components/features/LineupGrid";
 import { LineupIndex } from "@/components/features/LineupIndex";
 import type { FestivalSummary, LineupEntryDTO } from "@/components/features/types";
+import { useAddEditionMembership } from "@/components/features/useAddEditionMembership";
 import { useLineupEntryState } from "@/components/features/useLineupEntryState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
@@ -53,29 +53,15 @@ export function LineupWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [inMyFestivals, setInMyFestivals] = useState(isInMyFestivals);
-  const [addingToMine, setAddingToMine] = useState(false);
-
-  useEffect(() => {
-    setInMyFestivals(isInMyFestivals);
-  }, [isInMyFestivals]);
+  const {
+    inMyFestivals,
+    addingEdition: addingToMine,
+    handleAddToMyFestivals,
+  } = useAddEditionMembership(festival.id, isInMyFestivals);
 
   const handleAddCurrentEdition = async () => {
     setActionError(null);
-    setAddingToMine(true);
-    try {
-      const res = await addEditionToMyFestivalsAction(festival.id);
-      if (!res.ok) {
-        setActionError(res.error);
-        return;
-      }
-      setInMyFestivals(true);
-      router.refresh();
-    } catch {
-      setActionError(dict.common.unexpectedError);
-    } finally {
-      setAddingToMine(false);
-    }
+    await handleAddToMyFestivals((message) => setActionError(message));
   };
 
   const [query, setQuery] = useState(initialQuery);

@@ -420,7 +420,7 @@ export async function runSetReminders(
   }
 
   let skipped = 0;
-  const tasks: Promise<void>[] = [];
+  const tasks: Promise<unknown>[] = [];
   for (const [key, reminder] of pending) {
     if (alreadySent.has(key)) {
       skipped += 1;

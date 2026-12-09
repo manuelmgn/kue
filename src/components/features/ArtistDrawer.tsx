@@ -155,10 +155,13 @@ export function ArtistDrawer({
     new Map(),
   );
   const activeEntryIdRef = useRef<string | null>(entry?.id ?? null);
-  activeEntryIdRef.current = entry?.id ?? null;
 
   const entryId = entry?.id ?? null;
   const entryLiveRating = entry?.liveRating ?? null;
+
+  useEffect(() => {
+    activeEntryIdRef.current = entryId;
+  }, [entryId]);
 
   const setCachedDetail = (id: string, data: EntryDetailDTO | null) => {
     if (!data) {
@@ -266,7 +269,6 @@ export function ArtistDrawer({
       }
       artistDebounceRef.current.clear();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entryId]);
 
   // Seed artist notes from fetched detail.
@@ -284,7 +286,6 @@ export function ArtistDrawer({
       }
       return next;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail]);
 
   // Sync external live-rating updates (e.g. quick-rating from index while inline pane is open)
@@ -396,11 +397,14 @@ export function ArtistDrawer({
     if (text === artistNotesSavedRef.current[artistId]) {
       return;
     }
+    const targetEntryId = activeEntryIdRef.current;
     setArtistNotesState((prev) => ({ ...prev, [artistId]: "saving" }));
     try {
       const res = await saveArtistNotesAction({ artistId, notes: text });
       if (!res.ok) {
-        setArtistNotesState((prev) => ({ ...prev, [artistId]: "error" }));
+        if (activeEntryIdRef.current === targetEntryId) {
+          setArtistNotesState((prev) => ({ ...prev, [artistId]: "error" }));
+        }
         return;
       }
       artistNotesSavedRef.current[artistId] = res.data.notes;
@@ -416,10 +420,27 @@ export function ArtistDrawer({
         return next;
       });
       onNotesSaved(artistId, res.data.notes);
-      setArtistNotesState((prev) => ({ ...prev, [artistId]: "saved" }));
+      if (activeEntryIdRef.current === targetEntryId) {
+        setArtistNotesState((prev) => ({ ...prev, [artistId]: "saved" }));
+      }
     } catch {
-      setArtistNotesState((prev) => ({ ...prev, [artistId]: "error" }));
+      if (activeEntryIdRef.current === targetEntryId) {
+        setArtistNotesState((prev) => ({ ...prev, [artistId]: "error" }));
+      }
     }
+  };
+
+  const flushAllPendingDrafts = () => {
+    flushLiveOnBlur();
+    void flushPreNotes(preNotesDraft);
+    for (const [artistId, timeout] of artistDebounceRef.current.entries()) {
+      clearTimeout(timeout);
+      const pendingText = artistNotesDraft[artistId];
+      if (pendingText !== undefined) {
+        void flushArtistNotes(artistId, pendingText);
+      }
+    }
+    artistDebounceRef.current.clear();
   };
 
   const handleArtistNotesChange = (artistId: string, value: string) => {
@@ -944,17 +965,25 @@ export function ArtistDrawer({
             </h2>
             {resolvedEntrySlots.length > 1 ? (
               <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={dict.drawer.scheduleTitle}>
-                {resolvedEntrySlots.map((slot, idx) => (
-                  <li
-                    key={`${slot.day ?? ""}|${slot.stage ?? ""}|${slot.setTime ?? ""}`}
-                    className="border border-line bg-surface px-2 py-1 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-ink"
-                  >
-                    <span className="mr-1.5 text-ink-muted">
-                      {dict.workspace.setNumberBadge(idx + 1, resolvedEntrySlots.length)}
-                    </span>
-                    {formatSlotLabel(slot, { tbaLabel: dict.common.tba })}
-                  </li>
-                ))}
+                {(() => {
+                  const seen = new Map<string, number>();
+                  return resolvedEntrySlots.map((slot, idx) => {
+                    const baseKey = `${slot.day ?? ""}|${slot.stage ?? ""}|${slot.setTime ?? ""}`;
+                    const count = seen.get(baseKey) ?? 0;
+                    seen.set(baseKey, count + 1);
+                    return (
+                      <li
+                        key={count === 0 ? baseKey : `${baseKey}#${count}`}
+                        className="border border-line bg-surface px-2 py-1 font-mono text-[0.68rem] uppercase tracking-[0.05em] text-ink"
+                      >
+                        <span className="mr-1.5 text-ink-muted">
+                          {dict.workspace.setNumberBadge(idx + 1, resolvedEntrySlots.length)}
+                        </span>
+                        {formatSlotLabel(slot, { tbaLabel: dict.common.tba })}
+                      </li>
+                    );
+                  });
+                })()}
               </ul>
             ) : null}
             {(() => {
@@ -1462,7 +1491,7 @@ export function ArtistDrawer({
         <button
           type="button"
           onClick={() => {
-            flushLiveOnBlur();
+            flushAllPendingDrafts();
             onPrevEntry?.();
           }}
           disabled={!hasPrevEntry}
@@ -1474,7 +1503,7 @@ export function ArtistDrawer({
         <button
           type="button"
           onClick={() => {
-            flushLiveOnBlur();
+            flushAllPendingDrafts();
             onNextEntry?.();
           }}
           disabled={!hasNextEntry}

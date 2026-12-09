@@ -6,6 +6,7 @@ import { AppShell, type ShellUpcomingFestival } from "@/components/features/AppS
 import { MusicServicesProvider } from "@/components/features/MusicServicesContext";
 import { ServiceWorkerRegistrar } from "@/components/features/ServiceWorkerRegistrar";
 import { formatCompactDateRange } from "@/domain/date-format";
+import { isEditionPast } from "@/domain/festival-dates";
 import { buildIosSplashLinks } from "@/domain/ios-splash";
 import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import { DEFAULT_MUSIC_SERVICES, type MusicServiceId } from "@/domain/music-services";
@@ -124,13 +125,7 @@ export default async function RootLayout({
 
     const todayIso = new Date().toISOString().slice(0, 10);
     upcomingFestivals = editions
-      .filter((ed) => {
-        const endIso = ed.endDate ? ed.endDate.toISOString().slice(0, 10) : null;
-        const startIso = ed.startDate ? ed.startDate.toISOString().slice(0, 10) : null;
-        if (endIso) return endIso >= todayIso;
-        if (startIso) return startIso >= todayIso;
-        return ed.year >= Number(todayIso.slice(0, 4));
-      })
+      .filter((ed) => !isEditionPast(ed, todayIso))
       .sort((a, b) => {
         const aKey = a.startDate ? a.startDate.toISOString().slice(0, 10) : `${a.year}-99-99`;
         const bKey = b.startDate ? b.startDate.toISOString().slice(0, 10) : `${b.year}-99-99`;

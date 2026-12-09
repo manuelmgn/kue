@@ -23,6 +23,7 @@ import {
   festivalHomePath,
 } from "@/domain/festival-routes";
 import { parseRawLineup } from "@/domain/lineup-parser";
+import { buildPlaceCandidateFromLocation } from "@/domain/places";
 import type { PlaceCandidate } from "@/domain/schemas";
 import type { SharedImportContent } from "@/domain/shared-import";
 import { useI18n } from "@/i18n/context";
@@ -48,19 +49,7 @@ interface EditableImportRow {
 }
 
 function buildInitialPlace(edition: FestivalEditDTO): PlaceCandidate | null {
-  if (!edition.location) {
-    return null;
-  }
-  return {
-    placeId: edition.locationPlaceId ?? `saved-ed-${edition.id}`,
-    name: edition.location,
-    province: edition.locationProvince,
-    region: edition.locationRegion,
-    country: edition.locationCountry,
-    countryCode: edition.locationCountryCode,
-    latitude: edition.locationLatitude ?? 0,
-    longitude: edition.locationLongitude ?? 0,
-  };
+  return buildPlaceCandidateFromLocation(edition, "saved-ed");
 }
 
 export function AdminEditionEditorView({

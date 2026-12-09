@@ -14,6 +14,7 @@ import {
   useLineupEntryState,
 } from "@/components/features/useLineupEntryState";
 import { Artwork } from "@/components/ui/Artwork";
+import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { useMobileScrollHeading } from "@/components/ui/MobileScrollHeader";
 import { formatDateRange } from "@/domain/date-format";
@@ -132,16 +133,7 @@ export function HomeView({
                   </div>
 
                   <div className="mt-2 flex items-center gap-3">
-                    {fest.logoPath ? (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-line bg-bg p-1">
-                        {/* biome-ignore lint/performance/noImgElement: dynamic local/blob media route */}
-                        <img
-                          src={toMediaApiUrl(fest.logoPath) ?? undefined}
-                          alt=""
-                          className="max-h-full max-w-full object-contain"
-                        />
-                      </div>
-                    ) : null}
+                    <FestivalLogo logoPath={fest.logoPath} />
                     <div
                       className={`font-display font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-ink ${
                         isClosest

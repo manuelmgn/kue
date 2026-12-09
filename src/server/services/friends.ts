@@ -19,6 +19,7 @@ import {
 import { invalidateUserBadgesCache } from "@/server/cache/runtime-cache";
 import { getDb } from "@/server/db";
 import { createNotification } from "@/server/services/notifications";
+import { type PushDispatchItem, schedulePushDispatch } from "@/server/services/push";
 
 export function buildFriendshipPairKey(userIdA: string, userIdB: string): string {
   return userIdA < userIdB ? `${userIdA}:${userIdB}` : `${userIdB}:${userIdA}`;
@@ -161,7 +162,7 @@ export async function sendFriendRequest(
           data: { readAt: now },
         });
 
-        await createNotification(
+        const pendingPush = await createNotification(
           {
             userId: target.id,
             type: "FRIEND_REQUEST_ACCEPTED",
@@ -173,9 +174,10 @@ export async function sendFriendRequest(
             },
           },
           tx,
+          { deferPush: true },
         );
 
-        return { status: "ACCEPTED" as const, friendshipId: existing.id };
+        return { status: "ACCEPTED" as const, friendshipId: existing.id, pendingPush };
       }
 
       const created = await tx.friendship.create({
@@ -187,7 +189,7 @@ export async function sendFriendRequest(
         },
       });
 
-      await createNotification(
+      const pendingPush = await createNotification(
         {
           userId: target.id,
           type: "FRIEND_REQUEST_RECEIVED",
@@ -199,12 +201,17 @@ export async function sendFriendRequest(
           },
         },
         tx,
+        { deferPush: true },
       );
 
-      return { status: "PENDING" as const, friendshipId: created.id };
+      return { status: "PENDING" as const, friendshipId: created.id, pendingPush };
     });
 
-  let result: { status: "PENDING" | "ACCEPTED"; friendshipId: string };
+  let result: {
+    status: "PENDING" | "ACCEPTED";
+    friendshipId: string;
+    pendingPush: PushDispatchItem | null;
+  };
   try {
     result = await runSendTx();
   } catch (err: unknown) {
@@ -217,7 +224,10 @@ export async function sendFriendRequest(
 
   limiter.record(`friend:${actor.id}`);
   await invalidateUserBadgesCache([actor.id, target.id]);
-  return result;
+  if (result.pendingPush) {
+    schedulePushDispatch([result.pendingPush]);
+  }
+  return { status: result.status, friendshipId: result.friendshipId };
 }
 
 export async function acceptFriendRequest(
@@ -268,7 +278,7 @@ export async function acceptFriendRequest(
       data: { readAt: now },
     });
 
-    await createNotification(
+    const pendingPush = await createNotification(
       {
         userId: friendship.requesterId,
         type: "FRIEND_REQUEST_ACCEPTED",
@@ -280,12 +290,16 @@ export async function acceptFriendRequest(
         },
       },
       tx,
+      { deferPush: true },
     );
 
-    return { friendshipId: friendship.id };
+    return { friendshipId: friendship.id, pendingPush };
   });
   await invalidateUserBadgesCache([actorId, input.targetUserId]);
-  return result;
+  if (result.pendingPush) {
+    schedulePushDispatch([result.pendingPush]);
+  }
+  return { friendshipId: result.friendshipId };
 }
 
 export async function removeOrRejectFriendship(

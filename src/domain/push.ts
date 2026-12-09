@@ -7,12 +7,13 @@ import { ICON_ASSET_VERSION } from "@/domain/manifest";
 import type { NotificationPayload, NotificationType } from "@/domain/schemas";
 import type { Dictionary } from "@/i18n/dictionaries";
 
-const PRIVATE_IPV4_RE = /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/;
+const PRIVATE_IPV4_RE =
+  /^(127\.|10\.|0\.|100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|198\.(18|19)\.)/;
 
 /**
  * Validates that a Web Push subscription endpoint is a public HTTPS URL
  * (FCM on Android, Apple Push on iOS/Safari, Mozilla Autopush, WNS, etc.)
- * and blocks local/private network targets to prevent SSRF.
+ * and blocks local/private network targets and non-standard ports to prevent SSRF.
  */
 export function isValidPushEndpoint(endpoint: string): boolean {
   if (!endpoint || endpoint.length > 2048) {
@@ -27,21 +28,28 @@ export function isValidPushEndpoint(endpoint: string): boolean {
   if (parsed.protocol !== "https:") {
     return false;
   }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return false;
+  }
   if (parsed.username || parsed.password) {
     return false;
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (
     !host ||
     host === "localhost" ||
+    host === "::" ||
+    host === "[::]" ||
     host === "::1" ||
     host === "[::1]" ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
     PRIVATE_IPV4_RE.test(host) ||
+    host.startsWith("[::ffff:") ||
     host.startsWith("[fc") ||
     host.startsWith("[fd") ||
-    host.startsWith("[fe80:")
+    host.startsWith("[fe80:") ||
+    host.startsWith("[ff")
   ) {
     return false;
   }

@@ -395,6 +395,7 @@ describe("integration: multi-user auth, admin dashboard, editions, and shared ca
       alice.user.id,
       { entryId: entry.id, setTime: "21:30", liveRating: 5, liveNotes: "Alice live note" },
       db,
+      { allowSharedSchedule: true },
     );
 
     await updateArtistRating(bob.user.id, { artistId: artist.id, rating: 2 }, db);

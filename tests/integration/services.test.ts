@@ -247,6 +247,7 @@ describe("integration: services against real database", () => {
         liveNotes: "Sonido brutal en Korzo",
       },
       db,
+      { allowSharedSchedule: true },
     );
     expect(updatedEntry.liveRating).toBe(4);
     expect(updatedEntry.liveNotes).toBe("Sonido brutal en Korzo");

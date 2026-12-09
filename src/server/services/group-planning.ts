@@ -993,13 +993,13 @@ export async function updateFestivalComparison(
       ? await resolveCoincidingFriendsForViewer(viewerId, existing.editionId, input.friendIds, db)
       : null;
 
-  await db.$transaction(async (tx) => {
-    const nextName =
-      input.name !== undefined
-        ? input.name.trim() ||
-          `${existing.edition.festival.name} ${existing.edition.year} · Comparativa`
-        : existing.name;
+  const nextName =
+    input.name !== undefined
+      ? input.name.trim() ||
+        `${existing.edition.festival.name} ${existing.edition.year} · Comparativa`
+      : existing.name;
 
+  await db.$transaction(async (tx) => {
     await tx.festivalComparison.update({
       where: { id: existing.id },
       data: { name: nextName },
@@ -1036,7 +1036,7 @@ export async function updateFestivalComparison(
       payload: {
         ...groupEditionPayload(existing.edition),
         comparisonId: existing.id,
-        comparisonName: input.name?.trim() || existing.name,
+        comparisonName: nextName,
       },
     }).catch((error) => {
       console.error("[KUE] Comparison notification failed:", error);
@@ -1403,13 +1403,13 @@ export async function updateJointAgenda(
       ? await resolveCoincidingFriendsForViewer(viewerId, existing.editionId, input.friendIds, db)
       : null;
 
-  await db.$transaction(async (tx) => {
-    const nextName =
-      input.name !== undefined
-        ? input.name.trim() ||
-          `${existing.edition.festival.name} ${existing.edition.year} · Agenda conjunta`
-        : existing.name;
+  const nextName =
+    input.name !== undefined
+      ? input.name.trim() ||
+        `${existing.edition.festival.name} ${existing.edition.year} · Agenda conjunta`
+      : existing.name;
 
+  await db.$transaction(async (tx) => {
     await tx.jointAgenda.update({
       where: { id: existing.id },
       data: {
@@ -1451,7 +1451,7 @@ export async function updateJointAgenda(
       payload: {
         ...groupEditionPayload(existing.edition),
         agendaId: existing.id,
-        agendaName: input.name?.trim() || existing.name,
+        agendaName: nextName,
       },
     }).catch((error) => {
       console.error("[KUE] Joint agenda notification failed:", error);
@@ -1505,16 +1505,14 @@ export async function setJointAgendaEntry(
     db,
   );
 
-  if (viewer.id !== agenda.createdById) {
-    const visibleUsers = await filterVisibleStoredMembers(
-      viewer,
-      agenda.editionId,
-      agenda.members.map((m) => m.user),
-      db,
-    );
-    if (!visibleUsers.some((u) => u.id === agenda.createdById)) {
-      throw new ForbiddenError("No tienes acceso a esta agenda conjunta");
-    }
+  const visibleUsers = await filterVisibleStoredMembers(
+    viewer,
+    agenda.editionId,
+    agenda.members.map((m) => m.user),
+    db,
+  );
+  if (viewer.id !== agenda.createdById && !visibleUsers.some((u) => u.id === agenda.createdById)) {
+    throw new ForbiddenError("No tienes acceso a esta agenda conjunta");
   }
 
   await db.$transaction(async (tx) => {
@@ -1559,7 +1557,7 @@ export async function setJointAgendaEntry(
     editionId: agenda.editionId,
     actorId: viewer.id,
     actorUsername: viewer.username,
-    recipientIds: agenda.members.map((member) => member.userId),
+    recipientIds: visibleUsers.map((user) => user.id),
     payload: {
       ...groupEditionPayload(agenda.edition),
       agendaId: agenda.id,
@@ -1675,7 +1673,7 @@ export async function regenerateJointAgenda(
     editionId: row.editionId,
     actorId: viewer.id,
     actorUsername: viewer.username,
-    recipientIds: row.members.map((member) => member.userId),
+    recipientIds: visibleUsers.map((user) => user.id),
     payload: {
       ...groupEditionPayload(edition),
       agendaId: row.id,
