@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { changePasswordAction, logoutAction } from "@/actions/auth-actions";
 import { updatePrivacyAction } from "@/actions/social-actions";
+import { FeedbackSettings } from "@/components/features/FeedbackSettings";
 import { MusicServicesSettings } from "@/components/features/MusicServicesSettings";
 import { PushNotificationsSettings } from "@/components/features/PushNotificationsSettings";
 import { PwaDiagnosticsSettings } from "@/components/features/PwaDiagnosticsSettings";
@@ -12,6 +13,7 @@ import { PwaInstallSettings } from "@/components/features/PwaInstallSettings";
 import type {
   AuthUserDTO,
   PushStatusDTO,
+  UserFeedbackItemDTO,
   UserPrivacySettingsDTO,
   UserProfileSummaryDTO,
 } from "@/components/features/types";
@@ -70,6 +72,8 @@ interface SettingsViewProps {
   initialProfile?: UserProfileSummaryDTO;
   initialPrivacy?: UserPrivacySettingsDTO;
   initialPushStatus?: PushStatusDTO;
+  initialFeedback?: UserFeedbackItemDTO[];
+  openFeedbackCount?: number;
   unreadNotificationsCount?: number;
   appVersion?: string;
 }
@@ -79,6 +83,8 @@ export function SettingsView({
   initialProfile,
   initialPrivacy,
   initialPushStatus,
+  initialFeedback = [],
+  openFeedbackCount = 0,
   unreadNotificationsCount = 0,
   appVersion,
 }: SettingsViewProps) {
@@ -346,10 +352,15 @@ export function SettingsView({
             <div className="flex flex-wrap items-center gap-2">
               {currentUser.role === "ADMIN" ? (
                 <Link
-                  href="/admin"
-                  className="inline-flex border border-acid bg-acid px-3.5 py-2 font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-acid-ink"
+                  href={openFeedbackCount > 0 ? "/admin?tab=feedback" : "/admin"}
+                  className="inline-flex items-center gap-2 border border-acid bg-acid px-3.5 py-2 font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-acid-ink"
                 >
-                  {dict.account.openAdminDashboard}
+                  <span>{dict.account.openAdminDashboard}</span>
+                  {openFeedbackCount > 0 ? (
+                    <span className="bg-acid-ink px-1.5 py-0.5 font-mono text-[0.62rem] leading-none text-acid">
+                      {openFeedbackCount}
+                    </span>
+                  ) : null}
                 </Link>
               ) : null}
               <HairlineButton
@@ -698,6 +709,9 @@ export function SettingsView({
       <div className="border-t border-line pt-7">
         <MusicServicesSettings />
       </div>
+
+      {/* Feedback & Bug Reports Section (for regular users) */}
+      {currentUser.role === "USER" ? <FeedbackSettings initialItems={initialFeedback} /> : null}
 
       {savedNotice ? <StatusBanner>{dict.settings.savedNotice}</StatusBanner> : null}
 

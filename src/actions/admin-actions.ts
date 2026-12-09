@@ -2,19 +2,27 @@
 
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/actions/result";
-import type { AdminArtistListDTO, AdminArtistRowDTO } from "@/components/features/types";
+import type {
+  AdminArtistListDTO,
+  AdminArtistRowDTO,
+  AdminFeedbackItemDTO,
+  AdminFeedbackListDTO,
+} from "@/components/features/types";
 import {
   type AdminAddArtistAliasInput,
   type AdminCreateArtistInput,
   type AdminCreateUserInput,
   type AdminDeleteArtistInput,
+  type AdminDeleteFeedbackInput,
   type AdminDeleteUserInput,
   type AdminListArtistsInput,
+  type AdminListFeedbackInput,
   type AdminMergeArtistsInput,
   type AdminRemoveArtistAliasInput,
   type AdminResetPasswordInput,
   type AdminResyncArtistInput,
   type AdminUpdateArtistInput,
+  type AdminUpdateFeedbackInput,
   type AdminUpdateUserActiveInput,
   type AdminUpdateUserRoleInput,
   type CreateInvitationInput,
@@ -39,6 +47,11 @@ import {
   getAdminArtistRow,
   listAdminArtists,
 } from "@/server/services/artists";
+import {
+  deleteAdminFeedback,
+  listAdminFeedback,
+  updateAdminFeedback,
+} from "@/server/services/feedback";
 import {
   deleteFestivalBrand,
   deleteFestivalEdition,
@@ -378,5 +391,43 @@ export async function adminDeleteArtistAction(
     await adminDeleteArtist(input);
     revalidateCatalogPaths();
     return { deleted: true };
+  }, dict.common.unexpectedError);
+}
+
+export async function adminListFeedbackAction(
+  input: AdminListFeedbackInput = {},
+): Promise<ActionResult<AdminFeedbackListDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    return listAdminFeedback(input);
+  }, dict.common.unexpectedError);
+}
+
+export async function adminUpdateFeedbackAction(
+  input: AdminUpdateFeedbackInput,
+): Promise<ActionResult<AdminFeedbackItemDTO>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    const admin = await requireActionAdmin();
+    const updated = await updateAdminFeedback(admin.id, input);
+    revalidatePath("/admin");
+    revalidatePath("/settings");
+    revalidatePath("/", "layout");
+    return updated;
+  }, dict.common.unexpectedError);
+}
+
+export async function adminDeleteFeedbackAction(
+  input: AdminDeleteFeedbackInput,
+): Promise<ActionResult<{ id: string; wasOpen: boolean }>> {
+  const { dict } = await getServerDictionary();
+  return runAction(async () => {
+    await requireActionAdmin();
+    const deleted = await deleteAdminFeedback(input);
+    revalidatePath("/admin");
+    revalidatePath("/settings");
+    revalidatePath("/", "layout");
+    return deleted;
   }, dict.common.unexpectedError);
 }

@@ -6,6 +6,7 @@ import { getServerDictionary } from "@/i18n/server";
 import { requirePageAdmin } from "@/server/auth/dal";
 import { getLocalizedPlaceName } from "@/server/clients/places";
 import { listAdminArtists } from "@/server/services/artists";
+import { listAdminFeedback } from "@/server/services/feedback";
 import { listAllCatalogFestivals } from "@/server/services/festivals";
 import { listInvitationLinks } from "@/server/services/invitations";
 import { getAdminDashboardData } from "@/server/services/users";
@@ -14,7 +15,7 @@ import { countLegacyBlobArtwork } from "@/server/sync/migrate-blob-artwork";
 export const dynamic = "force-dynamic";
 
 interface AdminPageProps {
-  searchParams: Promise<{ tab?: string; editFestival?: string }>;
+  searchParams: Promise<{ tab?: string; editFestival?: string; feedback?: string }>;
 }
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
@@ -26,6 +27,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     invitations,
     rawCatalog,
     initialArtists,
+    initialFeedback,
     initialLegacyBlobCounts,
   ] = await Promise.all([
     searchParams,
@@ -34,18 +36,22 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     listInvitationLinks(),
     listAllCatalogFestivals(admin.id),
     listAdminArtists({ page: 1, pageSize: 50 }),
+    listAdminFeedback({ page: 1, pageSize: 25 }),
     countLegacyBlobArtwork(),
   ]);
 
   const initialEditFestivalId = params.editFestival?.trim() || undefined;
-  const initialTab: "users" | "invitations" | "catalog" | "artists" =
+  const initialHighlightFeedbackId = params.feedback?.trim() || undefined;
+  const initialTab: "users" | "invitations" | "catalog" | "artists" | "feedback" =
     initialEditFestivalId || params.tab === "catalog"
       ? "catalog"
-      : params.tab === "artists"
-        ? "artists"
-        : params.tab === "invitations"
-          ? "invitations"
-          : "users";
+      : params.tab === "feedback" || initialHighlightFeedbackId
+        ? "feedback"
+        : params.tab === "artists"
+          ? "artists"
+          : params.tab === "invitations"
+            ? "invitations"
+            : "users";
 
   const placesLang = getPlacesApiLanguage(locale);
   const uniquePlaceIds = new Set<string>();
@@ -107,7 +113,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   return (
     <AdminDashboardView
-      key={`${initialTab}-${initialEditFestivalId ?? ""}`}
+      key={`${initialTab}-${initialEditFestivalId ?? ""}-${initialHighlightFeedbackId ?? ""}`}
       currentUserId={admin.id}
       todayIso={todayIso}
       initialStats={dashboard.stats}
@@ -115,9 +121,11 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       initialInvitations={invitations}
       initialCatalog={catalog}
       initialArtists={initialArtists}
+      initialFeedback={initialFeedback}
       initialLegacyBlobCounts={initialLegacyBlobCounts}
       initialTab={initialTab}
       initialEditFestivalId={initialEditFestivalId}
+      initialHighlightFeedbackId={initialHighlightFeedbackId}
     />
   );
 }

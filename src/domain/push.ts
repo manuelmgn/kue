@@ -60,6 +60,11 @@ export function resolveNotificationTargetUrl(
   type: NotificationType,
   payload: NotificationPayload,
 ): string {
+  if (type === "ADMIN_FEEDBACK_RECEIVED") {
+    return payload.feedbackId
+      ? `/admin?tab=feedback&feedback=${encodeURIComponent(payload.feedbackId)}`
+      : "/admin?tab=feedback";
+  }
   if (
     (type === "FRIEND_REQUEST_RECEIVED" || type === "FRIEND_REQUEST_ACCEPTED") &&
     payload.actorUsername
@@ -124,6 +129,8 @@ function buildNotificationActions(
     openTitle = dict.push.actionOpenComparison;
   } else if (type === "JOINT_AGENDA_UPDATED" || type === "SET_REMINDER") {
     openTitle = dict.push.actionOpenAgenda;
+  } else if (type === "ADMIN_FEEDBACK_RECEIVED") {
+    openTitle = dict.push.actionOpenAdmin;
   }
   return [
     { action: "open", title: openTitle },
@@ -201,6 +208,18 @@ export function buildPushNotificationPayload(params: {
       title = `KUE · ${entryLabel}`;
       body = dict.notifications.setReminder(entryLabel, setTime, stage);
       tag = `kue-reminder-${payload.entryId ?? editionId ?? "set"}`;
+      break;
+    }
+    case "ADMIN_FEEDBACK_RECEIVED": {
+      const feedbackType = payload.feedbackType ?? "SUGGESTION";
+      const feedbackTitle = payload.feedbackTitle ?? "";
+      title = `KUE · ${
+        feedbackType === "BUG"
+          ? dict.notifications.tagFeedbackBug
+          : dict.notifications.tagFeedbackSuggestion
+      }`;
+      body = dict.notifications.adminFeedbackReceived(actor, feedbackType, feedbackTitle);
+      tag = `kue-feedback-${payload.feedbackId ?? "new"}`;
       break;
     }
   }

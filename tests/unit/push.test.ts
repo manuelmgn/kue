@@ -173,4 +173,25 @@ describe("Web Push domain helpers (Android & iOS)", () => {
     expect(isGroupNotificationType("SET_REMINDER")).toBe(false);
     expect(isReminderNotificationType("SET_REMINDER")).toBe(true);
   });
+
+  it("builds localized push payloads and target URLs for ADMIN_FEEDBACK_RECEIVED", () => {
+    const bugPush = buildPushNotificationPayload({
+      type: "ADMIN_FEEDBACK_RECEIVED",
+      dict: getDictionary("es-ES"),
+      payload: {
+        actorUsername: "festival_fan",
+        feedbackId: "fb_77",
+        feedbackType: "BUG",
+        feedbackTitle: "Error al guardar",
+      },
+      badgeCount: 3,
+    });
+
+    expect(bugPush.title).toBe("KUE · ERROR");
+    expect(bugPush.body).toBe("@festival_fan reportó un error: «Error al guardar»");
+    expect(bugPush.url).toBe("/admin?tab=feedback&feedback=fb_77");
+    expect(bugPush.tag).toBe("kue-feedback-fb_77");
+    expect(bugPush.badgeCount).toBe(3);
+    expect(bugPush.actions[0]?.title).toBe("Abrir buzón");
+  });
 });

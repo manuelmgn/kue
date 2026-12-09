@@ -107,20 +107,24 @@ export default async function RootLayout({
   let upcomingFestivals: ShellUpcomingFestival[] = [];
   let unreadNotificationsCount = 0;
   let incomingRequestsCount = 0;
+  let openFeedbackCount = 0;
   let userMusicServices: MusicServiceId[] = [...DEFAULT_MUSIC_SERVICES];
 
   if (currentUser) {
+    const isAdmin = currentUser.role === "ADMIN";
     const [editions, badges, savedMusicServices] = await Promise.all([
       getCachedUserEditionsWithCounts(currentUser.id).catch(() => []),
-      getCachedShellBadgeCounts(currentUser.id).catch(() => ({
+      getCachedShellBadgeCounts(currentUser.id, isAdmin).catch(() => ({
         unreadNotifications: 0,
         incomingRequests: 0,
+        openFeedback: 0,
       })),
       getUserMusicServices(currentUser.id).catch(() => [...DEFAULT_MUSIC_SERVICES]),
     ]);
 
     unreadNotificationsCount = badges.unreadNotifications;
     incomingRequestsCount = badges.incomingRequests;
+    openFeedbackCount = badges.openFeedback;
     userMusicServices = savedMusicServices;
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -177,6 +181,7 @@ export default async function RootLayout({
                   upcomingFestivals={upcomingFestivals}
                   unreadNotificationsCount={unreadNotificationsCount}
                   incomingRequestsCount={incomingRequestsCount}
+                  openFeedbackCount={openFeedbackCount}
                 >
                   {children}
                 </AppShell>

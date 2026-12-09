@@ -16,7 +16,10 @@ export const NOTIFICATION_TYPES = [
   "FESTIVAL_COMPARISON_UPDATED",
   "JOINT_AGENDA_UPDATED",
   "SET_REMINDER",
+  "ADMIN_FEEDBACK_RECEIVED",
 ] as const;
+export const FEEDBACK_TYPES = ["SUGGESTION", "BUG"] as const;
+export const FEEDBACK_STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "DISMISSED"] as const;
 
 export const userRoleSchema = z.enum(USER_ROLES);
 export type UserRole = z.infer<typeof userRoleSchema>;
@@ -29,6 +32,12 @@ export type FriendshipStatus = z.infer<typeof friendshipStatusSchema>;
 
 export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
+
+export const feedbackTypeSchema = z.enum(FEEDBACK_TYPES);
+export type FeedbackType = z.infer<typeof feedbackTypeSchema>;
+
+export const feedbackStatusSchema = z.enum(FEEDBACK_STATUSES);
+export type FeedbackStatus = z.infer<typeof feedbackStatusSchema>;
 
 export const artistStatusSchema = z.enum(ARTIST_STATUSES);
 export type ArtistStatus = z.infer<typeof artistStatusSchema>;
@@ -218,6 +227,9 @@ export const notificationPayloadSchema = z.object({
   setTime: z.string().optional(),
   stage: z.string().optional(),
   day: z.string().optional(),
+  feedbackId: z.string().optional(),
+  feedbackType: feedbackTypeSchema.optional(),
+  feedbackTitle: z.string().optional(),
 });
 export type NotificationPayload = z.infer<typeof notificationPayloadSchema>;
 
@@ -990,3 +1002,49 @@ export const updatePushPreferencesSchema = z
     },
   );
 export type UpdatePushPreferencesInput = z.infer<typeof updatePushPreferencesSchema>;
+
+// User Feedback (suggestions & bug reports) schemas
+
+export const createFeedbackSchema = z.object({
+  type: feedbackTypeSchema,
+  title: z
+    .string()
+    .trim()
+    .min(3, "El asunto debe tener al menos 3 caracteres")
+    .max(120, "El asunto no puede superar los 120 caracteres"),
+  message: z
+    .string()
+    .trim()
+    .min(10, "Describe tu sugerencia o error con al menos 10 caracteres")
+    .max(4000, "La descripción no puede superar los 4000 caracteres"),
+});
+export type CreateFeedbackInput = z.infer<typeof createFeedbackSchema>;
+
+export const adminListFeedbackSchema = z.object({
+  status: z.enum(["ALL", ...FEEDBACK_STATUSES]).default("ALL"),
+  type: z.enum(["ALL", ...FEEDBACK_TYPES]).default("ALL"),
+  query: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type AdminListFeedbackInput = z.input<typeof adminListFeedbackSchema>;
+
+export const adminUpdateFeedbackSchema = z
+  .object({
+    feedbackId: z.string().trim().min(1),
+    status: feedbackStatusSchema.optional(),
+    adminNote: z
+      .string()
+      .trim()
+      .max(2000, "La nota no puede superar los 2000 caracteres")
+      .optional(),
+  })
+  .refine((val) => val.status !== undefined || val.adminNote !== undefined, {
+    error: "Debes indicar al menos un cambio",
+  });
+export type AdminUpdateFeedbackInput = z.infer<typeof adminUpdateFeedbackSchema>;
+
+export const adminDeleteFeedbackSchema = z.object({
+  feedbackId: z.string().trim().min(1),
+});
+export type AdminDeleteFeedbackInput = z.infer<typeof adminDeleteFeedbackSchema>;

@@ -63,6 +63,7 @@ export interface AdminDashboardStatsDTO {
   totalEditions: number;
   totalArtists: number;
   activeInvitations: number;
+  openFeedback: number;
 }
 
 async function claimLegacyDataForAdmin(
@@ -571,6 +572,7 @@ export async function getAdminDashboardData(db: PrismaClient = getDb()): Promise
     totalEditions,
     totalArtists,
     activeInviteCandidates,
+    openFeedback,
   ] = await Promise.all([
     db.user.findMany({
       orderBy: [{ role: "desc" }, { createdAt: "asc" }],
@@ -599,6 +601,7 @@ export async function getAdminDashboardData(db: PrismaClient = getDb()): Promise
       where: { revokedAt: null, expiresAt: { gt: now } },
       select: { usedCount: true, maxUses: true },
     }),
+    db.userFeedback.count({ where: { status: "OPEN" } }),
   ]);
 
   const activeInvitations = activeInviteCandidates.filter(
@@ -628,6 +631,7 @@ export async function getAdminDashboardData(db: PrismaClient = getDb()): Promise
       totalEditions,
       totalArtists,
       activeInvitations,
+      openFeedback,
     },
     users,
   };

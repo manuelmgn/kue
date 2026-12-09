@@ -7,7 +7,11 @@ import {
   listHomeEntries,
   listUserEditionsWithCounts,
 } from "@/server/services/festivals";
-import { getShellBadgeCounts, getUnreadNotificationCount } from "@/server/services/notifications";
+import {
+  getShellBadgeCounts,
+  getUnreadNotificationCount,
+  type ShellBadgeCounts,
+} from "@/server/services/notifications";
 
 export const getCachedUserEditionsWithCounts = cache(
   (userId: string): Promise<EditionSummaryWithFestivalAndCount[]> =>
@@ -31,6 +35,6 @@ export const getCachedUnreadNotificationCount = cache(
 );
 
 export const getCachedShellBadgeCounts = cache(
-  (userId: string): Promise<{ unreadNotifications: number; incomingRequests: number }> =>
-    getShellBadgeCounts(userId),
+  (userId: string, isAdmin = false): Promise<ShellBadgeCounts> =>
+    getShellBadgeCounts(userId, undefined, { isAdmin }),
 );

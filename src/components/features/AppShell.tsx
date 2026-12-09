@@ -79,6 +79,7 @@ interface AppShellProps {
   upcomingFestivals: ShellUpcomingFestival[];
   unreadNotificationsCount: number;
   incomingRequestsCount: number;
+  openFeedbackCount?: number;
   children: ReactNode;
 }
 
@@ -206,6 +207,7 @@ export function AppShell({
   upcomingFestivals,
   unreadNotificationsCount,
   incomingRequestsCount,
+  openFeedbackCount = 0,
   children,
 }: AppShellProps) {
   const { dict } = useI18n();
@@ -318,6 +320,7 @@ export function AppShell({
 
   const hasUnread = unreadNotificationsCount > 0;
   const hasIncomingRequests = incomingRequestsCount > 0;
+  const hasOpenFeedback = isAdminUser && openFeedbackCount > 0;
   const isSyncingNow = syncStats !== null && (syncStats.pending > 0 || syncStats.syncing > 0);
   const showSyncStatus =
     syncStats !== null &&
@@ -501,7 +504,18 @@ export function AppShell({
                       className="absolute inset-y-0 left-0 w-[3px] bg-acid"
                     />
                   ) : null}
-                  <AdminIcon />
+                  <span className="relative">
+                    <AdminIcon />
+                    {hasOpenFeedback ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                        />
+                        <span className="sr-only"> ({openFeedbackCount})</span>
+                      </>
+                    ) : null}
+                  </span>
                   <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
                     {dict.nav.admin}
                   </span>
@@ -707,7 +721,7 @@ export function AppShell({
                   href="/admin"
                   showPendingBar
                   aria-current={isAdmin ? "page" : undefined}
-                  className={`relative flex h-11 items-center gap-3 border-b border-line px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+                  className={`relative flex h-11 items-center justify-between border-b border-line px-5 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
                     isAdmin
                       ? "bg-surface font-semibold text-ink"
                       : "text-ink-muted hover:bg-surface hover:text-ink"
@@ -716,8 +730,15 @@ export function AppShell({
                   {isAdmin ? (
                     <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-acid" />
                   ) : null}
-                  <AdminIcon />
-                  <span>{dict.nav.admin}</span>
+                  <span className="flex items-center gap-3">
+                    <AdminIcon />
+                    <span>{dict.nav.admin}</span>
+                  </span>
+                  {hasOpenFeedback ? (
+                    <span className="bg-acid px-1.5 py-0.5 font-mono text-[0.64rem] font-semibold leading-none text-acid-ink">
+                      {openFeedbackCount}
+                    </span>
+                  ) : null}
                 </IntentLink>
               ) : null}
 
@@ -767,12 +788,15 @@ export function AppShell({
             active: isSocial,
             icon: <SocialIcon />,
             dot: hasIncomingRequests,
+            dotCount: incomingRequestsCount,
           },
           {
             href: "/settings",
             label: dict.nav.settings,
             active: isSettings || isAdmin,
             icon: <SettingsIcon />,
+            dot: hasOpenFeedback,
+            dotCount: openFeedbackCount,
           },
         ].map((item, idx) => (
           <IntentLink
@@ -799,7 +823,7 @@ export function AppShell({
                     aria-hidden="true"
                     className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
                   />
-                  <span className="sr-only"> ({incomingRequestsCount})</span>
+                  <span className="sr-only"> ({item.dotCount})</span>
                 </>
               ) : null}
             </span>

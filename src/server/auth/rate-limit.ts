@@ -99,6 +99,7 @@ const globalForAuthLimiter = globalThis as typeof globalThis & {
   kueFriendActionLimiter?: SlidingWindowRateLimiter;
   kuePasswordChangeLimiter?: SlidingWindowRateLimiter;
   kueTestPushLimiter?: SlidingWindowRateLimiter;
+  kueFeedbackLimiter?: SlidingWindowRateLimiter;
 };
 
 export function getLoginRateLimiter(): SlidingWindowRateLimiter {
@@ -141,6 +142,12 @@ export function getTestPushRateLimiter(): SlidingWindowRateLimiter {
   // 6 test push sends per 60 seconds per user
   globalForAuthLimiter.kueTestPushLimiter ??= new SlidingWindowRateLimiter(6, 60 * 1000);
   return globalForAuthLimiter.kueTestPushLimiter;
+}
+
+export function getFeedbackRateLimiter(): SlidingWindowRateLimiter {
+  // 5 feedback submissions per 15 minutes per user
+  globalForAuthLimiter.kueFeedbackLimiter ??= new SlidingWindowRateLimiter(5, 15 * 60 * 1000);
+  return globalForAuthLimiter.kueFeedbackLimiter;
 }
 
 function pickRightmostIp(headerValue: string | null): string | null {

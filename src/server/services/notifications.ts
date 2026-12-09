@@ -441,43 +441,62 @@ export async function getUnreadNotificationCount(
 interface ShellBadgeRow {
   unread_notifications: number | bigint;
   incoming_requests: number | bigint;
+  open_feedback?: number | bigint;
+}
+
+export interface ShellBadgeCounts {
+  unreadNotifications: number;
+  incomingRequests: number;
+  openFeedback: number;
 }
 
 /**
- * Fetches both navigation shell badge counts in 1 single SQL roundtrip,
+ * Fetches navigation shell badge counts in 1 single SQL roundtrip,
  * backed by a 30s per-user Vercel Runtime Cache invalidated on mutations.
  */
 export async function getShellBadgeCounts(
   userId: string,
   db: PrismaClient = getDb(),
-): Promise<{ unreadNotifications: number; incomingRequests: number }> {
+  options: { isAdmin?: boolean } = {},
+): Promise<ShellBadgeCounts> {
+  const isAdmin = Boolean(options.isAdmin);
   const canUseRuntimeCache = isRuntimeCacheEnabled() && db === getDb();
-  const cacheKey = `user:${userId}:badges:v1`;
+  const cacheKey = `user:${userId}:badges:${isAdmin ? "admin" : "user"}:v2`;
   if (canUseRuntimeCache) {
-    const cached = await runtimeCacheGet<{
-      unreadNotifications: number;
-      incomingRequests: number;
-    }>(cacheKey);
+    const cached = await runtimeCacheGet<ShellBadgeCounts>(cacheKey);
     if (cached) {
       return cached;
     }
   }
 
-  const rows = await db.$queryRaw<ShellBadgeRow[]>`
-    SELECT
-      (SELECT COUNT(*) FROM "Notification" WHERE "userId" = ${userId} AND "readAt" IS NULL) AS unread_notifications,
-      (
-        SELECT COUNT(*)
-        FROM "Friendship" f
-        INNER JOIN "User" u ON u."id" = f."requesterId"
-        WHERE f."addresseeId" = ${userId} AND f."status" = 'PENDING' AND u."isActive" = true
-      ) AS incoming_requests
-  `;
+  const rows = isAdmin
+    ? await db.$queryRaw<ShellBadgeRow[]>`
+        SELECT
+          (SELECT COUNT(*) FROM "Notification" WHERE "userId" = ${userId} AND "readAt" IS NULL) AS unread_notifications,
+          (
+            SELECT COUNT(*)
+            FROM "Friendship" f
+            INNER JOIN "User" u ON u."id" = f."requesterId"
+            WHERE f."addresseeId" = ${userId} AND f."status" = 'PENDING' AND u."isActive" = true
+          ) AS incoming_requests,
+          (SELECT COUNT(*) FROM "UserFeedback" WHERE "status" = 'OPEN') AS open_feedback
+      `
+    : await db.$queryRaw<ShellBadgeRow[]>`
+        SELECT
+          (SELECT COUNT(*) FROM "Notification" WHERE "userId" = ${userId} AND "readAt" IS NULL) AS unread_notifications,
+          (
+            SELECT COUNT(*)
+            FROM "Friendship" f
+            INNER JOIN "User" u ON u."id" = f."requesterId"
+            WHERE f."addresseeId" = ${userId} AND f."status" = 'PENDING' AND u."isActive" = true
+          ) AS incoming_requests
+      `;
 
   const row = rows[0];
-  const result = {
+  const result: ShellBadgeCounts = {
     unreadNotifications: row ? Number(row.unread_notifications) : 0,
     incomingRequests: row ? Number(row.incoming_requests) : 0,
+    openFeedback: isAdmin && row?.open_feedback !== undefined ? Number(row.open_feedback) : 0,
   };
 
   if (canUseRuntimeCache) {

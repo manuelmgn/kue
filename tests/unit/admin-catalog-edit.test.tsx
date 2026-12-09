@@ -166,6 +166,7 @@ describe("Unified Admin festival and edition editing", () => {
             totalEditions: 1,
             totalArtists: 12,
             activeInvitations: 0,
+            openFeedback: 0,
           }}
           initialUsers={[]}
           initialInvitations={[]}
@@ -289,6 +290,7 @@ describe("Unified Admin festival and edition editing", () => {
             totalEditions: 1,
             totalArtists: 12,
             activeInvitations: 0,
+            openFeedback: 0,
           }}
           initialUsers={[]}
           initialInvitations={[]}
@@ -353,6 +355,7 @@ describe("Unified Admin festival and edition editing", () => {
             totalEditions: 0,
             totalArtists: 0,
             activeInvitations: 0,
+            openFeedback: 0,
           }}
           initialUsers={[]}
           initialInvitations={[]}

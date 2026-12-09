@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  adminListFeedbackSchema,
+  adminUpdateFeedbackSchema,
+  createFeedbackSchema,
   createFestivalSchema,
   createInvitationSchema,
   disambiguateArtistSchema,
@@ -305,5 +308,40 @@ describe("domain/schemas", () => {
       expect(credited.data["artist-credit"]).toHaveLength(2);
       expect(credited.data["artist-credit"]?.[0]?.joinphrase).toBe(" & ");
     }
+  });
+
+  it("validates feedback creation, admin listing, and admin update schemas", () => {
+    expect(
+      createFeedbackSchema.safeParse({
+        type: "SUGGESTION",
+        title: "Filtro rápido",
+        message: "Añadir un botón de filtro rápido en la barra superior.",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      createFeedbackSchema.safeParse({
+        type: "BUG",
+        title: "No",
+        message: "Corto",
+      }).success,
+    ).toBe(false);
+
+    const defaults = adminListFeedbackSchema.parse({});
+    expect(defaults).toEqual({
+      status: "ALL",
+      type: "ALL",
+      page: 1,
+      pageSize: 25,
+    });
+
+    expect(adminUpdateFeedbackSchema.safeParse({ feedbackId: "fb_1" }).success).toBe(false);
+    expect(
+      adminUpdateFeedbackSchema.safeParse({
+        feedbackId: "fb_1",
+        status: "RESOLVED",
+        adminNote: "Solucionado",
+      }).success,
+    ).toBe(true);
   });
 });

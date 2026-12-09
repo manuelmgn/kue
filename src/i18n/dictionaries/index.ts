@@ -598,6 +598,8 @@ export interface Dictionary {
     tagComparison: string;
     tagJointAgenda: string;
     tagReminder: string;
+    tagFeedbackSuggestion: string;
+    tagFeedbackBug: string;
     shortOpen: string;
     friendRequestReceived: (actor: string) => string;
     friendRequestAccepted: (actor: string) => string;
@@ -607,10 +609,12 @@ export interface Dictionary {
     festivalComparisonUpdated: (actor: string, comparison: string, festival: string) => string;
     jointAgendaUpdated: (actor: string, agenda: string, festival: string) => string;
     setReminder: (entry: string, time: string, stage: string) => string;
+    adminFeedbackReceived: (actor: string, type: "SUGGESTION" | "BUG", title: string) => string;
     openProfileAction: string;
     openFestivalAction: string;
     openComparisonAction: string;
     openAgendaAction: string;
+    openAdminFeedbackAction: string;
   };
   catalog: {
     addFestivalButton: string;
@@ -675,6 +679,7 @@ export interface Dictionary {
     tabInvitations: (count: number) => string;
     tabCatalog: (count: number) => string;
     tabArtists: (count: number) => string;
+    tabFeedback: (openCount: number) => string;
     statUsers: string;
     statActiveSessions: string;
     statFestivals: string;
@@ -937,6 +942,7 @@ export interface Dictionary {
     actionOpenProfile: string;
     actionOpenComparison: string;
     actionOpenAgenda: string;
+    actionOpenAdmin: string;
     actionDismiss: string;
     bannerPrompt: string;
     bannerAction: string;
@@ -1036,6 +1042,57 @@ export interface Dictionary {
     festivalText: (name: string, year: number) => string;
     agendaText: (name: string, year: number) => string;
     invitationText: string;
+  };
+  feedback: {
+    sectionTitle: string;
+    sectionDescription: string;
+    typeLabel: string;
+    typeSuggestion: string;
+    typeSuggestionHint: string;
+    typeBug: string;
+    typeBugHint: string;
+    titleLabel: string;
+    titlePlaceholderSuggestion: string;
+    titlePlaceholderBug: string;
+    messageLabel: string;
+    messagePlaceholderSuggestion: string;
+    messagePlaceholderBug: string;
+    submitAction: string;
+    submitting: string;
+    submittedNotice: string;
+    recentTitle: (count: number) => string;
+    recentEmpty: string;
+    adminNoteLabel: string;
+    statusOpen: string;
+    statusInReview: string;
+    statusResolved: string;
+    statusDismissed: string;
+    adminBannerMessage: (count: number) => string;
+    adminBannerAction: string;
+    adminTitle: string;
+    adminDescription: string;
+    filterStatusAll: string;
+    filterTypeAll: string;
+    filterTypeSuggestions: string;
+    filterTypeBugs: string;
+    searchPlaceholder: string;
+    emptyTitle: string;
+    emptyDescription: string;
+    authorPrefix: string;
+    resolvedBy: (username: string) => string;
+    statusLabel: string;
+    manageAction: string;
+    adminNotePlaceholder: string;
+    saveChanges: string;
+    savingChanges: string;
+    savedNotice: string;
+    deleteAction: string;
+    deleteConfirmTitle: string;
+    deleteConfirmMessage: (title: string) => string;
+    deletedNotice: string;
+    paginationSummary: (page: number, totalPages: number, total: number) => string;
+    prevPage: string;
+    nextPage: string;
   };
 }
 

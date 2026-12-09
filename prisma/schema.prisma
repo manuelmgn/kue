@@ -59,6 +59,19 @@ enum NotificationType {
   FESTIVAL_COMPARISON_UPDATED
   JOINT_AGENDA_UPDATED
   SET_REMINDER
+  ADMIN_FEEDBACK_RECEIVED
+}
+
+enum FeedbackType {
+  SUGGESTION
+  BUG
+}
+
+enum FeedbackStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
 }
 
 model User {
@@ -106,6 +119,8 @@ model User {
   createdJointAgendas JointAgenda[]              @relation("JointAgendaCreator")
   jointAgendaMembers  JointAgendaMember[]
   addedJointItems     JointAgendaItem[]          @relation("JointAgendaItemAdder")
+  submittedFeedback   UserFeedback[]             @relation("FeedbackAuthor")
+  resolvedFeedback    UserFeedback[]             @relation("FeedbackResolver")
 
   @@index([role])
   @@index([isActive])
@@ -531,4 +546,27 @@ model JointAgendaItem {
 
   @@id([agendaId, entryId])
   @@index([entryId])
+}
+
+model UserFeedback {
+  id           String         @id @default(cuid())
+  userId       String
+  type         FeedbackType
+  status       FeedbackStatus @default(OPEN)
+  title        String
+  message      String
+  appVersion   String?
+  userAgent    String?
+  adminNote    String         @default("")
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  user       User  @relation("FeedbackAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  resolvedBy User? @relation("FeedbackResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([type, status, createdAt])
+  @@index([userId, createdAt])
 }

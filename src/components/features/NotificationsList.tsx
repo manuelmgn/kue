@@ -201,6 +201,10 @@ export function NotificationsList({
         return dict.notifications.tagJointAgenda;
       case "SET_REMINDER":
         return dict.notifications.tagReminder;
+      case "ADMIN_FEEDBACK_RECEIVED":
+        return item.payload.feedbackType === "BUG"
+          ? dict.notifications.tagFeedbackBug
+          : dict.notifications.tagFeedbackSuggestion;
     }
   };
 
@@ -242,11 +246,25 @@ export function NotificationsList({
           p.setTime ?? "--:--",
           p.stage ?? "",
         );
+      case "ADMIN_FEEDBACK_RECEIVED":
+        return dict.notifications.adminFeedbackReceived(
+          actor,
+          p.feedbackType ?? "SUGGESTION",
+          p.feedbackTitle ?? "",
+        );
     }
   };
 
   const resolveTargetLink = (item: NotificationItemDTO): { href: string; label: string } | null => {
     const p = item.payload;
+    if (item.type === "ADMIN_FEEDBACK_RECEIVED") {
+      return {
+        href: p.feedbackId
+          ? `/admin?tab=feedback&feedback=${encodeURIComponent(p.feedbackId)}`
+          : "/admin?tab=feedback",
+        label: dict.notifications.openAdminFeedbackAction,
+      };
+    }
     if (
       (item.type === "FRIEND_REQUEST_RECEIVED" || item.type === "FRIEND_REQUEST_ACCEPTED") &&
       p.actorUsername

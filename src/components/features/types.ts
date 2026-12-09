@@ -2,6 +2,8 @@ import type { EntryScheduleSlot } from "@/domain/entry-slots";
 import type { PendingLineupDiff } from "@/domain/lineup-diff";
 import type {
   ArtistStatus,
+  FeedbackStatus,
+  FeedbackType,
   FestivalSocialLink,
   FriendshipStatus,
   LineupSyncMode,
@@ -530,6 +532,37 @@ export interface AdminDashboardStatsDTO {
   totalEditions: number;
   totalArtists: number;
   activeInvitations: number;
+  openFeedback: number;
+}
+
+export interface UserFeedbackItemDTO {
+  id: string;
+  type: FeedbackType;
+  status: FeedbackStatus;
+  title: string;
+  message: string;
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+}
+
+export interface AdminFeedbackItemDTO extends UserFeedbackItemDTO {
+  userId: string;
+  authorUsername: string;
+  authorDisplayName: string | null;
+  authorAvatarPath: string | null;
+  appVersion: string | null;
+  deviceLabel: string | null;
+  resolvedByUsername: string | null;
+}
+
+export interface AdminFeedbackListDTO {
+  items: AdminFeedbackItemDTO[];
+  total: number;
+  openCount: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface LegacyBlobArtworkCounts {

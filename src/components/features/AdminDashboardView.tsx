@@ -18,6 +18,7 @@ import {
 import { createFestivalAction, createFestivalEditionAction } from "@/actions/festival-actions";
 import { AdminArtistsPanel } from "@/components/features/AdminArtistsPanel";
 import { AdminBlobMigrationBanner } from "@/components/features/AdminBlobMigrationBanner";
+import { AdminFeedbackPanel } from "@/components/features/AdminFeedbackPanel";
 import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
 import {
   type EditableSocialLinkRow,
@@ -30,6 +31,7 @@ import { PlaceAutocomplete } from "@/components/features/PlaceAutocomplete";
 import type {
   AdminArtistListDTO,
   AdminDashboardStatsDTO,
+  AdminFeedbackListDTO,
   AdminUserRowDTO,
   CatalogFestivalDTO,
   InvitationLinkDTO,
@@ -64,9 +66,11 @@ interface AdminDashboardViewProps {
   initialInvitations: InvitationLinkDTO[];
   initialCatalog: CatalogFestivalDTO[];
   initialArtists?: AdminArtistListDTO | undefined;
+  initialFeedback?: AdminFeedbackListDTO | undefined;
   initialLegacyBlobCounts?: LegacyBlobArtworkCounts | undefined;
-  initialTab?: "users" | "invitations" | "catalog" | "artists" | undefined;
+  initialTab?: "users" | "invitations" | "catalog" | "artists" | "feedback" | undefined;
   initialEditFestivalId?: string | undefined;
+  initialHighlightFeedbackId?: string | undefined;
 }
 
 const EMPTY_ADMIN_ARTISTS: AdminArtistListDTO = {
@@ -74,6 +78,14 @@ const EMPTY_ADMIN_ARTISTS: AdminArtistListDTO = {
   total: 0,
   page: 1,
   pageSize: 50,
+};
+
+const EMPTY_ADMIN_FEEDBACK: AdminFeedbackListDTO = {
+  items: [],
+  total: 0,
+  openCount: 0,
+  page: 1,
+  pageSize: 25,
 };
 
 const INVITATION_USES_OPTIONS = Array.from(
@@ -93,9 +105,11 @@ export function AdminDashboardView({
   initialInvitations,
   initialCatalog,
   initialArtists,
+  initialFeedback,
   initialLegacyBlobCounts,
   initialTab = "users",
   initialEditFestivalId,
+  initialHighlightFeedbackId,
 }: AdminDashboardViewProps) {
   const { dict } = useI18n();
   const router = useRouter();
@@ -105,9 +119,9 @@ export function AdminDashboardView({
     ? (initialCatalog.find((f) => f.id === initialEditFestivalId) ?? null)
     : null;
 
-  const [activeTab, setActiveTab] = useState<"users" | "invitations" | "catalog" | "artists">(
-    initialEditFestival ? "catalog" : initialTab,
-  );
+  const [activeTab, setActiveTab] = useState<
+    "users" | "invitations" | "catalog" | "artists" | "feedback"
+  >(initialEditFestival ? "catalog" : initialTab);
   const [stats, setStats] = useState(initialStats);
   const [users, setUsers] = useState(initialUsers);
   const [invitations, setInvitations] = useState(initialInvitations);
@@ -913,6 +927,28 @@ export function AdminDashboardView({
         <AdminBlobMigrationBanner initialCounts={initialLegacyBlobCounts} />
       ) : null}
 
+      {stats.openFeedback > 0 && activeTab !== "feedback" ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-acid bg-surface px-4 py-3 sm:px-6"
+        >
+          <p className="font-mono text-xs text-ink">
+            {dict.feedback.adminBannerMessage(stats.openFeedback)}
+          </p>
+          <HairlineButton
+            size="sm"
+            variant="acid"
+            onClick={() => {
+              setError(null);
+              setNotice(null);
+              setActiveTab("feedback");
+            }}
+          >
+            {dict.feedback.adminBannerAction}
+          </HairlineButton>
+        </div>
+      ) : null}
+
       {/* Inline Create User form */}
       {showCreateUser ? (
         <form
@@ -1028,8 +1064,8 @@ export function AdminDashboardView({
         </p>
       ) : null}
 
-      {/* Tabs: Users | Invitations | Catalog | Artists */}
-      <div role="tablist" className="grid grid-cols-2 border-b border-line sm:grid-cols-4">
+      {/* Tabs: Users | Invitations | Catalog | Artists | Feedback */}
+      <div role="tablist" className="grid grid-cols-2 border-b border-line sm:grid-cols-5">
         <button
           type="button"
           role="tab"
@@ -1061,7 +1097,7 @@ export function AdminDashboardView({
           role="tab"
           aria-selected={activeTab === "catalog"}
           onClick={() => setActiveTab("catalog")}
-          className={`cursor-pointer border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+          className={`cursor-pointer border-b border-r border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors sm:border-b-0 ${
             activeTab === "catalog"
               ? "bg-acid font-semibold text-acid-ink"
               : "text-ink-muted hover:bg-surface hover:text-ink"
@@ -1074,13 +1110,29 @@ export function AdminDashboardView({
           role="tab"
           aria-selected={activeTab === "artists"}
           onClick={() => setActiveTab("artists")}
-          className={`cursor-pointer px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors ${
+          className={`cursor-pointer border-b border-line px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors sm:border-b-0 sm:border-r ${
             activeTab === "artists"
               ? "bg-acid font-semibold text-acid-ink"
               : "text-ink-muted hover:bg-surface hover:text-ink"
           }`}
         >
           {dict.admin.tabArtists(stats.totalArtists)}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "feedback"}
+          onClick={() => setActiveTab("feedback")}
+          className={`col-span-2 flex cursor-pointer items-center justify-center gap-2 px-4 py-3 font-mono text-[0.76rem] uppercase tracking-[0.08em] transition-colors sm:col-span-1 ${
+            activeTab === "feedback"
+              ? "bg-acid font-semibold text-acid-ink"
+              : "text-ink-muted hover:bg-surface hover:text-ink"
+          }`}
+        >
+          <span>{dict.admin.tabFeedback(stats.openFeedback)}</span>
+          {stats.openFeedback > 0 && activeTab !== "feedback" ? (
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-acid" />
+          ) : null}
         </button>
       </div>
 
@@ -1952,6 +2004,20 @@ export function AdminDashboardView({
             setStats((prev) => ({
               ...prev,
               totalArtists: Math.max(0, prev.totalArtists + delta),
+            }))
+          }
+        />
+      ) : null}
+
+      {/* TAB 5: User Feedback (Suggestions & Bug Reports) */}
+      {activeTab === "feedback" ? (
+        <AdminFeedbackPanel
+          initialData={initialFeedback ?? EMPTY_ADMIN_FEEDBACK}
+          initialHighlightId={initialHighlightFeedbackId}
+          onOpenCountChange={(nextOpenCount) =>
+            setStats((prev) => ({
+              ...prev,
+              openFeedback: nextOpenCount,
             }))
           }
         />
