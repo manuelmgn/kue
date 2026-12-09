@@ -1,6 +1,7 @@
 import { buildSlotKey, parseEntrySlots } from "@/domain/entry-slots";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/server/db";
+import { cleanEnvString } from "@/server/env";
 import { createNotification, parseNotificationPayload } from "@/server/services/notifications";
 
 const DEFAULT_TIME_ZONE = "Europe/Madrid";
@@ -29,7 +30,7 @@ const WEEKDAY_LOCALES = ["es-ES", "gl-ES", "pt-PT", "en-GB"];
 const MONTH_LOCALES = ["es-ES", "gl-ES", "pt-PT", "en-GB"];
 
 export function resolveReminderTimeZone(): string {
-  return process.env.KUE_TIMEZONE?.trim() || DEFAULT_TIME_ZONE;
+  return cleanEnvString(process.env.KUE_TIMEZONE) ?? DEFAULT_TIME_ZONE;
 }
 
 export function normalizeDayLabel(value: string): string {
