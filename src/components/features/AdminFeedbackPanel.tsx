@@ -135,14 +135,19 @@ export function AdminFeedbackPanel({
       const isNowOpen = res.data.status === "OPEN";
       const openDelta = (isNowOpen ? 1 : 0) - (wasOpen ? 1 : 0);
       const nextOpenCount = Math.max(0, data.openCount + openDelta);
+      const filteredOut = statusFilter !== "ALL" && res.data.status !== statusFilter;
 
       setData((prev) => ({
         ...prev,
+        total: filteredOut ? Math.max(0, prev.total - 1) : prev.total,
         openCount: nextOpenCount,
         items: prev.items
           .map((row) => (row.id === item.id ? res.data : row))
           .filter((row) => statusFilter === "ALL" || row.status === statusFilter),
       }));
+      if (filteredOut) {
+        setExpandedId(null);
+      }
       onOpenCountChange(nextOpenCount);
       setNotice(f.savedNotice);
       router.refresh();
