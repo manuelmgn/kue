@@ -69,6 +69,88 @@ export function isIosDevice(): boolean {
   return /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
 }
 
+export function isAndroidDevice(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return /Android/i.test(navigator.userAgent ?? "");
+}
+
+export type PwaPlatform = "ios" | "android" | "desktop";
+
+export function detectPwaPlatform(): PwaPlatform {
+  if (isIosDevice()) {
+    return "ios";
+  }
+  if (isAndroidDevice()) {
+    return "android";
+  }
+  return "desktop";
+}
+
+export type IosBrowser = "safari" | "chrome" | "firefox" | "edge" | "opera" | "other";
+
+/**
+ * All iOS browsers share WebKit, but Apple only allows adding web apps to the
+ * home screen from Safari. The UA token identifies the shell the user is in.
+ */
+export function detectIosBrowser(): IosBrowser {
+  if (typeof navigator === "undefined") {
+    return "safari";
+  }
+  const ua = navigator.userAgent ?? "";
+  if (/CriOS/i.test(ua)) {
+    return "chrome";
+  }
+  if (/FxiOS/i.test(ua)) {
+    return "firefox";
+  }
+  if (/EdgiOS/i.test(ua)) {
+    return "edge";
+  }
+  if (/OPiOS/i.test(ua)) {
+    return "opera";
+  }
+  if (/Safari/i.test(ua)) {
+    return "safari";
+  }
+  return "other";
+}
+
+/**
+ * Copies text with the async Clipboard API and falls back to a hidden textarea
+ * for older or non-secure contexts. Returns whether the copy succeeded.
+ */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to the legacy selection-based fallback.
+    }
+  }
+
+  if (typeof document === "undefined" || !document.body) {
+    return false;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+
 export function isStandalonePwa(): boolean {
   if (typeof window === "undefined") {
     return false;

@@ -134,6 +134,34 @@ test.describe("PWA E2E: service worker, manifest, offline fallback and cache dia
     await context.setOffline(false);
   });
 
+  test("shows the contextual install guide and a local QR code on desktop", async ({ page }) => {
+    // Force the manual path: headless Chromium may expose the install prompt.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype as Navigator & { install?: unknown }, "install", {
+        configurable: true,
+        value: undefined,
+      });
+      window.addEventListener(
+        "beforeinstallprompt",
+        (event) => event.stopImmediatePropagation(),
+        true,
+      );
+    });
+
+    await signInOrRegister(page);
+    await page.goto("/settings");
+    await waitForHydration(page);
+
+    const section = page.locator("#pwa");
+    await expect(section.getByRole("heading", { name: "Aplicación (PWA)" })).toBeVisible();
+    await expect(section.getByText("INSTALACIÓN MANUAL")).toBeVisible();
+    await expect(section.getByRole("combobox", { name: "Ver pasos para" })).toBeVisible();
+
+    await section.getByText("Instalar no móbil").click();
+    await expect(section.getByRole("img", { name: "Código QR coa ligazón a KUE" })).toBeVisible();
+    await expect(section.getByRole("button", { name: "Copiar ligazón" })).toBeVisible();
+  });
+
   test("shows service worker/storage diagnostics and clears offline caches without logging out", async ({
     page,
   }) => {
