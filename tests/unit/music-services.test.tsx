@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MusicServicesProvider } from "@/components/features/MusicServicesContext";
 import { MusicServicesSettings } from "@/components/features/MusicServicesSettings";
-import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import { AlbumMusicLinks, ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
 import {
   DEFAULT_MUSIC_SERVICES,
   getAlbumServicesFromSelection,
@@ -166,6 +166,39 @@ describe("MusicServicesSettings & ExternalMusicLinks adaptive layouts", () => {
       <ExternalMusicLinks
         query="Four Tet"
         services={["appleMusic", "spotify", "qobuz", "youtube", "youtubeLive"]}
+      />,
+    );
+    expect(container.querySelectorAll("a")).toHaveLength(5);
+    expect(container.querySelector(".grid-cols-3")?.querySelectorAll("a")).toHaveLength(3);
+    expect(container.querySelector(".grid-cols-2")?.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("renders balanced AlbumMusicLinks grids for 1, 2, 3, 4, and 5 album services including Amazon Music", () => {
+    const { container, rerender } = render(
+      <AlbumMusicLinks
+        artistName="Tim Hecker"
+        albumTitle="Virgins"
+        services={["youtube", "youtubeLive"]}
+      />,
+    );
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+    expect(container.firstElementChild?.className).toContain("grid-cols-1");
+
+    rerender(
+      <AlbumMusicLinks
+        artistName="Tim Hecker"
+        albumTitle="Virgins"
+        services={["amazonMusic", "spotify"]}
+      />,
+    );
+    expect(container.querySelectorAll("a")).toHaveLength(2);
+    expect(container.firstElementChild?.className).toContain("grid-cols-2");
+
+    rerender(
+      <AlbumMusicLinks
+        artistName="Tim Hecker"
+        albumTitle="Virgins"
+        services={["appleMusic", "spotify", "qobuz", "amazonMusic", "youtube"]}
       />,
     );
     expect(container.querySelectorAll("a")).toHaveLength(5);

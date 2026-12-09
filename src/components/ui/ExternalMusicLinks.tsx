@@ -1,8 +1,13 @@
 "use client";
 
 import { useMusicServices } from "@/components/features/MusicServicesContext";
-import { getArtistExternalLinks } from "@/domain/external-links";
-import { MUSIC_SERVICE_LABELS, type MusicServiceId } from "@/domain/music-services";
+import { getAlbumExternalLinks, getArtistExternalLinks } from "@/domain/external-links";
+import {
+  type AlbumMusicServiceId,
+  getAlbumServicesFromSelection,
+  MUSIC_SERVICE_LABELS,
+  type MusicServiceId,
+} from "@/domain/music-services";
 
 interface ExternalMusicLinksProps {
   /** Artist or joint performance name used to build external search links. */
@@ -177,6 +182,85 @@ export function ExternalMusicLinks({
   return (
     <div className={`grid border-t border-l border-line ${gridClass} ${className}`}>
       {activeServices.map(renderLink)}
+    </div>
+  );
+}
+
+interface AlbumMusicLinksProps {
+  artistName: string;
+  albumTitle: string;
+  albumMbid?: string | null | undefined;
+  services?: ReadonlyArray<MusicServiceId>;
+}
+
+function AlbumServiceShortLabel({ serviceId }: { serviceId: AlbumMusicServiceId }) {
+  switch (serviceId) {
+    case "appleMusic":
+      return <AppleMusicShortLabel />;
+    case "spotify":
+      return <SpotifyShortLabel />;
+    case "qobuz":
+      return <QobuzShortLabel />;
+    case "amazonMusic":
+      return <AmazonMusicShortLabel />;
+    case "youtube":
+      return <YouTubeShortLabel />;
+  }
+}
+
+/**
+ * Adaptive compact link grid for album cards (1 to 5 album-capable services, zero orphan cells).
+ */
+export function AlbumMusicLinks({
+  artistName,
+  albumTitle,
+  albumMbid,
+  services: servicesProp,
+}: AlbumMusicLinksProps) {
+  const { services: contextServices } = useMusicServices();
+  const activeAlbumServices = getAlbumServicesFromSelection(servicesProp ?? contextServices);
+
+  if (activeAlbumServices.length === 0) {
+    return null;
+  }
+
+  const albumLinks = getAlbumExternalLinks(artistName, albumTitle, { albumMbid });
+  const renderAlbumLink = (serviceId: AlbumMusicServiceId) => (
+    <a
+      key={serviceId}
+      href={albumLinks[serviceId]}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={MUSIC_SERVICE_LABELS[serviceId]}
+      className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
+    >
+      <AlbumServiceShortLabel serviceId={serviceId} />
+    </a>
+  );
+
+  if (activeAlbumServices.length === 5) {
+    return (
+      <div className="flex flex-col gap-1 font-mono text-[0.66rem] uppercase">
+        <div className="grid grid-cols-3 gap-1">
+          {activeAlbumServices.slice(0, 3).map(renderAlbumLink)}
+        </div>
+        <div className="grid grid-cols-2 gap-1">
+          {activeAlbumServices.slice(3, 5).map(renderAlbumLink)}
+        </div>
+      </div>
+    );
+  }
+
+  const gridClass =
+    activeAlbumServices.length === 1
+      ? "grid-cols-1"
+      : activeAlbumServices.length === 3
+        ? "grid-cols-3"
+        : "grid-cols-2";
+
+  return (
+    <div className={`grid gap-1 font-mono text-[0.66rem] uppercase ${gridClass}`}>
+      {activeAlbumServices.map(renderAlbumLink)}
     </div>
   );
 }

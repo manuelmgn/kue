@@ -11,19 +11,11 @@ import {
   updateEntryScheduleAction,
 } from "@/actions/entry-actions";
 import { ArtistPhotoAdminControls } from "@/components/features/ArtistPhotoAdminControls";
-import { useMusicServices } from "@/components/features/MusicServicesContext";
 import type { AlbumDTO, EntryDetailDTO, LineupEntryDTO } from "@/components/features/types";
 import { Artwork } from "@/components/ui/Artwork";
 import { CollaborationArtwork } from "@/components/ui/CollaborationArtwork";
 import { Drawer } from "@/components/ui/Drawer";
-import {
-  AmazonMusicShortLabel,
-  AppleMusicShortLabel,
-  ExternalMusicLinks,
-  QobuzShortLabel,
-  SpotifyShortLabel,
-  YouTubeShortLabel,
-} from "@/components/ui/ExternalMusicLinks";
+import { AlbumMusicLinks, ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
 import { TextArea } from "@/components/ui/FormPrimitives";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { RatingControl } from "@/components/ui/RatingControl";
@@ -39,10 +31,8 @@ import {
   parseEntrySlots,
   serializeEntrySlots,
 } from "@/domain/entry-slots";
-import { getAlbumExternalLinks } from "@/domain/external-links";
 import { parseRawLineup } from "@/domain/lineup-parser";
 import { toMediaApiUrl } from "@/domain/media-url";
-import { getAlbumServicesFromSelection, MUSIC_SERVICE_LABELS } from "@/domain/music-services";
 import { isOnline, queueEntryMutation } from "@/domain/offline-queue";
 import { sortAlbumsForShelf } from "@/domain/rating";
 import type { ArtistStatus } from "@/domain/schemas";
@@ -108,8 +98,6 @@ export function ArtistDrawer({
   entryPositionLabel = null,
 }: ArtistDrawerProps) {
   const { dict } = useI18n();
-  const { services: activeMusicServices } = useMusicServices();
-  const activeAlbumServices = getAlbumServicesFromSelection(activeMusicServices);
 
   const statusLabels: Array<{ value: ArtistStatus; label: string }> = [
     { value: "PENDING", label: dict.drawer.statusPending },
@@ -703,9 +691,6 @@ export function ArtistDrawer({
         <div className="flex gap-4 overflow-x-auto pb-2">
           {albums.map((album) => {
             const linkArtistName = album.artistCredit?.trim() || shelfArtistName;
-            const albumLinks = getAlbumExternalLinks(linkArtistName, album.title, {
-              albumMbid: album.mbid,
-            });
             const coverSrc = toMediaApiUrl(album.coverPath);
             return (
               <div key={album.id} className="flex w-[150px] shrink-0 flex-col gap-2">
@@ -742,91 +727,11 @@ export function ArtistDrawer({
                   {[album.releaseYear, album.releaseType].filter(Boolean).join(" · ")}
                 </div>
 
-                {activeAlbumServices.length === 5 ? (
-                  <div className="flex flex-col gap-1 font-mono text-[0.66rem] uppercase">
-                    <div className="grid grid-cols-3 gap-1">
-                      {activeAlbumServices.slice(0, 3).map((serviceId) => (
-                        <a
-                          key={serviceId}
-                          href={albumLinks[serviceId]}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={MUSIC_SERVICE_LABELS[serviceId]}
-                          className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
-                        >
-                          {serviceId === "appleMusic" ? (
-                            <AppleMusicShortLabel />
-                          ) : serviceId === "spotify" ? (
-                            <SpotifyShortLabel />
-                          ) : serviceId === "qobuz" ? (
-                            <QobuzShortLabel />
-                          ) : serviceId === "amazonMusic" ? (
-                            <AmazonMusicShortLabel />
-                          ) : (
-                            <YouTubeShortLabel />
-                          )}
-                        </a>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {activeAlbumServices.slice(3, 5).map((serviceId) => (
-                        <a
-                          key={serviceId}
-                          href={albumLinks[serviceId]}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={MUSIC_SERVICE_LABELS[serviceId]}
-                          className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
-                        >
-                          {serviceId === "appleMusic" ? (
-                            <AppleMusicShortLabel />
-                          ) : serviceId === "spotify" ? (
-                            <SpotifyShortLabel />
-                          ) : serviceId === "qobuz" ? (
-                            <QobuzShortLabel />
-                          ) : serviceId === "amazonMusic" ? (
-                            <AmazonMusicShortLabel />
-                          ) : (
-                            <YouTubeShortLabel />
-                          )}
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                ) : activeAlbumServices.length > 0 ? (
-                  <div
-                    className={`grid gap-1 font-mono text-[0.66rem] uppercase ${
-                      activeAlbumServices.length === 1
-                        ? "grid-cols-1"
-                        : activeAlbumServices.length === 3
-                          ? "grid-cols-3"
-                          : "grid-cols-2"
-                    }`}
-                  >
-                    {activeAlbumServices.map((serviceId) => (
-                      <a
-                        key={serviceId}
-                        href={albumLinks[serviceId]}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={MUSIC_SERVICE_LABELS[serviceId]}
-                        className="inline-flex items-center justify-center border border-line px-1.5 py-0.5 text-ink-muted hover:border-ink hover:text-ink"
-                      >
-                        {serviceId === "appleMusic" ? (
-                          <AppleMusicShortLabel />
-                        ) : serviceId === "spotify" ? (
-                          <SpotifyShortLabel />
-                        ) : serviceId === "qobuz" ? (
-                          <QobuzShortLabel />
-                        ) : serviceId === "amazonMusic" ? (
-                          <AmazonMusicShortLabel />
-                        ) : (
-                          <YouTubeShortLabel />
-                        )}
-                      </a>
-                    ))}
-                  </div>
-                ) : null}
+                <AlbumMusicLinks
+                  artistName={linkArtistName}
+                  albumTitle={album.title}
+                  albumMbid={album.mbid}
+                />
               </div>
             );
           })}
