@@ -568,23 +568,32 @@ export async function applyPendingLineupDiff(
     return { createdEntriesCount: 0, updatedEntriesCount: 0, newArtistsCount: 0 };
   }
 
+  const selectedAddedIndexes = input.addedIndexes ? new Set(input.addedIndexes) : null;
+  const selectedUpdatedIds = input.updatedEntryIds ? new Set(input.updatedEntryIds) : null;
+  const selectedAdded = selectedAddedIndexes
+    ? pending.added.filter((_, index) => selectedAddedIndexes.has(index))
+    : pending.added;
+  const selectedUpdated = selectedUpdatedIds
+    ? pending.updated.filter((item) => selectedUpdatedIds.has(item.entryId))
+    : pending.updated;
+  const remainingDiff: PendingLineupDiff = {
+    ...pending,
+    added: selectedAddedIndexes
+      ? pending.added.filter((_, index) => !selectedAddedIndexes.has(index))
+      : [],
+    updated: selectedUpdatedIds
+      ? pending.updated.filter((item) => !selectedUpdatedIds.has(item.entryId))
+      : [],
+  };
+  const remainingRaw = hasPendingDiffChanges(remainingDiff) ? JSON.stringify(remainingDiff) : null;
+
   const claimed = await db.festivalEdition.updateMany({
     where: { id: edition.id, pendingLineupDiff: edition.pendingLineupDiff },
-    data: { pendingLineupDiff: null },
+    data: { pendingLineupDiff: remainingRaw },
   });
   if (claimed.count !== 1) {
     return { createdEntriesCount: 0, updatedEntriesCount: 0, newArtistsCount: 0 };
   }
-
-  const selectedAdded =
-    input.addedIndexes !== undefined
-      ? pending.added.filter((_, index) => input.addedIndexes?.includes(index))
-      : pending.added;
-
-  const selectedUpdated =
-    input.updatedEntryIds !== undefined
-      ? pending.updated.filter((item) => input.updatedEntryIds?.includes(item.entryId))
-      : pending.updated;
 
   try {
     return await applyDiffChanges(
@@ -601,7 +610,7 @@ export async function applyPendingLineupDiff(
     // Restore the pending diff if applying changes failed and nothing else replaced it
     await db.festivalEdition
       .updateMany({
-        where: { id: edition.id, pendingLineupDiff: null },
+        where: { id: edition.id, pendingLineupDiff: remainingRaw },
         data: { pendingLineupDiff: edition.pendingLineupDiff },
       })
       .catch(() => undefined);

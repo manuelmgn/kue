@@ -427,49 +427,59 @@ export async function updateEntrySchedule(
     sharedData.slots = nextSerialized.slotsJson;
   }
 
-  const updatedEntry =
-    Object.keys(sharedData).length > 0
-      ? await db.festivalEntry.update({
+  const hasSharedUpdate = Object.keys(sharedData).length > 0;
+  const hasPersonalUpdate = input.liveRating !== undefined || input.liveNotes !== undefined;
+
+  if (hasPersonalUpdate) {
+    await assertUserFollowsEdition(userId, existing.editionId, db);
+  }
+
+  const { updatedEntry, personalState } = await db.$transaction(async (tx) => {
+    const nextEntry = hasSharedUpdate
+      ? await tx.festivalEntry.update({
           where: { id: input.entryId },
           data: sharedData,
         })
       : existing;
 
-  const hasPersonalUpdate = input.liveRating !== undefined || input.liveNotes !== undefined;
-  let personalState: { liveRating: number | null; liveNotes: string };
+    if (hasPersonalUpdate) {
+      const upserted = await tx.userEntryState.upsert({
+        where: { userId_entryId: { userId, entryId: input.entryId } },
+        create: {
+          userId,
+          entryId: input.entryId,
+          liveRating: input.liveRating ?? null,
+          liveNotes: input.liveNotes ?? "",
+          liveRatedAt:
+            input.liveRating !== undefined && input.liveRating !== null ? new Date() : null,
+        },
+        update: {
+          ...(input.liveRating !== undefined ? { liveRating: input.liveRating } : {}),
+          ...(input.liveNotes !== undefined ? { liveNotes: input.liveNotes } : {}),
+          ...(input.liveRating !== undefined
+            ? { liveRatedAt: input.liveRating !== null ? new Date() : null }
+            : {}),
+        },
+      });
+      return {
+        updatedEntry: nextEntry,
+        personalState: { liveRating: upserted.liveRating, liveNotes: upserted.liveNotes },
+      };
+    }
 
-  if (hasPersonalUpdate) {
-    await assertUserFollowsEdition(userId, existing.editionId, db);
-    const upserted = await db.userEntryState.upsert({
-      where: { userId_entryId: { userId, entryId: input.entryId } },
-      create: {
-        userId,
-        entryId: input.entryId,
-        liveRating: input.liveRating ?? null,
-        liveNotes: input.liveNotes ?? "",
-        liveRatedAt:
-          input.liveRating !== undefined && input.liveRating !== null ? new Date() : null,
-      },
-      update: {
-        ...(input.liveRating !== undefined ? { liveRating: input.liveRating } : {}),
-        ...(input.liveNotes !== undefined ? { liveNotes: input.liveNotes } : {}),
-        ...(input.liveRating !== undefined
-          ? { liveRatedAt: input.liveRating !== null ? new Date() : null }
-          : {}),
-      },
-    });
-    personalState = { liveRating: upserted.liveRating, liveNotes: upserted.liveNotes };
-  } else {
-    const current = await db.userEntryState.findUnique({
+    const current = await tx.userEntryState.findUnique({
       where: { userId_entryId: { userId, entryId: input.entryId } },
     });
-    personalState = {
-      liveRating: current?.liveRating ?? null,
-      liveNotes: current?.liveNotes ?? "",
+    return {
+      updatedEntry: nextEntry,
+      personalState: {
+        liveRating: current?.liveRating ?? null,
+        liveNotes: current?.liveNotes ?? "",
+      },
     };
-  }
+  });
 
-  if (Object.keys(sharedData).length > 0) {
+  if (hasSharedUpdate) {
     await invalidateCatalogCache();
   } else if (hasPersonalUpdate) {
     await invalidateUserLineupCache(userId);

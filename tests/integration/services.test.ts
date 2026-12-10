@@ -794,6 +794,18 @@ describe("integration: services against real database", () => {
         allowSharedSchedule: false,
       }),
     ).rejects.toThrow();
+    await expect(
+      updateEntrySchedule(outsider.id, { entryId, setTime: "20:00", liveRating: 5 }, db, {
+        allowSharedSchedule: true,
+      }),
+    ).rejects.toThrow();
+    expect((await db.festivalEntry.findUnique({ where: { id: entryId } }))?.setTime).toBeNull();
+
+    const sharedOnly = await updateEntrySchedule(outsider.id, { entryId, setTime: "20:00" }, db, {
+      allowSharedSchedule: true,
+    });
+    expect(sharedOnly.setTime).toBe("20:00");
+    expect(sharedOnly.liveRating).toBeNull();
 
     // Global artist rating still works without following the festival.
     const artistRated = await updateArtistRating(outsider.id, { artistId, rating: 5 }, db);

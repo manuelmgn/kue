@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DomainError } from "@/domain/errors";
 import { authorizeAdmin, parseJsonObjectBody } from "@/server/api-helpers";
 import { getCurrentUser } from "@/server/auth/dal";
 import { getDb } from "@/server/db";
@@ -88,15 +89,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    let mode: "failed" | "missing-photos" = "failed";
-    try {
-      const body = await parseJsonObjectBody(request, { allowEmpty: true, maxBytes: 16 * 1024 });
-      if (body.mode === "missing-photos") {
-        mode = "missing-photos";
-      }
-    } catch {
-      // Empty or non-JSON body defaults to retrying failed artists
-    }
+    const body = await parseJsonObjectBody(request, { allowEmpty: true, maxBytes: 16 * 1024 });
+    const mode = body.mode === "missing-photos" ? "missing-photos" : "failed";
 
     const db = getDb();
     const queue = getSyncQueue();
@@ -115,6 +109,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error: unknown) {
+    if (error instanceof DomainError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 400, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     console.error("[KUE] Sync retry POST error:", error);
     return NextResponse.json(
       { error: "Internal Server Error" },

@@ -102,7 +102,9 @@ describe("unit: security hardening", () => {
       liveRating: 4,
       liveNotes: "Great live set",
     });
-    const mockDb = {
+    let mockDb: PrismaClient;
+    mockDb = {
+      $transaction: vi.fn(async (callback: (tx: PrismaClient) => unknown) => callback(mockDb)),
       festivalEntry: {
         findUnique: vi.fn().mockResolvedValue({
           id: "entry_1",

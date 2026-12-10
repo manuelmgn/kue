@@ -131,4 +131,40 @@ describe("shared UI primitives", () => {
     expect(onSave).toHaveBeenCalledWith("Updated note");
     vi.useRealTimers();
   });
+
+  it("ignores an older save response that arrives after the latest draft was saved", async () => {
+    let resolveFirst!: (value: "saved") => void;
+    let resolveSecond!: (value: "saved") => void;
+    const onSave = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<"saved">((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<"saved">((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+    render(<DebouncedSaveHarness resetKey="entry-1" initialValue="" onSave={onSave} />);
+
+    const input = screen.getByLabelText("Draft");
+    fireEvent.change(input, { target: { value: "First draft" } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: "Latest draft" } });
+    fireEvent.blur(input);
+    expect(onSave).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveSecond("saved");
+    });
+    await act(async () => {
+      resolveFirst("saved");
+    });
+    fireEvent.blur(input);
+    expect(onSave).toHaveBeenCalledTimes(2);
+  });
 });

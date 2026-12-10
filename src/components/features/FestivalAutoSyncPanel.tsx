@@ -187,7 +187,20 @@ export function FestivalAutoSyncPanel({
         setErrorMessage(res.error);
         return;
       }
-      setPendingDiff(null);
+      const remainingDiff = {
+        ...pendingDiff,
+        added: pendingDiff.added.filter((_, index) => !selectedAdded.has(index)),
+        updated: pendingDiff.updated.filter((item) => !selectedUpdated.has(item.entryId)),
+      };
+      setPendingDiff(
+        remainingDiff.added.length > 0 ||
+          remainingDiff.updated.length > 0 ||
+          remainingDiff.missing.length > 0
+          ? remainingDiff
+          : null,
+      );
+      setSelectedAdded(new Set());
+      setSelectedUpdated(new Set());
       setStatusMessage(
         t.appliedSummary(
           res.data.createdEntriesCount,

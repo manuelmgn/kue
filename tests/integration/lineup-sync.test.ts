@@ -13,6 +13,7 @@ import {
   applyPendingLineupDiff,
   checkFestivalLineupSync,
   dismissPendingLineupDiff,
+  parsePendingLineupDiff,
   runOneTimeEmptyLineupRecheck,
   runScheduledLineupSyncs,
   updateFestivalSyncConfig,
@@ -135,13 +136,30 @@ describe("integration: festival lineup auto-sync", () => {
     expect(secondCheck.status).toBe("unchanged");
     expect(secondCheck.pendingDiff?.added).toHaveLength(1);
 
+    const updatedOnly = await applyPendingLineupDiff(
+      { festivalId: festival.id, addedIndexes: [] },
+      { db, enqueueSync: false },
+    );
+    expect(updatedOnly).toEqual({
+      createdEntriesCount: 0,
+      updatedEntriesCount: 1,
+      newArtistsCount: 0,
+    });
+    const editionAfterPartialApply = await db.festivalEdition.findUnique({
+      where: { id: festival.id },
+      select: { pendingLineupDiff: true },
+    });
+    const remainingDiff = parsePendingLineupDiff(editionAfterPartialApply?.pendingLineupDiff);
+    expect(remainingDiff?.added.map((item) => item.billingName)).toEqual(["Autechre"]);
+    expect(remainingDiff?.updated).toEqual([]);
+
     const applied = await applyPendingLineupDiff(
       { festivalId: festival.id },
       { db, enqueueSync: false },
     );
     expect(applied).toEqual({
       createdEntriesCount: 1,
-      updatedEntriesCount: 1,
+      updatedEntriesCount: 0,
       newArtistsCount: 1,
     });
 

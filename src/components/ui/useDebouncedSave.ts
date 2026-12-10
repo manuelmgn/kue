@@ -19,7 +19,7 @@ interface UseDebouncedSaveOptions {
 
 /**
  * Manages a controlled text draft with debounced autosave, manual flush (e.g. on blur),
- * and stale-response protection across record switches.
+ * and stale-response protection across record switches and overlapping saves.
  */
 export function useDebouncedSave({
   resetKey,
@@ -35,6 +35,7 @@ export function useDebouncedSave({
   const activeKeyRef = useRef(resetKey);
   const prevResetKeyRef = useRef(resetKey);
   const onSaveRef = useRef(onSave);
+  const saveSeqRef = useRef(0);
 
   useEffect(() => {
     activeKeyRef.current = resetKey;
@@ -56,6 +57,7 @@ export function useDebouncedSave({
   useEffect(() => {
     if (prevResetKeyRef.current !== resetKey) {
       prevResetKeyRef.current = resetKey;
+      saveSeqRef.current += 1;
       clearPendingTimer();
       setDraft(initialValue);
       lastSavedRef.current = initialValue;
@@ -80,10 +82,11 @@ export function useDebouncedSave({
         return;
       }
 
+      const saveSeq = ++saveSeqRef.current;
       setSaveState("saving");
       try {
         const outcome = await onSaveRef.current(nextValue);
-        if (activeKeyRef.current !== targetKey) {
+        if (activeKeyRef.current !== targetKey || saveSeqRef.current !== saveSeq) {
           return;
         }
         if (outcome === "error") {
@@ -93,7 +96,7 @@ export function useDebouncedSave({
         lastSavedRef.current = nextValue;
         setSaveState(outcome);
       } catch {
-        if (activeKeyRef.current === targetKey) {
+        if (activeKeyRef.current === targetKey && saveSeqRef.current === saveSeq) {
           setSaveState("error");
         }
       }
