@@ -12,6 +12,7 @@ interface ShareButtonProps {
   label?: string;
   size?: HairlineButtonProps["size"];
   variant?: HairlineButtonProps["variant"];
+  menuItem?: boolean;
   className?: string;
 }
 
@@ -24,6 +25,7 @@ export function ShareButton({
   label,
   size = "sm",
   variant = "default",
+  menuItem = false,
   className = "",
 }: ShareButtonProps) {
   const { dict } = useI18n();
@@ -62,6 +64,32 @@ export function ShareButton({
       }
     }, 2200);
   };
+
+  if (menuItem) {
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => void handleShare()}
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 border-b border-line px-3.5 py-2.5 text-left font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors hover:bg-surface-elevated ${className}`}
+      >
+        <span>{label ?? dict.share.action}</span>
+        <span
+          role="status"
+          aria-live="polite"
+          className={
+            status === "idle"
+              ? "sr-only"
+              : `text-[0.64rem] tracking-[0.05em] ${
+                  status === "error" ? "text-ink" : "text-ink-muted"
+                }`
+          }
+        >
+          {status === "copied" ? dict.share.copied : status === "error" ? dict.share.error : ""}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <span className={`inline-flex items-center ${status !== "idle" ? "gap-2" : ""} ${className}`}>

@@ -196,15 +196,18 @@ describe("Unified entry drawer behavior", () => {
 
     expect(screen.queryByTestId("mock-artist-drawer")).not.toBeInTheDocument();
     expect(screen.queryByText("Inicio del festival")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Ver cartel/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Compartir/i })).not.toBeInTheDocument();
 
     // Social links are collapsed inside "Redes" dropdown
     expect(screen.queryByRole("menuitem", { name: /Instagram/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Redes/i }));
     expect(screen.getByRole("menuitem", { name: /Instagram/i })).toBeInTheDocument();
 
-    // Options menu (⋮) contains Remove from my festivals + Offline preparation
+    // Options menu (⋮) contains Share + Remove from my festivals + Offline preparation
     fireEvent.click(screen.getByRole("button", { name: "Más opciones" }));
     expect(screen.queryByRole("menuitem", { name: /Instagram/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Compartir/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Quitar de mis festivales/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Preparar sin conexión/i })).toBeInTheDocument();
 

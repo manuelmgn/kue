@@ -21,7 +21,6 @@ import { ShareButton } from "@/components/ui/ShareButton";
 import { formatDateRange } from "@/domain/date-format";
 import {
   deriveFestivalExternalLinks,
-  festivalAgendaPath,
   festivalCartelPath,
   festivalHomePath,
 } from "@/domain/festival-routes";
@@ -182,11 +181,6 @@ export function FestivalHomeView({
                 {dict.catalog.addEditionAction}
               </HairlineButton>
             ) : null}
-            <ShareButton
-              url={festivalHomePath(festival)}
-              title={`${festival.name} ${festival.year} · KUE`}
-              text={dict.share.festivalText(festival.name, festival.year)}
-            />
           </div>
         </div>
 
@@ -220,24 +214,15 @@ export function FestivalHomeView({
           ref={actionsBarRef}
           className="relative mt-6 flex flex-wrap items-center gap-2 sm:gap-2.5"
         >
-          <IntentLink
-            href={
-              !isUpcoming && inMine
-                ? festivalCartelPath(routeTarget, { view: "index" })
-                : festivalCartelPath(routeTarget)
-            }
-            showPendingBar
-            className="relative inline-flex border border-acid bg-acid px-3 py-2 font-mono text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-acid-ink transition-opacity hover:opacity-90 sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em]"
-          >
-            {!isUpcoming && inMine ? dict.festivalHome.rateLiveShows : dict.home.viewLineup}
-          </IntentLink>
-          <IntentLink
-            href={festivalAgendaPath(routeTarget)}
-            showPendingBar
-            className="relative inline-flex border border-line px-3 py-2 font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em]"
-          >
-            {dict.home.viewSchedule}
-          </IntentLink>
+          {!isUpcoming && inMine ? (
+            <IntentLink
+              href={festivalCartelPath(routeTarget, { view: "index" })}
+              showPendingBar
+              className="relative inline-flex border border-acid bg-acid px-3 py-2 font-mono text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-acid-ink transition-opacity hover:opacity-90 sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em]"
+            >
+              {dict.festivalHome.rateLiveShows}
+            </IntentLink>
+          ) : null}
 
           {/* Unified Social Links Dropdown ("Redes") */}
           <div className="sm:relative">
@@ -260,7 +245,7 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.socialMenu}
-                className="absolute right-0 top-full z-40 mt-1 min-w-[11.5rem] max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
+                className="absolute left-0 top-full z-40 mt-1 min-w-[11.5rem] max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm"
               >
                 {socialLinkItems.map((link) => (
                   <a
@@ -279,7 +264,7 @@ export function FestivalHomeView({
             ) : null}
           </div>
 
-          {/* Options Dropdown (⋮): Remove from my festivals + Offline preparation */}
+          {/* Options Dropdown (⋮): Share + Remove from my festivals + Offline preparation */}
           <div className="sm:relative">
             <button
               type="button"
@@ -309,8 +294,14 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.moreOptions}
-                className="absolute right-0 top-full z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
+                className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm"
               >
+                <ShareButton
+                  url={festivalHomePath(festival)}
+                  title={`${festival.name} ${festival.year} · KUE`}
+                  text={dict.share.festivalText(festival.name, festival.year)}
+                  menuItem
+                />
                 {inMine ? (
                   <button
                     type="button"
