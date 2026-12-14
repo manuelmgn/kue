@@ -209,7 +209,7 @@ describe("Unified entry drawer behavior", () => {
     expect(screen.queryByRole("menuitem", { name: /Instagram/i })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Compartir/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Quitar de mis festivales/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Preparar sin conexión/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Preparar sin conexión/i })).toBeInTheDocument();
 
     const linksWithSearch = document.querySelectorAll('a[href*="/cartel?q="]');
     expect(linksWithSearch.length).toBe(0);

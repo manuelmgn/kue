@@ -307,7 +307,7 @@ async function collectPostsForAuthors(
                     slug: true,
                     year: true,
                     location: true,
-                    festival: { select: { slug: true, name: true, logoPath: true } },
+                    festival: { select: { slug: true, name: true } },
                   },
                 },
               },
@@ -327,7 +327,7 @@ async function collectPostsForAuthors(
                 slug: true,
                 year: true,
                 location: true,
-                festival: { select: { slug: true, name: true, logoPath: true } },
+                festival: { select: { slug: true, name: true } },
               },
             },
           },
@@ -401,7 +401,6 @@ async function collectPostsForAuthors(
           name: ed.festival.name,
           year: ed.year,
           location: ed.location,
-          logoPath: ed.festival.logoPath,
         }
       : null;
     const entryDTO = {
@@ -464,7 +463,6 @@ async function collectPostsForAuthors(
         name: ed.festival.name,
         year: ed.year,
         location: ed.location,
-        logoPath: ed.festival.logoPath,
       },
       entry: null,
       rating: null,

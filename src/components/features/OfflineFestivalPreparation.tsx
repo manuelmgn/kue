@@ -210,6 +210,7 @@ export function OfflineFestivalPreparation({
       <div className={`flex flex-col gap-1.5 px-3.5 py-2.5 ${className}`}>
         <button
           type="button"
+          role="menuitem"
           disabled={busy}
           onClick={() => void handlePrepare()}
           className="w-full cursor-pointer border border-line bg-bg px-3 py-2 text-left font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated disabled:cursor-wait disabled:opacity-70"

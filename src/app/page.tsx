@@ -3,10 +3,8 @@ import { type HomeUpcomingCard, HomeView } from "@/components/features/HomeView"
 import type { HomeEntryItemDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { computeDaysUntil, isEditionPast, isPastDate } from "@/domain/festival-dates";
-import { getPlacesApiLanguage } from "@/i18n/config";
 import { getServerDictionary } from "@/i18n/server";
 import { requirePageUser } from "@/server/auth/dal";
-import { getLocalizedPlaceName } from "@/server/clients/places";
 import { getCachedUserEditionsWithCounts } from "@/server/services/cached-queries";
 import { listHomeEntriesForEditions } from "@/server/services/festivals";
 import { listFriendsActivityFeed } from "@/server/services/profile";
@@ -14,7 +12,7 @@ import { listFriendsActivityFeed } from "@/server/services/profile";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [user, { locale, dict }] = await Promise.all([requirePageUser("/"), getServerDictionary()]);
+  const [user, { dict }] = await Promise.all([requirePageUser("/"), getServerDictionary()]);
   const todayIso = new Date().toISOString().slice(0, 10);
   const rawEditionsPromise = getCachedUserEditionsWithCounts(user.id);
   const friendsPostsPromise = listFriendsActivityFeed(user.id, { limit: 8 });
@@ -32,8 +30,6 @@ export default async function HomePage() {
     homeEntriesPromise,
     friendsPostsPromise,
   ]);
-
-  const placesLang = getPlacesApiLanguage(locale);
 
   const upcomingRaw = rawEditions
     .filter(
@@ -54,31 +50,24 @@ export default async function HomePage() {
 
   const featuredSource = upcomingRaw.length > 0 ? upcomingRaw : rawEditions.slice(0, 1);
 
-  const upcomingCards: HomeUpcomingCard[] = await Promise.all(
-    featuredSource.map(async (ed) => {
-      const startDate = ed.startDate ? ed.startDate.toISOString().slice(0, 10) : null;
-      const endDate = ed.endDate ? ed.endDate.toISOString().slice(0, 10) : null;
-      const localizedLocation = await getLocalizedPlaceName(
-        ed.locationPlaceId,
-        placesLang,
-        ed.location,
-      );
-      return {
-        id: ed.id,
-        festivalId: ed.festival.id,
-        brandSlug: ed.festival.slug,
-        slug: ed.slug,
-        name: ed.festival.name,
-        year: ed.year,
-        location: localizedLocation,
-        startDate,
-        endDate,
-        entriesCount: ed._count.entries,
-        logoPath: ed.festival.logoPath,
-        daysUntil: computeDaysUntil(startDate, todayIso),
-      };
-    }),
-  );
+  const upcomingCards: HomeUpcomingCard[] = featuredSource.map((ed) => {
+    const startDate = ed.startDate ? ed.startDate.toISOString().slice(0, 10) : null;
+    const endDate = ed.endDate ? ed.endDate.toISOString().slice(0, 10) : null;
+    return {
+      id: ed.id,
+      festivalId: ed.festival.id,
+      brandSlug: ed.festival.slug,
+      slug: ed.slug,
+      name: ed.festival.name,
+      year: ed.year,
+      location: ed.location,
+      startDate,
+      endDate,
+      entriesCount: ed._count.entries,
+      logoPath: ed.festival.logoPath,
+      daysUntil: computeDaysUntil(startDate, todayIso),
+    };
+  });
 
   const upNextEntries: HomeEntryItemDTO[] = homeEntries.queue;
   const recentlyRatedEntries: HomeEntryItemDTO[] = homeEntries.recentlyRated;
