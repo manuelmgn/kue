@@ -215,7 +215,10 @@ export function FestivalHomeView({
           </span>
         </div>
 
-        <div ref={actionsBarRef} className="mt-6 flex flex-wrap items-center gap-2.5">
+        <div
+          ref={actionsBarRef}
+          className="relative mt-6 flex flex-wrap items-center gap-2 sm:gap-2.5"
+        >
           <IntentLink
             href={
               !isUpcoming && inMine
@@ -223,26 +226,26 @@ export function FestivalHomeView({
                 : festivalCartelPath(routeTarget)
             }
             showPendingBar
-            className="relative inline-flex border border-acid bg-acid px-4 py-2.5 font-mono text-[0.76rem] font-semibold uppercase tracking-[0.08em] text-acid-ink transition-opacity hover:opacity-90"
+            className="relative inline-flex border border-acid bg-acid px-3 py-2 font-mono text-[0.74rem] font-semibold uppercase tracking-[0.06em] text-acid-ink transition-opacity hover:opacity-90 sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em]"
           >
             {!isUpcoming && inMine ? dict.festivalHome.rateLiveShows : dict.home.viewLineup}
           </IntentLink>
           <IntentLink
             href={festivalAgendaPath(routeTarget)}
             showPendingBar
-            className="relative inline-flex border border-line px-4 py-2.5 font-mono text-[0.76rem] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated"
+            className="relative inline-flex border border-line px-3 py-2 font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em]"
           >
             {dict.home.viewSchedule}
           </IntentLink>
 
           {/* Unified Social Links Dropdown ("Redes") */}
-          <div className="relative">
+          <div className="sm:relative">
             <button
               type="button"
               aria-haspopup="menu"
               aria-expanded={openMenu === "social"}
               onClick={() => setOpenMenu((prev) => (prev === "social" ? null : "social"))}
-              className={`inline-flex cursor-pointer items-center gap-1.5 border px-4 py-2.5 font-mono text-[0.76rem] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 border px-3 py-2 font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated sm:px-4 sm:py-2.5 sm:text-[0.76rem] sm:tracking-[0.08em] ${
                 openMenu === "social" ? "border-ink bg-surface-elevated" : "border-line"
               }`}
             >
@@ -256,7 +259,7 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.socialMenu}
-                className="absolute left-0 top-full z-30 mt-1 min-w-[11.5rem] border border-line-strong bg-surface shadow-sm"
+                className="absolute right-0 top-full z-30 mt-1 min-w-[11.5rem] max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
               >
                 {socialLinkItems.map((link) => (
                   <a
@@ -276,14 +279,14 @@ export function FestivalHomeView({
           </div>
 
           {/* Options Dropdown (⋮): Remove from my festivals + Offline preparation */}
-          <div className="relative">
+          <div className="sm:relative">
             <button
               type="button"
               aria-label={dict.festivalHome.moreOptions}
               aria-haspopup="menu"
               aria-expanded={openMenu === "options"}
               onClick={() => setOpenMenu((prev) => (prev === "options" ? null : "options"))}
-              className={`inline-flex cursor-pointer items-center justify-center border px-3 py-2.5 text-ink transition-colors hover:border-ink hover:bg-surface-elevated ${
+              className={`inline-flex cursor-pointer items-center justify-center border px-2.5 py-2 text-ink transition-colors hover:border-ink hover:bg-surface-elevated sm:px-3 sm:py-2.5 ${
                 openMenu === "options" ? "border-ink bg-surface-elevated" : "border-line"
               }`}
             >
@@ -293,7 +296,7 @@ export function FestivalHomeView({
                 width="16"
                 height="16"
                 fill="currentColor"
-                className="h-[1.14rem] w-4"
+                className="h-[1.1rem] w-4 sm:h-[1.14rem]"
               >
                 <circle cx="8" cy="3" r="1.5" />
                 <circle cx="8" cy="8" r="1.5" />
@@ -305,7 +308,7 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.moreOptions}
-                className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm"
+                className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
               >
                 {inMine ? (
                   <button
