@@ -216,6 +216,7 @@ describe("Unified entry drawer behavior", () => {
     render(
       <I18nProvider initialLocale="es-ES">
         <HomeView
+          currentUsername="alice"
           upcomingFestivals={[{ ...festival, daysUntil: 12 }]}
           upNextEntries={[upNextEntry]}
           upNextTotal={1}
@@ -224,6 +225,18 @@ describe("Unified entry drawer behavior", () => {
         />
       </I18nProvider>,
     );
+
+    expect(screen.getByRole("link", { name: /Próximos festivales/i })).toHaveAttribute(
+      "href",
+      "/festivals",
+    );
+    expect(screen.getByRole("link", { name: /Feed social/i })).toHaveAttribute("href", "/social");
+    expect(screen.getByRole("link", { name: /Últimos valorados/i })).toHaveAttribute(
+      "href",
+      "/u/alice#posts",
+    );
+    expect(screen.queryByText(/Más cercano/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Entrar/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Bad Gyal/i }));
     await waitFor(() => {

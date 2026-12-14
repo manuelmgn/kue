@@ -168,7 +168,7 @@ export const ptPT: Dictionary = {
     upNextEmpty: "Não tens artistas pendentes nem em escuta neste momento.",
     recentlyRatedTitle: "Últimos avaliados",
     recentlyRatedEmpty: "Ainda não avaliaste nenhum artista.",
-    friendsActivityTitle: "Amigos · Últimas avaliações",
+    friendsActivityTitle: "Feed social",
     viewAllActivity: "Ir para Social →",
     unreadNotificationsBanner: (count: number) =>
       count === 1 ? "Tens 1 notificação por ler" : `Tens ${count} notificações por ler`,
@@ -597,7 +597,7 @@ export const ptPT: Dictionary = {
       count === 1 ? "1 FESTIVAL EM COMUM" : `${count} EM COMUM`,
     postRatedArtist: "avaliou",
     postNotedArtist: "avaliou",
-    postArtistReview: "avaliação geral",
+    postArtistReview: "avaliou",
     postLiveReview: "ao vivo",
     postEntryPreReview: "vontade de a ver",
     postAddedFestival: "adicionou festival",

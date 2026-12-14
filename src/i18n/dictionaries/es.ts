@@ -168,7 +168,7 @@ export const es: Dictionary = {
     upNextEmpty: "No tienes artistas pendientes ni en escucha ahora mismo.",
     recentlyRatedTitle: "Últimos valorados",
     recentlyRatedEmpty: "Todavía no has valorado ningún artista.",
-    friendsActivityTitle: "Amigos · Últimas valoraciones",
+    friendsActivityTitle: "Feed social",
     viewAllActivity: "Ir a Social →",
     unreadNotificationsBanner: (count: number) =>
       count === 1 ? "Tienes 1 notificación sin leer" : `Tienes ${count} notificaciones sin leer`,
@@ -597,7 +597,7 @@ export const es: Dictionary = {
       count === 1 ? "1 FESTIVAL EN COMÚN" : `${count} EN COMÚN`,
     postRatedArtist: "valoró",
     postNotedArtist: "valoró",
-    postArtistReview: "valoración general",
+    postArtistReview: "valoró",
     postLiveReview: "en directo",
     postEntryPreReview: "ganas de verla",
     postAddedFestival: "añadió festival",

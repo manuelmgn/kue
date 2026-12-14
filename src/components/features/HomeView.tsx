@@ -32,6 +32,7 @@ export interface HomeUpcomingCard extends FestivalArchiveItemDTO {
 
 interface HomeViewProps {
   isAdmin?: boolean;
+  currentUsername?: string;
   upcomingFestivals: HomeUpcomingCard[];
   upNextEntries: HomeEntryItemDTO[];
   upNextTotal: number;
@@ -41,6 +42,7 @@ interface HomeViewProps {
 
 export function HomeView({
   isAdmin = false,
+  currentUsername,
   upcomingFestivals,
   upNextEntries,
   upNextTotal,
@@ -91,11 +93,14 @@ export function HomeView({
           className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6"
         >
           <h2 id="home-upcoming-heading" className="font-semibold text-ink">
-            {dict.nav.upcomingFestivals}
+            <IntentLink
+              href="/festivals"
+              className="inline-flex items-center gap-1.5 transition-colors hover:underline"
+            >
+              <span>{dict.nav.upcomingFestivals}</span>
+              <span aria-hidden="true">→</span>
+            </IntentLink>
           </h2>
-          <IntentLink href="/festivals" className="text-ink-muted transition-colors hover:text-ink">
-            {dict.home.viewAllFestivals}
-          </IntentLink>
         </div>
 
         <div className={`grid ${gridColsClass}`}>
@@ -108,14 +113,14 @@ export function HomeView({
                 key={fest.id}
                 href={href}
                 showPendingBar
-                className={`relative group flex flex-col justify-between gap-4 border-b border-line p-4 transition-colors hover:bg-surface sm:border-r sm:p-5 tablet-h:border-b-0 ${
+                className={`relative group flex flex-col justify-between border-b border-line p-4 transition-colors hover:bg-surface sm:border-r sm:p-5 tablet-h:border-b-0 ${
                   isClosest ? "border-l-4 border-l-acid bg-surface" : ""
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
-                      {isClosest ? dict.home.closestLabel : dict.home.upcomingLabel}
+                      {formattedDates}
                     </span>
                     {fest.daysUntil !== null && fest.daysUntil >= 0 ? (
                       <span
@@ -144,32 +149,6 @@ export function HomeView({
                       {fest.name} {fest.year}
                     </div>
                   </div>
-
-                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                    {fest.location ? (
-                      <span className="font-serif text-[1.08rem] italic text-ink-muted">
-                        {fest.location}
-                      </span>
-                    ) : null}
-                    <span className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
-                      {formattedDates}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-line pt-2.5 font-mono text-[0.68rem] uppercase tracking-[0.06em]">
-                  <span className="text-ink-muted">
-                    {dict.workspace.artistsBadge(fest.entriesCount)}
-                  </span>
-                  <span
-                    className={
-                      isClosest
-                        ? "font-semibold text-ink group-hover:underline"
-                        : "text-ink-muted group-hover:text-ink"
-                    }
-                  >
-                    {dict.home.enterFestival}
-                  </span>
                 </div>
               </IntentLink>
             );
@@ -202,11 +181,14 @@ export function HomeView({
         >
           <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
             <h2 id="home-friends-activity-heading" className="font-semibold text-ink">
-              {dict.home.friendsActivityTitle}
+              <IntentLink
+                href="/social"
+                className="inline-flex items-center gap-1.5 transition-colors hover:underline"
+              >
+                <span>{dict.home.friendsActivityTitle}</span>
+                <span aria-hidden="true">→</span>
+              </IntentLink>
             </h2>
-            <IntentLink href="/social" className="text-ink-muted transition-colors hover:text-ink">
-              {dict.home.viewAllActivity}
-            </IntentLink>
           </div>
 
           {friendsPosts.length === 0 ? (
@@ -303,7 +285,17 @@ export function HomeView({
           <section aria-labelledby="home-recently-rated-heading">
             <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
               <h2 id="home-recently-rated-heading" className="font-semibold text-ink">
-                {dict.home.recentlyRatedTitle}
+                {currentUsername ? (
+                  <IntentLink
+                    href={`/u/${encodeURIComponent(currentUsername)}#posts`}
+                    className="inline-flex items-center gap-1.5 transition-colors hover:underline"
+                  >
+                    <span>{dict.home.recentlyRatedTitle}</span>
+                    <span aria-hidden="true">→</span>
+                  </IntentLink>
+                ) : (
+                  dict.home.recentlyRatedTitle
+                )}
               </h2>
               <span className="text-ink-muted">{recentlyRatedEntries.length}</span>
             </div>

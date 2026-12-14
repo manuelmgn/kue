@@ -58,11 +58,16 @@ describe("SocialPostList", () => {
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(2);
 
-    // First item: ARTIST_REVIEW -> global badge, no festival name, links to /search?q=
-    expect(items[0]).toHaveTextContent("valoración general");
+    // First item: ARTIST_REVIEW -> muted action label ("valoró"), no festival name, links to /search?q=
+    expect(items[0]).toHaveTextContent("valoró");
     expect(items[0]).not.toHaveTextContent("Primavera Sound");
     const artistLink = items[0]?.querySelector('a[href="/search?q=Kali%20Malone"]');
     expect(artistLink).toBeTruthy();
+
+    // First row inside each post contains only author + date
+    const firstRow = items[0]?.querySelector("div > div > div:first-child");
+    expect(firstRow).toHaveTextContent("@alice");
+    expect(firstRow).not.toHaveTextContent("valoró");
 
     // Second item: ENTRY_PRE_REVIEW -> festival badge + entry link
     expect(items[1]).toHaveTextContent("Primavera Sound 2026");

@@ -77,56 +77,68 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
           >
             <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
-                  {showAuthor ? (
-                    <IntentLink
-                      href={`/u/${encodeURIComponent(post.author.username)}`}
-                      className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink hover:underline"
-                    >
-                      <UserAvatar
-                        avatarPath={post.author.avatarPath}
-                        username={post.author.username}
-                        displayName={post.author.displayName}
-                        size="sm"
-                      />
-                      <span className="truncate">@{post.author.username}</span>
-                    </IntentLink>
-                  ) : null}
+                {showAuthor || formattedDate ? (
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
+                    {showAuthor ? (
+                      <IntentLink
+                        href={`/u/${encodeURIComponent(post.author.username)}`}
+                        className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink hover:underline"
+                      >
+                        <UserAvatar
+                          avatarPath={post.author.avatarPath}
+                          username={post.author.username}
+                          displayName={post.author.displayName}
+                          size="sm"
+                        />
+                        <span className="truncate">@{post.author.username}</span>
+                      </IntentLink>
+                    ) : null}
 
-                  {post.kind === "FESTIVAL_ADDED" ? (
-                    <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
-                  ) : post.kind !== "ARTIST_REVIEW" && post.festival ? (
-                    <IntentLink
-                      href={festivalHomePath({
-                        brandSlug: post.festival.brandSlug,
-                        year: post.festival.year,
-                      })}
-                      className="border border-line bg-surface px-1.5 py-0.5 text-ink hover:border-ink"
-                    >
-                      {post.festival.name} {post.festival.year}
-                    </IntentLink>
-                  ) : null}
+                    {formattedDate ? (
+                      <span suppressHydrationWarning className="text-ink-muted">
+                        {showAuthor ? `· ${formattedDate}` : formattedDate}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
 
-                  {isLiveReview ? (
-                    <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                      {dict.social.postLiveReview}
-                    </span>
-                  ) : post.kind === "ENTRY_PRE_REVIEW" ? (
-                    <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                      {dict.social.postEntryPreReview}
-                    </span>
-                  ) : post.kind === "ARTIST_REVIEW" ? (
-                    <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                      {dict.social.postArtistReview}
-                    </span>
-                  ) : null}
+                {post.kind === "FESTIVAL_ADDED" ||
+                post.kind === "ARTIST_REVIEW" ||
+                post.festival ||
+                isLiveReview ||
+                post.kind === "ENTRY_PRE_REVIEW" ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
+                    {post.kind === "FESTIVAL_ADDED" ? (
+                      <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
+                    ) : post.kind === "ARTIST_REVIEW" ? (
+                      <span className="text-ink-muted">{dict.social.postArtistReview}</span>
+                    ) : (
+                      <>
+                        {post.festival ? (
+                          <IntentLink
+                            href={festivalHomePath({
+                              brandSlug: post.festival.brandSlug,
+                              year: post.festival.year,
+                            })}
+                            className="border border-line bg-surface px-1.5 py-0.5 text-ink hover:border-ink"
+                          >
+                            {post.festival.name} {post.festival.year}
+                          </IntentLink>
+                        ) : null}
 
-                  {formattedDate ? (
-                    <span suppressHydrationWarning className="text-ink-muted">
-                      · {formattedDate}
-                    </span>
-                  ) : null}
-                </div>
+                        {isLiveReview ? (
+                          <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                            {dict.social.postLiveReview}
+                          </span>
+                        ) : post.kind === "ENTRY_PRE_REVIEW" ? (
+                          <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                            {dict.social.postEntryPreReview}
+                          </span>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                ) : null}
 
                 {targetHref ? (
                   <IntentLink

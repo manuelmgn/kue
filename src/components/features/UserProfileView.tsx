@@ -563,9 +563,10 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
 
       {/* Single-line Tab Bar */}
       <div
+        id="posts"
         role="tablist"
         aria-label={profile.user.username}
-        className="grid h-[48px] grid-cols-2 border-b border-line"
+        className="grid h-[48px] scroll-mt-14 grid-cols-2 border-b border-line"
       >
         <button
           type="button"
