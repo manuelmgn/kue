@@ -152,7 +152,7 @@ export function FestivalHomeView({
     <main className="w-full min-h-[calc(100dvh-3rem)] sm:min-h-dvh">
       {/* Monumental Festival Hero */}
       <section className="px-4 py-6 sm:px-6 sm:py-9">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-3.5 sm:gap-4">
           <FestivalLogo
             logoPath={festival.logoPath}
             name={festival.name}
@@ -160,32 +160,7 @@ export function FestivalHomeView({
             size="lg"
             className="bg-surface"
           />
-          <div className="flex flex-wrap items-center gap-2">
-            {!isUpcoming ? (
-              <span className="border border-line px-2 py-0.5 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
-                {dict.festivalHome.pastEditionLabel}
-              </span>
-            ) : null}
-            {daysUntil !== null && daysUntil >= 0 ? (
-              <span className="border border-acid bg-acid px-2 py-0.5 font-mono text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-acid-ink">
-                {daysUntil === 0 ? dict.home.countdownToday : dict.home.countdownDays(daysUntil)}
-              </span>
-            ) : null}
-            {!inMine ? (
-              <HairlineButton
-                variant="acid"
-                size="sm"
-                disabled={adding}
-                onClick={() => void handleAdd()}
-              >
-                {dict.catalog.addEditionAction}
-              </HairlineButton>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="mt-3">
-          <PageHeading className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]">
+          <PageHeading className="min-w-0 flex-1 font-display text-[clamp(1.75rem,6.5vw,4.75rem)] font-extrabold uppercase leading-[0.94] tracking-[-0.04em]">
             {festival.name} {festival.year}
           </PageHeading>
         </div>
@@ -199,21 +174,41 @@ export function FestivalHomeView({
           </p>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           {festival.location ? (
-            <p className="font-serif text-[1.25rem] italic text-ink-muted sm:text-[1.45rem]">
+            <p className="font-serif text-[1.25rem] italic leading-tight text-ink-muted sm:text-[1.45rem]">
               {festival.location}
             </p>
           ) : null}
           <span className="font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink-muted">
             {formattedDates} · {dict.workspace.artistsBadge(festival.entriesCount)}
           </span>
+          {!isUpcoming ? (
+            <span className="border border-line px-2 py-0.5 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
+              {dict.festivalHome.pastEditionLabel}
+            </span>
+          ) : null}
+          {daysUntil !== null && daysUntil >= 0 ? (
+            <span className="border border-acid bg-acid px-2 py-0.5 font-mono text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-acid-ink">
+              {daysUntil === 0 ? dict.home.countdownToday : dict.home.countdownDays(daysUntil)}
+            </span>
+          ) : null}
         </div>
 
         <div
           ref={actionsBarRef}
-          className="relative mt-6 flex flex-wrap items-center gap-2 sm:gap-2.5"
+          className="relative mt-5 flex flex-wrap items-center gap-2 sm:gap-2.5"
         >
+          {!inMine ? (
+            <HairlineButton
+              variant="acid"
+              size="md"
+              disabled={adding}
+              onClick={() => void handleAdd()}
+            >
+              {dict.catalog.addEditionAction}
+            </HairlineButton>
+          ) : null}
           {!isUpcoming && inMine ? (
             <IntentLink
               href={festivalCartelPath(routeTarget, { view: "index" })}
