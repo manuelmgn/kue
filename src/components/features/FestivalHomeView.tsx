@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
 import { OfflineFestivalPreparation } from "@/components/features/OfflineFestivalPreparation";
+import { RecentlyRatedList } from "@/components/features/RecentlyRatedList";
 import type { FestivalArchiveItemDTO, HomeEntryItemDTO } from "@/components/features/types";
 import { useAddEditionMembership } from "@/components/features/useAddEditionMembership";
 import {
@@ -17,6 +18,7 @@ import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { SectionBar } from "@/components/ui/SectionBar";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { formatDateRange } from "@/domain/date-format";
 import {
@@ -361,12 +363,11 @@ export function FestivalHomeView({
             aria-labelledby="fest-home-up-next-heading"
             className="border-b border-line tablet-h:border-r tablet-h:border-b-0"
           >
-            <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-              <h2 id="fest-home-up-next-heading" className="font-semibold text-ink">
-                {dict.home.upNextTitle}
-              </h2>
-              <span className="text-ink-muted">{upNextTotal}</span>
-            </div>
+            <SectionBar
+              id="fest-home-up-next-heading"
+              title={dict.home.upNextTitle}
+              right={upNextTotal}
+            />
 
             {upNextEntries.length === 0 ? (
               <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
@@ -397,7 +398,7 @@ export function FestivalHomeView({
                           alt={entry.billingName}
                           seedText={entry.billingName}
                           variant="artist"
-                          className="h-12 w-12 shrink-0"
+                          className="h-11 w-11 shrink-0"
                         />
                         <div className="min-w-0 flex-1">
                           <span
@@ -431,99 +432,19 @@ export function FestivalHomeView({
 
         {/* Recently Rated in this Festival */}
         <section aria-labelledby="fest-home-recently-rated-heading">
-          <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-            <h2 id="fest-home-recently-rated-heading" className="font-semibold text-ink">
-              {dict.home.recentlyRatedTitle}
-            </h2>
-            <span className="text-ink-muted">{recentlyRatedEntries.length}</span>
-          </div>
+          <SectionBar
+            id="fest-home-recently-rated-heading"
+            title={dict.home.recentlyRatedTitle}
+            right={recentlyRatedEntries.length}
+          />
 
-          {recentlyRatedEntries.length === 0 ? (
-            <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
-              {dict.home.recentlyRatedEmpty}
-            </p>
-          ) : (
-            <ul>
-              {recentlyRatedEntries.map((entry, idx) => {
-                const live = optimisticById.get(entry.entryId);
-                const displayRating = isUpcoming
-                  ? live
-                    ? live.preRating
-                    : entry.preRating
-                  : live
-                    ? live.liveRating
-                    : entry.liveRating;
-                const displayNotes = isUpcoming
-                  ? live
-                    ? live.preNotes
-                    : entry.preNotes
-                  : live
-                    ? live.liveNotes
-                    : entry.liveNotes;
-                const imageUrl = toMediaApiUrl(entry.imagePath);
-                const isHigh = displayRating !== null && displayRating >= 4;
-                return (
-                  <li
-                    key={entry.entryId}
-                    className="border-b border-line transition-colors hover:bg-surface"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenEntryId(entry.entryId)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3.5 text-left sm:px-6"
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                        <Artwork
-                          src={imageUrl}
-                          alt={entry.billingName}
-                          seedText={entry.billingName}
-                          variant="artist"
-                          className="h-11 w-11 shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-mono text-[0.66rem] uppercase tracking-[0.06em] text-ink-muted">
-                            {String(idx + 1).padStart(2, "0")}
-                            {entry.isCollaboration
-                              ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
-                              : ""}
-                          </div>
-                          <div className="mt-0.5 truncate font-display text-[1.1rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                            {entry.billingName}
-                          </div>
-                          {displayNotes.trim() ? (
-                            <p className="mt-0.5 line-clamp-1 font-serif text-[0.98rem] italic text-ink-muted">
-                              {displayNotes}
-                            </p>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {!isUpcoming && entry.preRating !== null && displayRating !== null ? (
-                          <>
-                            <span className="border border-line px-1.5 py-0.5 font-mono text-[0.68rem] text-ink-muted">
-                              {entry.preRating}/5
-                            </span>
-                            <span aria-hidden="true" className="font-mono text-xs text-ink-muted">
-                              →
-                            </span>
-                          </>
-                        ) : null}
-                        <span
-                          className={`border px-2 py-0.5 font-mono text-[0.74rem] ${
-                            isHigh
-                              ? "border-acid bg-acid font-semibold text-acid-ink"
-                              : "border-line text-ink"
-                          }`}
-                        >
-                          {displayRating !== null ? `${displayRating}/5` : "—"}
-                        </span>
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <RecentlyRatedList
+            entries={recentlyRatedEntries}
+            optimisticById={optimisticById}
+            onSelectEntry={setOpenEntryId}
+            variant="festival"
+            isFestivalUpcoming={isUpcoming}
+          />
         </section>
       </div>
 

@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
+import { RecentlyRatedList } from "@/components/features/RecentlyRatedList";
 import { SocialPostList } from "@/components/features/SocialPostList";
 import type {
   FestivalArchiveItemDTO,
@@ -17,6 +18,7 @@ import { Artwork } from "@/components/ui/Artwork";
 import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { useMobileScrollHeading } from "@/components/ui/MobileScrollHeader";
+import { SectionBar } from "@/components/ui/SectionBar";
 import { formatDateRange } from "@/domain/date-format";
 import { festivalHomePath } from "@/domain/festival-routes";
 import { toMediaApiUrl } from "@/domain/media-url";
@@ -88,20 +90,12 @@ export function HomeView({
 
       {/* Top Block: Up to 3 upcoming festivals (closest first) */}
       <section aria-labelledby="home-upcoming-heading" className="border-b border-line">
-        <div
-          ref={homeHeadingAnchorRef}
-          className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6"
-        >
-          <h2 id="home-upcoming-heading" className="font-semibold text-ink">
-            <IntentLink
-              href="/festivals"
-              className="inline-flex items-center gap-1.5 transition-colors hover:underline"
-            >
-              <span>{dict.nav.upcomingFestivals}</span>
-              <span aria-hidden="true">→</span>
-            </IntentLink>
-          </h2>
-        </div>
+        <SectionBar
+          id="home-upcoming-heading"
+          title={dict.nav.upcomingFestivals}
+          href="/festivals"
+          containerRef={homeHeadingAnchorRef}
+        />
 
         <div className={`grid ${gridColsClass}`}>
           {upcomingFestivals.map((fest, idx) => {
@@ -179,17 +173,11 @@ export function HomeView({
           aria-labelledby="home-friends-activity-heading"
           className="min-w-0 border-b border-line tablet-h:border-r tablet-h:border-b-0"
         >
-          <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-            <h2 id="home-friends-activity-heading" className="font-semibold text-ink">
-              <IntentLink
-                href="/social"
-                className="inline-flex items-center gap-1.5 transition-colors hover:underline"
-              >
-                <span>{dict.home.friendsActivityTitle}</span>
-                <span aria-hidden="true">→</span>
-              </IntentLink>
-            </h2>
-          </div>
+          <SectionBar
+            id="home-friends-activity-heading"
+            title={dict.home.friendsActivityTitle}
+            href="/social"
+          />
 
           {friendsPosts.length === 0 ? (
             <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
@@ -203,12 +191,11 @@ export function HomeView({
         {/* Your Listening Queue + Your Recently Rated */}
         <div className="flex min-w-0 flex-col">
           <section aria-labelledby="home-up-next-heading" className="border-b border-line">
-            <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-              <h2 id="home-up-next-heading" className="font-semibold text-ink">
-                {dict.home.yourQueueTitle}
-              </h2>
-              <span className="text-ink-muted">{upNextTotal}</span>
-            </div>
+            <SectionBar
+              id="home-up-next-heading"
+              title={dict.home.yourQueueTitle}
+              right={upNextTotal}
+            />
 
             {upNextEntries.length === 0 ? (
               <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
@@ -283,85 +270,19 @@ export function HomeView({
           </section>
 
           <section aria-labelledby="home-recently-rated-heading">
-            <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-              <h2 id="home-recently-rated-heading" className="font-semibold text-ink">
-                {currentUsername ? (
-                  <IntentLink
-                    href={`/u/${encodeURIComponent(currentUsername)}#posts`}
-                    className="inline-flex items-center gap-1.5 transition-colors hover:underline"
-                  >
-                    <span>{dict.home.recentlyRatedTitle}</span>
-                    <span aria-hidden="true">→</span>
-                  </IntentLink>
-                ) : (
-                  dict.home.recentlyRatedTitle
-                )}
-              </h2>
-              <span className="text-ink-muted">{recentlyRatedEntries.length}</span>
-            </div>
+            <SectionBar
+              id="home-recently-rated-heading"
+              title={dict.home.recentlyRatedTitle}
+              href={currentUsername ? `/u/${encodeURIComponent(currentUsername)}#posts` : undefined}
+              right={recentlyRatedEntries.length}
+            />
 
-            {recentlyRatedEntries.length === 0 ? (
-              <p className="px-4 py-6 font-serif text-[1.05rem] italic text-ink-muted sm:px-6">
-                {dict.home.recentlyRatedEmpty}
-              </p>
-            ) : (
-              <ul>
-                {recentlyRatedEntries.slice(0, 5).map((entry) => {
-                  const live = optimisticById.get(entry.entryId);
-                  const displayRating = entry.isFestivalPast
-                    ? live
-                      ? live.liveRating
-                      : entry.liveRating
-                    : live
-                      ? live.preRating
-                      : entry.preRating;
-                  const imageUrl = toMediaApiUrl(entry.imagePath);
-                  const isHigh = displayRating !== null && displayRating >= 4;
-                  return (
-                    <li
-                      key={entry.entryId}
-                      className="border-b border-line transition-colors hover:bg-surface"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setOpenEntryId(entry.entryId)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                          <Artwork
-                            src={imageUrl}
-                            alt={entry.billingName}
-                            seedText={entry.billingName}
-                            variant="artist"
-                            className="h-11 w-11 shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
-                              {entry.festivalName} {entry.festivalYear}
-                              {entry.isCollaboration
-                                ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
-                                : ""}
-                            </div>
-                            <div className="mt-0.5 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                              {entry.billingName}
-                            </div>
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 border px-2 py-0.5 font-mono text-[0.74rem] ${
-                            isHigh
-                              ? "border-acid bg-acid font-semibold text-acid-ink"
-                              : "border-line-strong text-ink"
-                          }`}
-                        >
-                          {displayRating !== null ? `${displayRating}/5` : "—"}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <RecentlyRatedList
+              entries={recentlyRatedEntries.slice(0, 5)}
+              optimisticById={optimisticById}
+              onSelectEntry={setOpenEntryId}
+              variant="global"
+            />
           </section>
         </div>
       </div>

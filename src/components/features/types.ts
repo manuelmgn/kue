@@ -319,6 +319,7 @@ export interface SocialPostItemDTO {
     name: string;
     year: number;
     location: string | null;
+    logoPath?: string | null;
   } | null;
   entry: {
     id: string;

@@ -307,7 +307,7 @@ async function collectPostsForAuthors(
                     slug: true,
                     year: true,
                     location: true,
-                    festival: { select: { slug: true, name: true } },
+                    festival: { select: { slug: true, name: true, logoPath: true } },
                   },
                 },
               },
@@ -327,7 +327,7 @@ async function collectPostsForAuthors(
                 slug: true,
                 year: true,
                 location: true,
-                festival: { select: { slug: true, name: true } },
+                festival: { select: { slug: true, name: true, logoPath: true } },
               },
             },
           },
@@ -401,6 +401,7 @@ async function collectPostsForAuthors(
           name: ed.festival.name,
           year: ed.year,
           location: ed.location,
+          logoPath: ed.festival.logoPath,
         }
       : null;
     const entryDTO = {
@@ -463,6 +464,7 @@ async function collectPostsForAuthors(
         name: ed.festival.name,
         year: ed.year,
         location: ed.location,
+        logoPath: ed.festival.logoPath,
       },
       entry: null,
       rating: null,
@@ -525,7 +527,7 @@ export async function getUserProfileByUsername(
       ? db.festivalEdition.findMany({
           where: { followers: { some: { userId: target.id } } },
           include: {
-            festival: { select: { id: true, slug: true, name: true } },
+            festival: { select: { id: true, slug: true, name: true, logoPath: true } },
             _count: { select: { entries: true } },
           },
           orderBy: [{ year: "desc" }, { createdAt: "desc" }],
@@ -551,6 +553,7 @@ export async function getUserProfileByUsername(
     startDate: ed.startDate ? ed.startDate.toISOString().slice(0, 10) : null,
     endDate: ed.endDate ? ed.endDate.toISOString().slice(0, 10) : null,
     entriesCount: ed._count.entries,
+    logoPath: ed.festival.logoPath,
   }));
 
   let sharedFestivals: FestivalSummary[] = [];

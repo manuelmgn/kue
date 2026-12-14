@@ -12,8 +12,11 @@ import {
 import { SocialPostList } from "@/components/features/SocialPostList";
 import type { FriendListItemDTO, UserProfileViewDTO } from "@/components/features/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { HairlineButton } from "@/components/ui/HairlineButton";
+import { IntentLink } from "@/components/ui/IntentLink";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { SectionBar } from "@/components/ui/SectionBar";
 import { ShareButton } from "@/components/ui/ShareButton";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { prepareAvatarUploadFile } from "@/domain/avatar-client";
@@ -636,27 +639,31 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
               key={fest.id}
               className="border-b border-line transition-colors hover:bg-surface last:border-b-0"
             >
-              <Link
+              <IntentLink
                 href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
-                className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6"
+                showPendingBar
+                className="relative flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6"
               >
-                <div className="min-w-0">
-                  <div className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
-                    {String(idx + 1).padStart(2, "0")} · {fest.year}
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <FestivalLogo logoPath={fest.logoPath} name={fest.name} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted">
+                      {String(idx + 1).padStart(2, "0")} · {fest.year}
+                    </div>
+                    <div className="mt-0.5 truncate font-display text-[1.15rem] font-extrabold uppercase tracking-[-0.02em] text-ink">
+                      {fest.name} {fest.year}
+                    </div>
+                    {fest.location ? (
+                      <p className="mt-0.5 truncate font-serif text-[0.98rem] italic text-ink-muted">
+                        {fest.location}
+                      </p>
+                    ) : null}
                   </div>
-                  <div className="mt-0.5 font-display text-[1.22rem] font-extrabold uppercase tracking-[-0.02em] text-ink">
-                    {fest.name} {fest.year}
-                  </div>
-                  {fest.location ? (
-                    <p className="mt-0.5 font-serif text-[1rem] italic text-ink-muted">
-                      {fest.location}
-                    </p>
-                  ) : null}
                 </div>
-                <span className="shrink-0 font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink-muted">
+                <span className="shrink-0 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
                   {dict.workspace.artistsBadgeShort(fest.entriesCount)}
                 </span>
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ul>
@@ -666,11 +673,10 @@ export function UserProfileView({ initialProfile, initialFriends = [] }: UserPro
       {isSelf ? (
         <>
           <section aria-labelledby="profile-friends-heading" className="border-t border-line">
-            <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.1em] sm:px-6">
-              <h2 id="profile-friends-heading" className="font-semibold text-ink">
-                {dict.social.myFriendsHeading(friends.length)}
-              </h2>
-            </div>
+            <SectionBar
+              id="profile-friends-heading"
+              title={dict.social.myFriendsHeading(friends.length)}
+            />
 
             {friends.length === 0 ? (
               <p className="border-b border-line px-4 py-5 font-serif text-[1.02rem] italic text-ink-muted sm:px-6">

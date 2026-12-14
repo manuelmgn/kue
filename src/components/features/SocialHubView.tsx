@@ -21,6 +21,7 @@ import type {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { HairlineButton } from "@/components/ui/HairlineButton";
 import { PageHeading } from "@/components/ui/MobileScrollHeader";
+import { SectionBar } from "@/components/ui/SectionBar";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { festivalComparisonPath, festivalEntryPath } from "@/domain/festival-routes";
 import { useI18n } from "@/i18n/context";
@@ -546,37 +547,38 @@ export function SocialHubView({
 
   const renderActivityFeed = () => (
     <section>
-      <div className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2 sm:px-5">
-        <h2 className="truncate font-mono text-[0.7rem] font-semibold uppercase tracking-[0.08em] text-ink">
-          {dict.social.tabActivity}
-        </h2>
-        <div className="flex shrink-0 border border-line bg-bg font-mono text-[0.64rem] uppercase tracking-[0.06em]">
-          <button
-            type="button"
-            aria-pressed={feedFilter === "all"}
-            onClick={() => setFeedFilter("all")}
-            className={`cursor-pointer border-r border-line px-2.5 py-1 transition-colors ${
-              feedFilter === "all"
-                ? "bg-ink font-semibold text-bg"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            {dict.social.filterAll}
-          </button>
-          <button
-            type="button"
-            aria-pressed={feedFilter === "my-festivals"}
-            onClick={() => setFeedFilter("my-festivals")}
-            className={`cursor-pointer px-2.5 py-1 transition-colors ${
-              feedFilter === "my-festivals"
-                ? "bg-ink font-semibold text-bg"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            {dict.social.filterMyFestivals}
-          </button>
-        </div>
-      </div>
+      <SectionBar
+        title={dict.social.tabActivity}
+        className="py-2 sm:px-5"
+        right={
+          <div className="flex shrink-0 border border-line bg-bg font-mono text-[0.64rem] uppercase tracking-[0.06em]">
+            <button
+              type="button"
+              aria-pressed={feedFilter === "all"}
+              onClick={() => setFeedFilter("all")}
+              className={`cursor-pointer border-r border-line px-2.5 py-1 transition-colors ${
+                feedFilter === "all"
+                  ? "bg-ink font-semibold text-bg"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {dict.social.filterAll}
+            </button>
+            <button
+              type="button"
+              aria-pressed={feedFilter === "my-festivals"}
+              onClick={() => setFeedFilter("my-festivals")}
+              className={`cursor-pointer px-2.5 py-1 transition-colors ${
+                feedFilter === "my-festivals"
+                  ? "bg-ink font-semibold text-bg"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {dict.social.filterMyFestivals}
+            </button>
+          </div>
+        }
+      />
 
       {filteredPosts.length === 0 ? (
         <EmptyState
