@@ -64,10 +64,13 @@ describe("SocialPostList", () => {
     const artistLink = items[0]?.querySelector('a[href="/search?q=Kali%20Malone"]');
     expect(artistLink).toBeTruthy();
 
-    // First row inside each post contains only author + date
-    const firstRow = items[0]?.querySelector("div > div > div:first-child");
+    // First row contains author + date + action on the same line
+    const firstRow = items[0]?.querySelector("div > div:first-child");
     expect(firstRow).toHaveTextContent("@alice");
-    expect(firstRow).not.toHaveTextContent("valoró");
+    expect(firstRow).toHaveTextContent("valoró");
+
+    // Second row contains title (up to 2 lines) + score block
+    expect(artistLink).toHaveClass("line-clamp-2");
 
     // Second item: ENTRY_PRE_REVIEW -> single combined festival + "ganas" button + entry link
     const combinedBadge = items[1]?.querySelector('a[href="/festivals/primavera-sound/2026"]');

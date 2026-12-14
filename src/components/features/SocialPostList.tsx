@@ -75,110 +75,110 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
             key={post.id}
             className="border-b border-line transition-colors hover:bg-surface last:border-b-0"
           >
-            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-              <div className="min-w-0 flex-1">
-                {showAuthor || formattedDate ? (
-                  <div className="flex items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
-                    {showAuthor ? (
-                      <IntentLink
-                        href={`/u/${encodeURIComponent(post.author.username)}`}
-                        className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink hover:underline"
-                      >
-                        <UserAvatar
-                          avatarPath={post.author.avatarPath}
-                          username={post.author.username}
-                          displayName={post.author.displayName}
-                          size="sm"
-                        />
-                        <span className="truncate">@{post.author.username}</span>
-                      </IntentLink>
-                    ) : null}
-
-                    {formattedDate ? (
-                      <span suppressHydrationWarning className="shrink-0 text-ink-muted">
-                        {showAuthor ? `· ${formattedDate}` : formattedDate}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {post.kind === "FESTIVAL_ADDED" ||
-                post.kind === "ARTIST_REVIEW" ||
-                post.festival ||
-                isLiveReview ||
-                post.kind === "ENTRY_PRE_REVIEW" ? (
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
-                    {post.kind === "FESTIVAL_ADDED" ? (
-                      <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
-                    ) : post.kind === "ARTIST_REVIEW" ? (
-                      <span className="text-ink-muted">{dict.social.postArtistReview}</span>
-                    ) : post.festival ? (
-                      <IntentLink
-                        href={festivalHomePath({
-                          brandSlug: post.festival.brandSlug,
-                          year: post.festival.year,
-                        })}
-                        className="inline-flex max-w-full items-stretch border border-line transition-colors hover:border-ink"
-                      >
-                        <span className="truncate bg-surface px-1.5 py-0.5 text-ink">
-                          {post.festival.name} {post.festival.year}
-                        </span>
-                        {isLiveReview || post.kind === "ENTRY_PRE_REVIEW" ? (
-                          <span className="shrink-0 border-l border-line px-1.5 py-0.5 text-ink-muted">
-                            {isLiveReview
-                              ? dict.social.postLiveReview
-                              : dict.social.postEntryPreReview}
-                          </span>
-                        ) : null}
-                      </IntentLink>
-                    ) : isLiveReview ? (
-                      <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                        {dict.social.postLiveReview}
-                      </span>
-                    ) : post.kind === "ENTRY_PRE_REVIEW" ? (
-                      <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                        {dict.social.postEntryPreReview}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {targetHref ? (
+            <div className="px-4 py-3 sm:px-5">
+              {/* Row 1: Author · Date + Action / Festival badge */}
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
+                {showAuthor ? (
                   <IntentLink
-                    href={targetHref}
-                    className="mt-1 block truncate font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
+                    href={`/u/${encodeURIComponent(post.author.username)}`}
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-semibold text-ink hover:underline"
                   >
-                    {titleText}
+                    <UserAvatar
+                      avatarPath={post.author.avatarPath}
+                      username={post.author.username}
+                      displayName={post.author.displayName}
+                      size="sm"
+                    />
+                    <span className="truncate">@{post.author.username}</span>
                   </IntentLink>
-                ) : (
-                  <div className="mt-1 truncate font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                    {titleText}
-                  </div>
-                )}
+                ) : null}
 
-                {post.kind === "FESTIVAL_ADDED" && post.festival?.location ? (
-                  <div className="mt-0.5 hidden font-serif text-[0.94rem] italic text-ink-muted sm:block">
-                    {post.festival.location}
-                  </div>
+                {formattedDate ? (
+                  <span suppressHydrationWarning className="shrink-0 text-ink-muted">
+                    {showAuthor ? `· ${formattedDate}` : formattedDate}
+                  </span>
+                ) : null}
+
+                {post.kind === "FESTIVAL_ADDED" ? (
+                  <span className="text-ink-muted">
+                    {showAuthor || formattedDate
+                      ? `· ${dict.social.postAddedFestival}`
+                      : dict.social.postAddedFestival}
+                  </span>
+                ) : post.kind === "ARTIST_REVIEW" ? (
+                  <span className="text-ink-muted">
+                    {showAuthor || formattedDate
+                      ? `· ${dict.social.postArtistReview}`
+                      : dict.social.postArtistReview}
+                  </span>
+                ) : post.festival ? (
+                  <IntentLink
+                    href={festivalHomePath({
+                      brandSlug: post.festival.brandSlug,
+                      year: post.festival.year,
+                    })}
+                    className="inline-flex max-w-full items-stretch border border-line transition-colors hover:border-ink"
+                  >
+                    <span className="truncate bg-surface px-1.5 py-0.5 text-ink">
+                      {post.festival.name} {post.festival.year}
+                    </span>
+                    {isLiveReview || post.kind === "ENTRY_PRE_REVIEW" ? (
+                      <span className="shrink-0 border-l border-line px-1.5 py-0.5 text-ink-muted">
+                        {isLiveReview ? dict.social.postLiveReview : dict.social.postEntryPreReview}
+                      </span>
+                    ) : null}
+                  </IntentLink>
+                ) : isLiveReview ? (
+                  <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                    {dict.social.postLiveReview}
+                  </span>
+                ) : post.kind === "ENTRY_PRE_REVIEW" ? (
+                  <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                    {dict.social.postEntryPreReview}
+                  </span>
                 ) : null}
               </div>
 
-              {/* Right Protagonist Score Area — ZERO written notes/comments; pre → post evolution on live reviews */}
-              {post.rating !== null ? (
-                <div className="flex shrink-0 items-center gap-2">
-                  {hasPreToPost && post.preRating !== null && post.preRating !== undefined ? (
-                    <div className="flex items-center gap-1.5 font-mono text-ink-muted">
-                      <span className="border border-line px-1.5 py-0.5 text-[0.72rem] font-semibold text-ink">
-                        {post.preRating}/5
-                      </span>
-                      <span aria-hidden="true" className="text-xs text-ink-muted">
-                        →
-                      </span>
+              {/* Row 2: Title (up to 2 lines, vertically centered) + Score Block */}
+              <div className="mt-1.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  {targetHref ? (
+                    <IntentLink
+                      href={targetHref}
+                      className="line-clamp-2 font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
+                    >
+                      {titleText}
+                    </IntentLink>
+                  ) : (
+                    <div className="line-clamp-2 font-display text-[1.12rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                      {titleText}
+                    </div>
+                  )}
+
+                  {post.kind === "FESTIVAL_ADDED" && post.festival?.location ? (
+                    <div className="mt-0.5 hidden font-serif text-[0.94rem] italic text-ink-muted sm:block">
+                      {post.festival.location}
                     </div>
                   ) : null}
-                  <HeroScoreBlock rating={post.rating} />
                 </div>
-              ) : null}
+
+                {/* Right Protagonist Score Area — ZERO written notes/comments; pre → post evolution on live reviews */}
+                {post.rating !== null ? (
+                  <div className="flex shrink-0 items-center gap-2">
+                    {hasPreToPost && post.preRating !== null && post.preRating !== undefined ? (
+                      <div className="flex items-center gap-1.5 font-mono text-ink-muted">
+                        <span className="border border-line px-1.5 py-0.5 text-[0.72rem] font-semibold text-ink">
+                          {post.preRating}/5
+                        </span>
+                        <span aria-hidden="true" className="text-xs text-ink-muted">
+                          →
+                        </span>
+                      </div>
+                    ) : null}
+                    <HeroScoreBlock rating={post.rating} />
+                  </div>
+                ) : null}
+              </div>
             </div>
           </li>
         );
