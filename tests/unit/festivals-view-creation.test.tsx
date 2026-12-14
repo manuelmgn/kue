@@ -265,4 +265,70 @@ describe("FestivalsView creation forms separation", () => {
 
     expect(await screen.findByRole("link", { name: /Rewire 2027/i })).toBeInTheDocument();
   });
+
+  it("renders full-row clickable festival and indented edition links without Abrir or Quitar buttons", () => {
+    render(
+      <I18nProvider initialLocale="es-ES">
+        <FestivalsView
+          initialFestivals={[
+            {
+              id: "ed-solo",
+              festivalId: "fest-solo",
+              brandSlug: "son-do-camino",
+              slug: "son-do-camino-2026",
+              name: "O Son do Camiño",
+              year: 2026,
+              location: "Santiago de Compostela",
+              startDate: "2026-06-18",
+              endDate: "2026-06-20",
+              entriesCount: 42,
+              logoPath: null,
+            },
+            {
+              id: "ed-multi-1",
+              festivalId: "fest-multi",
+              brandSlug: "primavera-sound",
+              slug: "primavera-sound-2026",
+              name: "Primavera Sound",
+              year: 2026,
+              location: "Barcelona",
+              startDate: "2026-06-03",
+              endDate: "2026-06-07",
+              entriesCount: 120,
+              logoPath: null,
+            },
+            {
+              id: "ed-multi-2",
+              festivalId: "fest-multi",
+              brandSlug: "primavera-sound",
+              slug: "primavera-sound-2027",
+              name: "Primavera Sound",
+              year: 2027,
+              location: "Barcelona",
+              startDate: "2027-06-02",
+              endDate: "2027-06-06",
+              entriesCount: 80,
+              logoPath: null,
+            },
+          ]}
+          initialCatalog={[]}
+          activeFestivalSlug="son-do-camino-2026"
+          todayIso="2026-05-01"
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: /Quitar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Abrir$/i })).not.toBeInTheDocument();
+
+    const soloLink = screen.getByRole("link", { name: /O Son do Camiño 2026/i });
+    expect(soloLink).toHaveAttribute("href", "/festivals/son-do-camino/2026");
+    expect(soloLink).not.toHaveClass("bg-surface");
+
+    const editionLink = screen.getByRole("link", { name: /2027/i });
+    expect(editionLink).toHaveAttribute("href", "/festivals/primavera-sound/2027");
+    const editionsList = editionLink.closest("ul");
+    expect(editionsList).toHaveClass("ml-5");
+    expect(editionsList).not.toHaveClass("bg-surface");
+  });
 });

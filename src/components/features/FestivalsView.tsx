@@ -1,13 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import {
   addEditionToMyFestivalsAction,
   createFestivalAction,
   createFestivalEditionAction,
-  removeEditionFromMyFestivalsAction,
 } from "@/actions/festival-actions";
 import { FestivalLogoField, syncFestivalLogoUpload } from "@/components/features/FestivalLogoField";
 import {
@@ -182,42 +180,6 @@ export function FestivalsView({
                 editions: brand.editions.map((ed) =>
                   ed.id === edition.id
                     ? { ...ed, isAdded: true, followersCount: ed.followersCount + 1 }
-                    : ed,
-                ),
-              }
-            : brand,
-        ),
-      );
-      router.refresh();
-    } catch {
-      setError(dict.common.unexpectedError);
-    } finally {
-      setTogglingEditionId(null);
-    }
-  };
-
-  const handleRemoveFromMine = async (editionId: string, festivalId: string) => {
-    setError(null);
-    setTogglingEditionId(editionId);
-    try {
-      const res = await removeEditionFromMyFestivalsAction(editionId);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      setFestivals((prev) => prev.filter((f) => f.id !== editionId));
-      setCatalog((prev) =>
-        prev.map((brand) =>
-          brand.id === festivalId
-            ? {
-                ...brand,
-                editions: brand.editions.map((ed) =>
-                  ed.id === editionId
-                    ? {
-                        ...ed,
-                        isAdded: false,
-                        followersCount: Math.max(0, ed.followersCount - 1),
-                      }
                     : ed,
                 ),
               }
@@ -442,15 +404,14 @@ export function FestivalsView({
             const formattedDates = formatDateRange(fest.startDate, fest.endDate, fest.year);
             return (
               <li key={fest.id} className="border-b border-line">
-                <div
-                  className={`flex items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-surface-elevated sm:px-6 ${
-                    isActive ? "border-l-4 border-l-acid bg-surface pl-4 sm:pl-5" : ""
+                <IntentLink
+                  href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
+                  showPendingBar
+                  className={`relative flex items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-surface-elevated sm:px-6 ${
+                    isActive ? "border-l-4 border-l-acid pl-4 sm:pl-5" : ""
                   } ${isPast ? "opacity-80 hover:opacity-100" : ""}`}
                 >
-                  <Link
-                    href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
-                    className="flex min-w-0 flex-1 items-start gap-3"
-                  >
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
                     <FestivalLogo logoPath={fest.logoPath} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
@@ -467,34 +428,12 @@ export function FestivalsView({
                         </p>
                       ) : null}
                     </div>
-                  </Link>
-
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <Link
-                        href={festivalHomePath({ brandSlug: fest.brandSlug, year: fest.year })}
-                        className={
-                          isActive
-                            ? "border border-acid bg-acid px-2 py-0.5 font-mono text-[0.66rem] font-semibold uppercase tracking-[0.08em] text-acid-ink"
-                            : "border border-line px-2 py-0.5 font-mono text-[0.66rem] uppercase tracking-[0.08em] text-ink-muted hover:border-ink hover:text-ink"
-                        }
-                      >
-                        {isActive ? dict.settings.activeBadge : dict.festivals.openAction}
-                      </Link>
-                      <button
-                        type="button"
-                        disabled={togglingEditionId === fest.id}
-                        onClick={() => void handleRemoveFromMine(fest.id, fest.festivalId)}
-                        className="cursor-pointer border border-line px-2 py-0.5 font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink disabled:opacity-40"
-                      >
-                        {dict.catalog.removeFromMine}
-                      </button>
-                    </div>
-                    <span className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
-                      {dict.workspace.artistsBadgeShort(fest.entriesCount)}
-                    </span>
                   </div>
-                </div>
+
+                  <span className="shrink-0 pt-0.5 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+                    {dict.workspace.artistsBadgeShort(fest.entriesCount)}
+                  </span>
+                </IntentLink>
               </li>
             );
           }
@@ -504,7 +443,7 @@ export function FestivalsView({
               key={group.festivalId}
               className={`border-b border-line ${isPast ? "opacity-85" : ""}`}
             >
-              <div className="flex items-start gap-3 px-5 pt-4 pb-2 sm:px-6">
+              <div className="flex items-start gap-3 px-5 pt-4 pb-3 sm:px-6">
                 <FestivalLogo logoPath={group.logoPath} className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
@@ -523,52 +462,33 @@ export function FestivalsView({
                 </div>
               </div>
 
-              <ul className="border-t border-line bg-surface">
+              <ul className="ml-5 border-t border-l border-line sm:ml-6">
                 {group.editions.map((ed) => {
                   const isActive = ed.slug === activeFestivalSlug;
                   const formattedDates = formatDateRange(ed.startDate, ed.endDate, ed.year);
                   return (
-                    <li
-                      key={ed.id}
-                      className={`flex items-center justify-between gap-3 border-b border-line px-5 py-2.5 last:border-b-0 sm:px-6 ${
-                        isActive ? "border-l-4 border-l-acid pl-4 sm:pl-5" : ""
-                      }`}
-                    >
-                      <Link
+                    <li key={ed.id} className="border-b border-line last:border-b-0">
+                      <IntentLink
                         href={festivalHomePath({ brandSlug: ed.brandSlug, year: ed.year })}
-                        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5"
+                        showPendingBar
+                        className={`relative flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-elevated sm:px-5 ${
+                          isActive ? "border-l-4 border-l-acid pl-3 sm:pl-4" : ""
+                        }`}
                       >
-                        <span className="font-mono text-sm font-semibold text-ink">{ed.year}</span>
-                        {formattedDates !== String(ed.year) ? (
-                          <span className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
-                            {formattedDates}
+                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="font-mono text-sm font-semibold text-ink">
+                            {ed.year}
                           </span>
-                        ) : null}
-                        <span className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+                          {formattedDates !== String(ed.year) ? (
+                            <span className="font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
+                              {formattedDates}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="shrink-0 font-mono text-[0.68rem] uppercase tracking-[0.06em] text-ink-muted">
                           {dict.workspace.artistsBadgeShort(ed.entriesCount)}
                         </span>
-                      </Link>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Link
-                          href={festivalHomePath({ brandSlug: ed.brandSlug, year: ed.year })}
-                          className={
-                            isActive
-                              ? "border border-acid bg-acid px-2 py-0.5 font-mono text-[0.64rem] font-semibold uppercase tracking-[0.08em] text-acid-ink"
-                              : "border border-line px-2 py-0.5 font-mono text-[0.64rem] uppercase tracking-[0.08em] text-ink-muted hover:border-ink hover:text-ink"
-                          }
-                        >
-                          {isActive ? dict.settings.activeBadge : dict.festivals.openAction}
-                        </Link>
-                        <button
-                          type="button"
-                          disabled={togglingEditionId === ed.id}
-                          onClick={() => void handleRemoveFromMine(ed.id, ed.festivalId)}
-                          className="cursor-pointer border border-line px-2 py-0.5 font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted transition-colors hover:border-ink hover:text-ink disabled:opacity-40"
-                        >
-                          {dict.catalog.removeFromMine}
-                        </button>
-                      </div>
+                      </IntentLink>
                     </li>
                   );
                 })}
