@@ -3,6 +3,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ExternalMusicLinks } from "@/components/ui/ExternalMusicLinks";
+import { FestivalLogo, getFestivalLogoInitial } from "@/components/ui/FestivalLogo";
 import {
   AppleMusicShortLabel,
   BandcampShortLabel,
@@ -166,5 +167,19 @@ describe("shared UI primitives", () => {
     });
     fireEvent.blur(input);
     expect(onSave).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders a single-letter display monogram in FestivalLogo when no image is uploaded", () => {
+    expect(getFestivalLogoInitial("Primavera Sound")).toBe("P");
+    expect(getFestivalLogoInitial("O Son do Camiño")).toBe("O");
+    expect(getFestivalLogoInitial("Festival Noroeste")).toBe("N");
+    expect(getFestivalLogoInitial("FESTIVAL PortAmérica")).toBe("P");
+    expect(getFestivalLogoInitial("Festival")).toBe("F");
+
+    const { container } = render(<FestivalLogo logoPath={null} name="Festival Noroeste" />);
+    const box = container.firstElementChild;
+    expect(box).toHaveTextContent("N");
+    expect(box).toHaveClass("font-display");
+    expect(container.querySelector("img")).toBeNull();
   });
 });

@@ -138,7 +138,7 @@ export function HomeView({
                   </div>
 
                   <div className="mt-2 flex items-center gap-3">
-                    <FestivalLogo logoPath={fest.logoPath} />
+                    <FestivalLogo logoPath={fest.logoPath} name={fest.name} />
                     <div
                       className={`font-display font-extrabold uppercase leading-[0.94] tracking-[-0.04em] text-ink ${
                         isClosest

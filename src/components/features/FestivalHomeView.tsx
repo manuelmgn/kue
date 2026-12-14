@@ -156,6 +156,7 @@ export function FestivalHomeView({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <FestivalLogo
             logoPath={festival.logoPath}
+            name={festival.name}
             alt={festival.name}
             size="lg"
             className="bg-surface"

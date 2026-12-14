@@ -412,7 +412,7 @@ export function FestivalsView({
                   } ${isPast ? "opacity-80 hover:opacity-100" : ""}`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <FestivalLogo logoPath={fest.logoPath} className="mt-0.5" />
+                    <FestivalLogo logoPath={fest.logoPath} name={fest.name} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
                         <span>{String(groupIndex + 1).padStart(2, "0")}</span>
@@ -444,7 +444,7 @@ export function FestivalsView({
               className={`border-b border-line ${isPast ? "opacity-85" : ""}`}
             >
               <div className="flex items-start gap-3 px-5 pt-4 pb-3 sm:px-6">
-                <FestivalLogo logoPath={group.logoPath} className="mt-0.5" />
+                <FestivalLogo logoPath={group.logoPath} name={group.name} className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
                     <span>{String(groupIndex + 1).padStart(2, "0")}</span>
@@ -574,7 +574,12 @@ export function FestivalsView({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <FestivalLogo logoPath={brand.logoPath} size="sm" className="h-8 w-8 p-0.5" />
+                      <FestivalLogo
+                        logoPath={brand.logoPath}
+                        name={brand.name}
+                        size="sm"
+                        className="h-8 w-8 p-0.5"
+                      />
                       <div>
                         <span className="font-display text-base font-extrabold uppercase tracking-[-0.02em] text-ink">
                           {brand.name}

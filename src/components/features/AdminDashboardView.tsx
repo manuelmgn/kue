@@ -1592,7 +1592,11 @@ export function AdminDashboardView({
                   <li key={festival.id} className="border-b border-line px-5 py-4 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <FestivalLogo logoPath={festival.logoPath} className="bg-surface" />
+                        <FestivalLogo
+                          logoPath={festival.logoPath}
+                          name={festival.name}
+                          className="bg-surface"
+                        />
                         <div>
                           <div className="font-display text-lg font-extrabold uppercase tracking-[-0.02em] text-ink">
                             {festival.name}
