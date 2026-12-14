@@ -1,13 +1,10 @@
 "use client";
 
 import type { SocialPostItemDTO } from "@/components/features/types";
-import { Artwork } from "@/components/ui/Artwork";
-import { FestivalLogo } from "@/components/ui/FestivalLogo";
 import { IntentLink } from "@/components/ui/IntentLink";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { formatShortDate } from "@/domain/date-format";
 import { festivalEntryPath, festivalHomePath } from "@/domain/festival-routes";
-import { toMediaApiUrl } from "@/domain/media-url";
 import { useI18n } from "@/i18n/context";
 
 interface SocialPostListProps {
@@ -154,44 +151,27 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 ) : null}
               </div>
 
-              {/* Row 2: Thumbnail + Title (up to 2 lines, vertically centered) + Score Block */}
+              {/* Row 2: Title (up to 2 lines, vertically centered) + Score Block */}
               <div className="mt-1.5 flex items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {post.kind === "FESTIVAL_ADDED" ? (
-                    <FestivalLogo
-                      logoPath={post.festival?.logoPath}
-                      name={post.festival?.name}
-                      className="h-11 w-11"
-                    />
+                <div className="min-w-0 flex-1">
+                  {targetHref ? (
+                    <IntentLink
+                      href={targetHref}
+                      className="line-clamp-2 font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
+                    >
+                      {titleText}
+                    </IntentLink>
                   ) : (
-                    <Artwork
-                      src={toMediaApiUrl(post.artist?.imagePath)}
-                      alt={titleText}
-                      seedText={titleText}
-                      variant="artist"
-                      className="h-11 w-11 shrink-0"
-                    />
+                    <div className="line-clamp-2 font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                      {titleText}
+                    </div>
                   )}
-                  <div className="min-w-0 flex-1">
-                    {targetHref ? (
-                      <IntentLink
-                        href={targetHref}
-                        className="line-clamp-2 font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em] text-ink hover:underline"
-                      >
-                        {titleText}
-                      </IntentLink>
-                    ) : (
-                      <div className="line-clamp-2 font-display text-[1.08rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                        {titleText}
-                      </div>
-                    )}
 
-                    {post.kind === "FESTIVAL_ADDED" && post.festival?.location ? (
-                      <div className="mt-0.5 hidden font-serif text-[0.94rem] italic text-ink-muted sm:block">
-                        {post.festival.location}
-                      </div>
-                    ) : null}
-                  </div>
+                  {post.kind === "FESTIVAL_ADDED" && post.festival?.location ? (
+                    <div className="mt-0.5 hidden font-serif text-[0.94rem] italic text-ink-muted sm:block">
+                      {post.festival.location}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Right Protagonist Score Area — ZERO written notes/comments; pre → post evolution on live reviews */}
