@@ -78,7 +78,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
             <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
               <div className="min-w-0 flex-1">
                 {showAuthor || formattedDate ? (
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
+                  <div className="flex items-center gap-1.5 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
                     {showAuthor ? (
                       <IntentLink
                         href={`/u/${encodeURIComponent(post.author.username)}`}
@@ -95,7 +95,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                     ) : null}
 
                     {formattedDate ? (
-                      <span suppressHydrationWarning className="text-ink-muted">
+                      <span suppressHydrationWarning className="shrink-0 text-ink-muted">
                         {showAuthor ? `· ${formattedDate}` : formattedDate}
                       </span>
                     ) : null}
