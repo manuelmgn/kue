@@ -27,6 +27,7 @@ export function IntentLink({
   href,
   children,
   showPendingBar = false,
+  prefetch = false,
   onPointerEnter,
   onFocus,
   onTouchStart,
@@ -35,7 +36,7 @@ export function IntentLink({
   const router = useRouter();
 
   const warmRoute = () => {
-    if (!href.startsWith("/")) {
+    if (prefetch || !href.startsWith("/")) {
       return;
     }
     const now = Date.now();
@@ -53,7 +54,7 @@ export function IntentLink({
   return (
     <Link
       href={href}
-      prefetch={false}
+      prefetch={prefetch}
       onPointerEnter={(event) => {
         warmRoute();
         onPointerEnter?.(event);

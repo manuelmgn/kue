@@ -426,15 +426,27 @@ html {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
+  height: 3px;
   background-color: var(--acid);
   pointer-events: none;
   opacity: 0;
-  animation: kue-pending-slide 900ms cubic-bezier(0.22, 1, 0.36, 1) 120ms infinite alternate;
+  animation: kue-pending-slide 800ms cubic-bezier(0.22, 1, 0.36, 1) 40ms infinite alternate;
+}
+
+.kue-link-pending-bar-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background-color: var(--acid);
+  pointer-events: none;
+  animation: kue-pending-slide 750ms cubic-bezier(0.22, 1, 0.36, 1) 0ms infinite alternate;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kue-link-pending-bar {
+  .kue-link-pending-bar,
+  .kue-link-pending-bar-top {
     animation: none;
     opacity: 1;
   }

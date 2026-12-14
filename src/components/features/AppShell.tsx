@@ -216,10 +216,37 @@ export function AppShell({
   const mobileHeaderRef = useRef<HTMLElement>(null);
   const [syncStats, setSyncStats] = useState<SyncStats | null>(null);
   const [retryingSync, setRetryingSync] = useState(false);
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(null);
+  const pendingTimerRef = useRef<number | null>(null);
   const isAdminUser = currentUser.role === "ADMIN";
   const shouldPollSync = syncStats !== null && (syncStats.pending > 0 || syncStats.syncing > 0);
+  const pendingNavHref =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : null;
 
   const lastSyncCheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (pendingTimerRef.current !== null) {
+        window.clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const markNavPending = (href: string) => {
+    if (href === pathname) {
+      return;
+    }
+    setPendingNav({ href, fromPathname: pathname });
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+    }
+    pendingTimerRef.current = window.setTimeout(() => {
+      setPendingNav(null);
+      pendingTimerRef.current = null;
+    }, 8000);
+  };
 
   // Keep OS home-screen app icon badge in sync on iOS 16.4+ PWA & Android
   useEffect(() => {
@@ -350,11 +377,15 @@ export function AppShell({
 
               <IntentLink
                 href="/notifications"
+                prefetch
                 showPendingBar
+                onClick={() => markNavPending("/notifications")}
                 aria-label={dict.nav.notifications}
                 aria-current={isNotifications ? "page" : undefined}
-                className={`relative flex w-12 shrink-0 items-center justify-center border-l border-line transition-colors ${
-                  isNotifications ? "bg-surface text-ink" : "text-ink hover:bg-surface"
+                className={`relative flex w-12 shrink-0 items-center justify-center border-l border-line transition-colors active:bg-surface-elevated ${
+                  pendingNavHref === "/notifications" || (!pendingNavHref && isNotifications)
+                    ? "bg-surface text-ink"
+                    : "text-ink hover:bg-surface"
                 }`}
               >
                 {isNotifications ? (
@@ -412,43 +443,48 @@ export function AppShell({
                     icon: <SocialIcon />,
                     dot: hasIncomingRequests,
                   },
-                ].map((item) => (
-                  <IntentLink
-                    key={item.href}
-                    href={item.href}
-                    showPendingBar
-                    title={item.label}
-                    aria-label={item.label}
-                    aria-current={item.active ? "page" : undefined}
-                    className={`relative flex min-h-11 flex-col items-center justify-center gap-1 border-b border-line px-1 py-3 transition-colors ${
-                      item.active
-                        ? "bg-surface font-semibold text-ink"
-                        : "text-ink-muted hover:bg-surface hover:text-ink"
-                    }`}
-                  >
-                    {item.active ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-[3px] bg-acid"
-                      />
-                    ) : null}
-                    <span className="relative">
-                      {item.icon}
-                      {item.dot ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                          />
-                          <span className="sr-only"> ({incomingRequestsCount})</span>
-                        </>
+                ].map((item) => {
+                  const isHighlighted = pendingNavHref ? pendingNavHref === item.href : item.active;
+                  return (
+                    <IntentLink
+                      key={item.href}
+                      href={item.href}
+                      prefetch
+                      showPendingBar
+                      onClick={() => markNavPending(item.href)}
+                      title={item.label}
+                      aria-label={item.label}
+                      aria-current={item.active ? "page" : undefined}
+                      className={`relative flex min-h-11 flex-col items-center justify-center gap-1 border-b border-line px-1 py-3 transition-colors active:bg-surface-elevated active:text-ink ${
+                        isHighlighted
+                          ? "bg-surface font-semibold text-ink"
+                          : "text-ink-muted hover:bg-surface hover:text-ink"
+                      }`}
+                    >
+                      {isHighlighted ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 w-[3px] bg-acid"
+                        />
                       ) : null}
-                    </span>
-                    <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
-                      {item.label}
-                    </span>
-                  </IntentLink>
-                ))}
+                      <span className="relative">
+                        {item.icon}
+                        {item.dot ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                            />
+                            <span className="sr-only"> ({incomingRequestsCount})</span>
+                          </>
+                        ) : null}
+                      </span>
+                      <span className="kue-shell-rail-label max-w-full truncate font-mono text-[0.55rem] uppercase leading-none tracking-[0.04em]">
+                        {item.label}
+                      </span>
+                    </IntentLink>
+                  );
+                })}
               </nav>
             </div>
 
@@ -798,40 +834,47 @@ export function AppShell({
             dot: hasOpenFeedback,
             dotCount: openFeedbackCount,
           },
-        ].map((item, idx) => (
-          <IntentLink
-            key={item.href}
-            href={item.href}
-            showPendingBar
-            aria-current={item.active ? "page" : undefined}
-            className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 transition-colors ${
-              idx < 4 ? "border-r border-line" : ""
-            } ${
-              item.active
-                ? "bg-surface font-semibold text-ink"
-                : "text-ink-muted hover:bg-surface hover:text-ink"
-            }`}
-          >
-            {item.active ? (
-              <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-acid" />
-            ) : null}
-            <span className="relative">
-              {item.icon}
-              {item.dot ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
-                  />
-                  <span className="sr-only"> ({item.dotCount})</span>
-                </>
+        ].map((item, idx) => {
+          const isPending = pendingNavHref === item.href;
+          const isHighlighted = pendingNavHref ? isPending : item.active;
+          return (
+            <IntentLink
+              key={item.href}
+              href={item.href}
+              prefetch
+              onClick={() => markNavPending(item.href)}
+              aria-current={item.active ? "page" : undefined}
+              className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 transition-colors active:bg-surface-elevated active:text-ink ${
+                idx < 4 ? "border-r border-line" : ""
+              } ${
+                isHighlighted
+                  ? "bg-surface font-semibold text-ink"
+                  : "text-ink-muted hover:bg-surface hover:text-ink"
+              }`}
+            >
+              {isPending ? (
+                <span aria-hidden="true" className="kue-link-pending-bar-top" />
+              ) : isHighlighted ? (
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-acid" />
               ) : null}
-            </span>
-            <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">
-              {item.label}
-            </span>
-          </IntentLink>
-        ))}
+              <span className="relative">
+                {item.icon}
+                {item.dot ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-1.5 h-[6px] w-[6px] bg-acid"
+                    />
+                    <span className="sr-only"> ({item.dotCount})</span>
+                  </>
+                ) : null}
+              </span>
+              <span className="max-w-full truncate font-mono text-[0.58rem] uppercase leading-none tracking-[0.04em]">
+                {item.label}
+              </span>
+            </IntentLink>
+          );
+        })}
       </nav>
     </MobileScrollHeaderProvider>
   );
