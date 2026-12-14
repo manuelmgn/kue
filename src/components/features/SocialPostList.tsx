@@ -73,13 +73,20 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
           post.preRating !== null &&
           post.preRating !== undefined;
 
+        const hasActionMeta =
+          post.kind === "FESTIVAL_ADDED" ||
+          post.kind === "ARTIST_REVIEW" ||
+          Boolean(post.festival) ||
+          isLiveReview ||
+          post.kind === "ENTRY_PRE_REVIEW";
+
         return (
           <li
             key={post.id}
             className="border-b border-line transition-colors hover:bg-surface last:border-b-0"
           >
             <div className="px-4 py-3 sm:px-5">
-              {/* Row 1: Author · Date + Action / Festival badge */}
+              {/* Row 1: Author · Date · Action / Festival badge */}
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-[0.64rem] uppercase tracking-[0.06em]">
                 {showAuthor ? (
                   <IntentLink
@@ -97,23 +104,28 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 ) : null}
 
                 {formattedDate ? (
-                  <span suppressHydrationWarning className="shrink-0 text-ink-muted">
-                    {showAuthor ? `· ${formattedDate}` : formattedDate}
+                  <>
+                    {showAuthor ? (
+                      <span aria-hidden="true" className="text-ink-muted">
+                        ·
+                      </span>
+                    ) : null}
+                    <span suppressHydrationWarning className="shrink-0 text-ink-muted">
+                      {formattedDate}
+                    </span>
+                  </>
+                ) : null}
+
+                {(showAuthor || formattedDate) && hasActionMeta ? (
+                  <span aria-hidden="true" className="text-ink-muted">
+                    ·
                   </span>
                 ) : null}
 
                 {post.kind === "FESTIVAL_ADDED" ? (
-                  <span className="text-ink-muted">
-                    {showAuthor || formattedDate
-                      ? `· ${dict.social.postAddedFestival}`
-                      : dict.social.postAddedFestival}
-                  </span>
+                  <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
                 ) : post.kind === "ARTIST_REVIEW" ? (
-                  <span className="text-ink-muted">
-                    {showAuthor || formattedDate
-                      ? `· ${dict.social.postArtistReview}`
-                      : dict.social.postArtistReview}
-                  </span>
+                  <span className="text-ink-muted">{dict.social.postArtistReview}</span>
                 ) : post.festival ? (
                   <IntentLink
                     href={festivalHomePath({
