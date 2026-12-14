@@ -315,6 +315,7 @@ export function HomeView({
                     : live
                       ? live.preRating
                       : entry.preRating;
+                  const imageUrl = toMediaApiUrl(entry.imagePath);
                   const isHigh = displayRating !== null && displayRating >= 4;
                   return (
                     <li
@@ -326,15 +327,24 @@ export function HomeView({
                         onClick={() => setOpenEntryId(entry.entryId)}
                         className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
-                            {entry.festivalName} {entry.festivalYear}
-                            {entry.isCollaboration
-                              ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
-                              : ""}
-                          </div>
-                          <div className="mt-0.5 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
-                            {entry.billingName}
+                        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                          <Artwork
+                            src={imageUrl}
+                            alt={entry.billingName}
+                            seedText={entry.billingName}
+                            variant="artist"
+                            className="h-11 w-11 shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-mono text-[0.64rem] uppercase tracking-[0.06em] text-ink-muted">
+                              {entry.festivalName} {entry.festivalYear}
+                              {entry.isCollaboration
+                                ? ` · ${dict.workspace.artistsBadgeShort(entry.artists.length)}`
+                                : ""}
+                            </div>
+                            <div className="mt-0.5 truncate font-display text-[1.05rem] font-extrabold leading-tight tracking-[-0.02em] text-ink">
+                              {entry.billingName}
+                            </div>
                           </div>
                         </div>
                         <span
