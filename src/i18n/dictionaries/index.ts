@@ -169,6 +169,9 @@ export interface Dictionary {
     officialWeb: string;
     instagram: string;
     youtube: string;
+    socialMenu: string;
+    moreOptions: string;
+    removeFromMyFestivals: string;
   };
   search: {
     title: string;

@@ -181,6 +181,9 @@ export const ptPT: Dictionary = {
     officialWeb: "Site oficial ↗",
     instagram: "Instagram ↗",
     youtube: "YouTube ↗",
+    socialMenu: "Redes",
+    moreOptions: "Mais opções",
+    removeFromMyFestivals: "Remover dos meus festivais",
   },
   search: {
     title: "Pesquisar",

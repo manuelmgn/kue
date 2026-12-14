@@ -180,6 +180,9 @@ export const gl: Dictionary = {
     officialWeb: "Web oficial ↗",
     instagram: "Instagram ↗",
     youtube: "YouTube ↗",
+    socialMenu: "Redes",
+    moreOptions: "Máis opcións",
+    removeFromMyFestivals: "Quitar dos meus festivais",
   },
   search: {
     title: "Buscar",

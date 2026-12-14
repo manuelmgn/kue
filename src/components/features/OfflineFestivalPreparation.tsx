@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n/context";
 interface OfflineFestivalPreparationProps {
   brandSlug: string;
   year: number;
+  variant?: "inline" | "menu";
   className?: string;
 }
 
@@ -73,6 +74,7 @@ function collectVisibleImages(): string[] {
 export function OfflineFestivalPreparation({
   brandSlug,
   year,
+  variant = "inline",
   className = "",
 }: OfflineFestivalPreparationProps) {
   const { locale, dict } = useI18n();
@@ -202,6 +204,36 @@ export function OfflineFestivalPreparation({
     progress && progress.total > 0
       ? dict.pwa.offlinePrepProgress(progress.completed, progress.total)
       : dict.pwa.offlinePrepPreparing;
+
+  if (variant === "menu") {
+    return (
+      <div className={`flex flex-col gap-1.5 px-3.5 py-2.5 ${className}`}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void handlePrepare()}
+          className="w-full cursor-pointer border border-line bg-bg px-3 py-2 text-left font-mono text-[0.7rem] uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated disabled:cursor-wait disabled:opacity-70"
+        >
+          {busy ? progressLabel : dict.pwa.offlinePrepAction}
+        </button>
+        {!busy && lastDownloadLabel ? (
+          <span className="font-mono text-[0.62rem] uppercase tracking-[0.05em] text-ink-muted">
+            {lastDownloadLabel}
+          </span>
+        ) : null}
+        {!busy && errorMessage ? (
+          <span role="alert" className="font-mono text-[0.62rem] text-ink-muted">
+            {errorMessage}
+          </span>
+        ) : null}
+        {!busy && !errorMessage && !lastDownloadLabel && offline ? (
+          <span className="font-mono text-[0.62rem] text-ink-muted">
+            {dict.pwa.offlinePrepError}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className={`flex flex-wrap items-baseline gap-x-2 gap-y-1 ${className}`}>

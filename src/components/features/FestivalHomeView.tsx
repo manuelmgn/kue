@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FestivalHeaderNav } from "@/components/features/FestivalHeaderNav";
 import { getSocialTypeLabel } from "@/components/features/FestivalSocialLinksField";
 import { OfflineFestivalPreparation } from "@/components/features/OfflineFestivalPreparation";
@@ -58,9 +58,36 @@ export function FestivalHomeView({
   const {
     inMyFestivals: inMine,
     addingEdition: adding,
+    removingEdition: removing,
     membershipError: addError,
     handleAddToMyFestivals,
+    handleRemoveFromMyFestivals,
   } = useAddEditionMembership(festival.id, isInMyFestivals);
+
+  const [openMenu, setOpenMenu] = useState<"social" | "options" | null>(null);
+  const actionsBarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openMenu) {
+      return;
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      if (actionsBarRef.current && !actionsBarRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
 
   const mergedEntries = useMemo(
     () => mergeHomeEntriesAsLineup(upNextEntries, recentlyRatedEntries),
@@ -86,20 +113,59 @@ export function FestivalHomeView({
   const formattedDates = formatDateRange(festival.startDate, festival.endDate, festival.year);
   const routeTarget = { brandSlug: festival.brandSlug, year: festival.year };
   const externalLinks = deriveFestivalExternalLinks(festival.name, festival.lineupSourceUrl);
+  const socialLinkItems =
+    festival.socialLinks && festival.socialLinks.length > 0
+      ? festival.socialLinks.map((link) => ({
+          key: `${link.type}-${link.url}`,
+          href: link.url,
+          label: `${getSocialTypeLabel(link.type, dict)} ↗`,
+        }))
+      : [
+          {
+            key: "official-web",
+            href: externalLinks.officialWeb,
+            label: dict.festivalHome.officialWeb,
+          },
+          {
+            key: "instagram",
+            href: externalLinks.instagram,
+            label: dict.festivalHome.instagram,
+          },
+          {
+            key: "youtube",
+            href: externalLinks.youtube,
+            label: dict.festivalHome.youtube,
+          },
+        ];
 
   const handleAdd = async () => {
     await handleAddToMyFestivals();
+  };
+
+  const handleRemove = async () => {
+    const ok = await handleRemoveFromMyFestivals();
+    if (ok) {
+      setOpenMenu(null);
+    }
   };
 
   return (
     <main className="w-full min-h-[calc(100dvh-3rem)] sm:min-h-dvh">
       {/* Monumental Festival Hero */}
       <section className="px-4 py-6 sm:px-6 sm:py-9">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[0.7rem] uppercase tracking-[0.1em] text-ink-muted">
-            {isUpcoming ? dict.festivalHome.summaryLabel : dict.festivalHome.pastEditionLabel}
-          </span>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <FestivalLogo
+            logoPath={festival.logoPath}
+            alt={festival.name}
+            size="lg"
+            className="bg-surface"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {!isUpcoming ? (
+              <span className="border border-line px-2 py-0.5 font-mono text-[0.68rem] uppercase tracking-[0.08em] text-ink-muted">
+                {dict.festivalHome.pastEditionLabel}
+              </span>
+            ) : null}
             {daysUntil !== null && daysUntil >= 0 ? (
               <span className="border border-acid bg-acid px-2 py-0.5 font-mono text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-acid-ink">
                 {daysUntil === 0 ? dict.home.countdownToday : dict.home.countdownDays(daysUntil)}
@@ -123,13 +189,7 @@ export function FestivalHomeView({
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-4">
-          <FestivalLogo
-            logoPath={festival.logoPath}
-            alt={festival.name}
-            size="lg"
-            className="bg-surface"
-          />
+        <div className="mt-3">
           <PageHeading className="font-display text-[clamp(2.25rem,7vw,4.75rem)] font-extrabold uppercase leading-[0.92] tracking-[-0.04em]">
             {festival.name} {festival.year}
           </PageHeading>
@@ -144,64 +204,18 @@ export function FestivalHomeView({
           </p>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            {festival.location ? (
-              <p className="font-serif text-[1.25rem] italic text-ink-muted sm:text-[1.45rem]">
-                {festival.location}
-              </p>
-            ) : null}
-            <span className="font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink-muted">
-              {formattedDates} · {dict.workspace.artistsBadge(festival.entriesCount)}
-            </span>
-          </div>
-
-          {/* Official Website & Social Links */}
-          {festival.socialLinks && festival.socialLinks.length > 0 ? (
-            <div className="flex flex-wrap border border-line bg-surface font-mono text-[0.66rem] uppercase tracking-[0.04em] sm:text-[0.68rem] sm:tracking-[0.06em]">
-              {festival.socialLinks.map((link) => (
-                <a
-                  key={`${link.type}-${link.url}`}
-                  href={link.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex min-w-0 items-center justify-center truncate border-r border-line px-2.5 py-2 text-ink transition-colors last:border-r-0 hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-                >
-                  {getSocialTypeLabel(link.type, dict)} ↗
-                </a>
-              ))}
-            </div>
-          ) : (
-            <div className="grid w-full grid-cols-3 border border-line bg-surface font-mono text-[0.66rem] uppercase tracking-[0.04em] sm:inline-flex sm:w-auto sm:text-[0.68rem] sm:tracking-[0.06em]">
-              <a
-                href={externalLinks.officialWeb}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-              >
-                {dict.festivalHome.officialWeb}
-              </a>
-              <a
-                href={externalLinks.instagram}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-w-0 items-center justify-center truncate border-r border-line px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-              >
-                {dict.festivalHome.instagram}
-              </a>
-              <a
-                href={externalLinks.youtube}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-w-0 items-center justify-center truncate px-2 py-2 text-ink transition-colors hover:bg-acid hover:font-semibold hover:text-acid-ink sm:px-3"
-              >
-                {dict.festivalHome.youtube}
-              </a>
-            </div>
-          )}
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          {festival.location ? (
+            <p className="font-serif text-[1.25rem] italic text-ink-muted sm:text-[1.45rem]">
+              {festival.location}
+            </p>
+          ) : null}
+          <span className="font-mono text-[0.74rem] uppercase tracking-[0.06em] text-ink-muted">
+            {formattedDates} · {dict.workspace.artistsBadge(festival.entriesCount)}
+          </span>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+        <div ref={actionsBarRef} className="mt-6 flex flex-wrap items-center gap-2.5">
           <IntentLink
             href={
               !isUpcoming && inMine
@@ -220,7 +234,101 @@ export function FestivalHomeView({
           >
             {dict.home.viewSchedule}
           </IntentLink>
-          <OfflineFestivalPreparation brandSlug={festival.brandSlug} year={festival.year} />
+
+          {/* Unified Social Links Dropdown ("Redes") */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === "social"}
+              onClick={() => setOpenMenu((prev) => (prev === "social" ? null : "social"))}
+              className={`inline-flex cursor-pointer items-center gap-1.5 border px-4 py-2.5 font-mono text-[0.76rem] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink hover:bg-surface-elevated ${
+                openMenu === "social" ? "border-ink bg-surface-elevated" : "border-line"
+              }`}
+            >
+              <span>{dict.festivalHome.socialMenu}</span>
+              <span aria-hidden="true" className="text-[0.64rem]">
+                {openMenu === "social" ? "▴" : "▾"}
+              </span>
+            </button>
+
+            {openMenu === "social" ? (
+              <div
+                role="menu"
+                aria-label={dict.festivalHome.socialMenu}
+                className="absolute left-0 top-full z-30 mt-1 min-w-[11.5rem] border border-line-strong bg-surface shadow-sm"
+              >
+                {socialLinkItems.map((link) => (
+                  <a
+                    key={link.key}
+                    role="menuitem"
+                    href={link.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => setOpenMenu(null)}
+                    className="block w-full border-b border-line px-3.5 py-2.5 font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors last:border-b-0 hover:bg-acid hover:font-semibold hover:text-acid-ink"
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Options Dropdown (⋮): Remove from my festivals + Offline preparation */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label={dict.festivalHome.moreOptions}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === "options"}
+              onClick={() => setOpenMenu((prev) => (prev === "options" ? null : "options"))}
+              className={`inline-flex cursor-pointer items-center justify-center border px-3 py-2.5 text-ink transition-colors hover:border-ink hover:bg-surface-elevated ${
+                openMenu === "options" ? "border-ink bg-surface-elevated" : "border-line"
+              }`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                fill="currentColor"
+                className="h-[1.14rem] w-4"
+              >
+                <circle cx="8" cy="3" r="1.5" />
+                <circle cx="8" cy="8" r="1.5" />
+                <circle cx="8" cy="13" r="1.5" />
+              </svg>
+            </button>
+
+            {openMenu === "options" ? (
+              <div
+                role="menu"
+                aria-label={dict.festivalHome.moreOptions}
+                className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm"
+              >
+                {inMine ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={removing}
+                    onClick={() => void handleRemove()}
+                    className="block w-full cursor-pointer border-b border-line px-3.5 py-2.5 text-left font-mono text-[0.72rem] uppercase tracking-[0.06em] text-ink transition-colors hover:bg-surface-elevated disabled:opacity-50"
+                  >
+                    <span className="min-[360px]:hidden">{dict.catalog.removeFromMine}</span>
+                    <span className="hidden min-[360px]:inline">
+                      {dict.festivalHome.removeFromMyFestivals}
+                    </span>
+                  </button>
+                ) : null}
+                <OfflineFestivalPreparation
+                  brandSlug={festival.brandSlug}
+                  year={festival.year}
+                  variant="menu"
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
       </section>
 

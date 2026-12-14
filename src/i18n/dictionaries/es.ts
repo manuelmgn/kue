@@ -181,6 +181,9 @@ export const es: Dictionary = {
     officialWeb: "Web oficial ↗",
     instagram: "Instagram ↗",
     youtube: "YouTube ↗",
+    socialMenu: "Redes",
+    moreOptions: "Más opciones",
+    removeFromMyFestivals: "Quitar de mis festivales",
   },
   search: {
     title: "Buscar",
