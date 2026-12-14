@@ -69,9 +69,10 @@ describe("SocialPostList", () => {
     expect(firstRow).toHaveTextContent("@alice");
     expect(firstRow).not.toHaveTextContent("valoró");
 
-    // Second item: ENTRY_PRE_REVIEW -> festival badge + entry link
-    expect(items[1]).toHaveTextContent("Primavera Sound 2026");
-    expect(items[1]).toHaveTextContent("ganas de verla");
+    // Second item: ENTRY_PRE_REVIEW -> single combined festival + "ganas" button + entry link
+    const combinedBadge = items[1]?.querySelector('a[href="/festivals/primavera-sound/2026"]');
+    expect(combinedBadge).toHaveTextContent("Primavera Sound 2026");
+    expect(combinedBadge).toHaveTextContent("ganas");
     const entryLink = items[1]?.querySelector(
       'a[href="/festivals/primavera-sound/2026/cartel?entry=entry-1"]',
     );

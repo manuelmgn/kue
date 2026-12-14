@@ -602,7 +602,7 @@ export const ptPT: Dictionary = {
     postNotedArtist: "avaliou",
     postArtistReview: "avaliou",
     postLiveReview: "ao vivo",
-    postEntryPreReview: "vontade de a ver",
+    postEntryPreReview: "vontade",
     postAddedFestival: "adicionou festival",
     liveScoreBadge: (rating: number) => `AO VIVO ${rating}/5`,
     sharedFestivalsTitle: "Festivais em comum",

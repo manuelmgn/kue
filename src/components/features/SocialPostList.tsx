@@ -112,31 +112,34 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                       <span className="text-ink-muted">{dict.social.postAddedFestival}</span>
                     ) : post.kind === "ARTIST_REVIEW" ? (
                       <span className="text-ink-muted">{dict.social.postArtistReview}</span>
-                    ) : (
-                      <>
-                        {post.festival ? (
-                          <IntentLink
-                            href={festivalHomePath({
-                              brandSlug: post.festival.brandSlug,
-                              year: post.festival.year,
-                            })}
-                            className="border border-line bg-surface px-1.5 py-0.5 text-ink hover:border-ink"
-                          >
-                            {post.festival.name} {post.festival.year}
-                          </IntentLink>
-                        ) : null}
-
-                        {isLiveReview ? (
-                          <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                            {dict.social.postLiveReview}
-                          </span>
-                        ) : post.kind === "ENTRY_PRE_REVIEW" ? (
-                          <span className="border border-line px-1.5 py-0.5 text-ink-muted">
-                            {dict.social.postEntryPreReview}
+                    ) : post.festival ? (
+                      <IntentLink
+                        href={festivalHomePath({
+                          brandSlug: post.festival.brandSlug,
+                          year: post.festival.year,
+                        })}
+                        className="inline-flex max-w-full items-stretch border border-line transition-colors hover:border-ink"
+                      >
+                        <span className="truncate bg-surface px-1.5 py-0.5 text-ink">
+                          {post.festival.name} {post.festival.year}
+                        </span>
+                        {isLiveReview || post.kind === "ENTRY_PRE_REVIEW" ? (
+                          <span className="shrink-0 border-l border-line px-1.5 py-0.5 text-ink-muted">
+                            {isLiveReview
+                              ? dict.social.postLiveReview
+                              : dict.social.postEntryPreReview}
                           </span>
                         ) : null}
-                      </>
-                    )}
+                      </IntentLink>
+                    ) : isLiveReview ? (
+                      <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                        {dict.social.postLiveReview}
+                      </span>
+                    ) : post.kind === "ENTRY_PRE_REVIEW" ? (
+                      <span className="border border-line px-1.5 py-0.5 text-ink-muted">
+                        {dict.social.postEntryPreReview}
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -154,7 +157,7 @@ export function SocialPostList({ posts, showAuthor = true }: SocialPostListProps
                 )}
 
                 {post.kind === "FESTIVAL_ADDED" && post.festival?.location ? (
-                  <div className="mt-0.5 font-serif text-[0.94rem] italic text-ink-muted">
+                  <div className="mt-0.5 hidden font-serif text-[0.94rem] italic text-ink-muted sm:block">
                     {post.festival.location}
                   </div>
                 ) : null}

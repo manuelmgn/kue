@@ -600,7 +600,7 @@ export const gl: Dictionary = {
     postNotedArtist: "valorou",
     postArtistReview: "valorou",
     postLiveReview: "en directo",
-    postEntryPreReview: "ganas de vela",
+    postEntryPreReview: "ganas",
     postAddedFestival: "engadiu festival",
     liveScoreBadge: (rating: number) => `DIRECTO ${rating}/5`,
     sharedFestivalsTitle: "Festivais en común",

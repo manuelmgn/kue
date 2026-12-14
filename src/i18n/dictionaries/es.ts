@@ -602,7 +602,7 @@ export const es: Dictionary = {
     postNotedArtist: "valoró",
     postArtistReview: "valoró",
     postLiveReview: "en directo",
-    postEntryPreReview: "ganas de verla",
+    postEntryPreReview: "ganas",
     postAddedFestival: "añadió festival",
     liveScoreBadge: (rating: number) => `DIRECTO ${rating}/5`,
     sharedFestivalsTitle: "Festivales en común",
