@@ -260,7 +260,7 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.socialMenu}
-                className="absolute right-0 top-full z-30 mt-1 min-w-[11.5rem] max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
+                className="absolute right-0 top-full z-40 mt-1 min-w-[11.5rem] max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
               >
                 {socialLinkItems.map((link) => (
                   <a
@@ -309,7 +309,7 @@ export function FestivalHomeView({
               <div
                 role="menu"
                 aria-label={dict.festivalHome.moreOptions}
-                className="absolute right-0 top-full z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
+                className="absolute right-0 top-full z-40 mt-1 w-64 max-w-[calc(100vw-2rem)] border border-line-strong bg-surface shadow-sm sm:right-auto sm:left-0"
               >
                 {inMine ? (
                   <button
